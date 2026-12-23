@@ -228,6 +228,41 @@ Every primary contrast replicated in the exact same direction with non-overlappi
 
 ---
 
+## `Kora v2.3` Matched Vanilla Transformer & Orthogonal Frontier Arena (`kora_v23/`) — Massive Breakthrough!
+
+To directly test Kora against a modern dense **Llama/Qwen-style Vanilla Transformer** (`T0`: `12L × d=512`, `GQA 8/4`, `RoPE 50k`, `QK RMSNorm`, `SwiGLU`, tied head, identical `MTP k=1`, same `Muon+AdamW`, same `60,310,672` trainable parameters — spending all freed `10.63M` memory parameters on wider `2112` SwiGLU FFNs, giving `T0` **`+15.4%` more main inference FLOPs/token**!) alongside five orthogonal upgrades (`C1–C5`), we ran all 7 models on **G4 Blackwell (`256 MiB` = `65.83M` tokens/model, `56 min`, [`benchmarks/kora_v23/`](benchmarks/kora_v23/))**:
+
+| Model (`60.31M` Params, `256 MiB`) | Mix BPB ↓ | Δ vs `T0` / Δ vs `C0` | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | HE / MBPP BPB ↓ | ARC / LAM ↑ | G4 tok/s |
+|---|---:|---|---:|---:|---:|---|---|---:|
+| `T0_VanillaTransformer` *(+15.4% FLOPs)* | 1.10678 | baseline / +0.04385 | 0.84266 | 1.61363 | 1.46653 | 0.9570 / 1.3690 | 31.69% / 14.57% | 278.7K |
+| `C0_FastUltra` *(2-stream, no-Gate, ReLU²+UNet)* | 1.06293 | **−0.04385** / ref | 0.78635 | 1.52905 | 1.28286 | 0.9248 / 1.3047 | 32.91% / 14.28% | 189.2K |
+| `C1_SinkAttn` *(learned attention sinks)* | 1.06276 | −0.04403 / −0.00018 | 0.78740 | 1.52604 | 1.28153 | 0.9002 / 1.2926 | 32.74% / 14.98% | 187.9K |
+| **`C2_pRoPE`** *(50% Partial RoPE, 0 cost)* | **1.06193** | −0.04486 / **−0.00101** | 0.78564 | **1.51747** | 1.27394 | 0.8930 / 1.2850 | 32.37% / **15.35%** | 188.6K |
+| `C3_ContextEngram` *(tied-key Engram gate)* | 1.06553 | −0.04125 / +0.00260 | 0.78959 | 1.53315 | 1.27723 | 0.9018 / 1.2932 | 32.41% / 14.88% | 189.0K |
+| **`C4_NorMuon`** *(row-norm Muon, 0 inf cost!)* | **1.05270** | **−0.05408** / **−0.01023** | 0.78160 | **1.51251** | **1.26770** | 0.8955 / 1.2833 | **33.04%** / 14.69% | 188.0K |
+| **`C5_NorMuon_CWD`** *(NorMuon + CWD, 0 inf cost!)* | **1.05000** | **−0.05678** / **−0.01294** | **0.77856** | 1.51878 | 1.27586 | **0.8814 / 1.2790** | 31.86% / 14.90% | 186.8K |
+
+**Breakthrough takeaways:**
+- **Decisive win over Vanilla Transformer (`T0`) on equal tokens AND equal wall-clock:** even at identical `60.31M` parameters (with `15.4%` **fewer** inference FLOPs than `T0`!), Kora beats `T0_VanillaTransformer` by **`−0.04385` to `−0.05678 Mix BPB`**, **`−0.05631` to `−0.06410 Code BPB`**, **`−0.08458` to `−0.10112 Wiki OOD BPB`**, and **`−0.18368` to `−0.19883 Wiki Repeat-Rare BPB`** (`95% CI [−0.05851, −0.05492]`). On the 20-point equal-wall-clock probe at `t = 278.2s` (where `T0` had already completed full cosine decay to `1.13485`), warm-cache `C4_NorMuon` (`1.10948`, `−0.02537`) and `C5_NorMuon_CWD` (`1.10149`, `−0.03336`) were already far ahead of `T0` *before even reaching cosine decay*.
+- **Monster zero-inference-cost optimizer breakthrough (`C4_NorMuon` & `C5_NorMuon_CWD`):** adding magnitude-preserving per-row RMS normalization (`NorMuon`, `+208 KiB` optimizer state, **`0` inference overhead!**) dropped `Mix BPB` by **`−0.01023`** (`95% CI [−0.01110, −0.00941]`) and `Wiki OOD` by **`−0.01655`** (`−0.01515` Wiki Rare). Adding **Cautious Weight Decay (`C5`)** dropped `Mix BPB` all the way to **`1.05000`** (`−0.01294` vs `C0`, `−0.00271` vs `C4`) with new 256 MiB records on `Code` (`0.77856`), `HumanEval BPB` (`0.8814`), `MBPP BPB` (`1.2790`), and `HellaSwag` (`28.12%`), while `C4` retained the best `Wiki OOD` (`1.51251`) and `Rare` (`0.75378`).
+- **`C2_pRoPE` (50% Partial RoPE — 0 cost) promoted:** statistically significant `−0.00101 Mix`, **`−0.01159 Wiki OOD`**, **`−0.00891 Wiki Rare`**, highest `LAMBADA` (`15.35%`, `+1.07 pp`), and `69.00%` MTP acceptance (`+1.61 pp`) at zero parameter, FLOP, or KV cost.
+- **Honest drops:** `C3_ContextEngram` regressed (`+0.00260` Mix, dropped); `C1_SinkAttn` was neutral on Mix (`−0.00018`, CI crosses 0; deferred). Also note `C0_FastUltra` (`1.06293`, without `GatedAttn` + with `U-Net`) trailed `B3_ReLU2_FFN` (`1.05783`, with `GatedAttn` and without `U-Net`) on the same seed — confirming `B3_ReLU2_FFN` / `B5_KoraV22_Ultra` as the stronger trunks to pair with `pRoPE` + `NorMuon`.
+- *Live now on G4:* `512 MiB` scaling confirmation of `T0` vs `C0` vs `C4_NorMuon` vs `C5_NorMuon_CWD` (`arena_v9_512_top4`), while `Track B: Kora-MoE` (`M0–M3`) finishes CPU audit in parallel!
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v23/v9_bpb_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v23/v9_bpb.png">
+  <img alt="Kora v2.3 Validation Quality vs Vanilla Transformer" src="benchmarks/kora_v23/v9_bpb.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v23/v9_learning_curve_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v23/v9_learning_curve.png">
+  <img alt="Kora v2.3 Learning Curves (Equal Tokens and Equal Wall Time)" src="benchmarks/kora_v23/v9_learning_curve.png">
+</picture>
+
+---
+
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
 
 All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw outputs in [`benchmarks/kora_rs_a100_bench.json`](benchmarks/kora_rs_a100_bench.json), [`benchmarks/kora_rs_g4_bench.json`](benchmarks/kora_rs_g4_bench.json), and [`benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json`](benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json).
@@ -263,6 +298,7 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 - [`kora_v2/`](kora_v2/) — 6-model `Kora v2` architecture arena (`LatinXOR`, `PosDelta`, `MobiusDelta`, `KoraV2`, `FoldedMobius`), zero-param Bayesian `ConfidenceGuard`, `StateBench-Mini`, CPU audit (`check_v6_cpu.py`).
 - [`kora_v21/`](kora_v21/) — 6-model `Kora v2.1` frontier iso-parameter (`60.31M`) arena on top of `LatinXOR` (`CanonConv`, `GatedAttn`, 2-stream `mHC`, `MTP k=2`, `Combo`), 90/90 CPU audit (`check_v7_cpu.py`).
 - [`kora_v22/`](kora_v22/) — 6-model `Kora v2.2` ultra iso-parameter (`60.31M`) arena on top of `Kora v2.1` (`NoGate`, 4-stream Sinkhorn `mHC4`, 1.5× `ReLU²` FFN, mirrored `U-Net` skips + token-dependent `ValRes`, `Ultra`), 130/130 CPU audit (`check_v8_cpu.py`).
+- [`kora_v23/`](kora_v23/) — 7-model `Kora v2.3` matched Vanilla Transformer (`T0`) + orthogonal frontier arena (`C0_FastUltra`, `C1_SinkAttn`, `C2_pRoPE`, `C3_ContextEngram`, `C4_NorMuon`, `C5_NorMuon_CWD`), equal-tokens & equal-wall-clock curves, multi-seed comparator (`v9_compare.py`), 170/170 CPU audit (`check_v9_cpu.py`).
 - [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA (`sm_80` / `sm_120`) inference engine with `BF16` / `Q8` / `Q4_0` quantization, seeded sampling, and local OpenAI-compatible HTTP/SSE server (`kora-rs serve`, `27/27` Rust tests + `31/31` `cuda-sim` tests).
 - [`benchmarks/`](benchmarks/) — Raw evaluation JSON reports (`Base`, `Instruct`, `RLVR`, `GSM8K`, `kora_rs` A100 & G4 live benchmarks, and `Kora v2` arena plots & bootstrap tables).
 - [`docs/`](docs/) — Mathematical research notes on Möbius memory topology and frontier architecture design.
