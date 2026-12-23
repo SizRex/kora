@@ -35,6 +35,18 @@ In a controlled `60.31M`-parameter comparison on **131.8M tokens** (identical da
 
 Instead of relying purely on dense feed-forward weights to memorize facts and repeat context tokens, Kora separates **lookup memory**, **context copying**, **multi-stream reasoning**, and **speculative decoding**:
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_architecture_light.svg">
+  <img alt="The Kora Architecture Overview" src="docs/diagrams/kora_architecture_light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_block_anatomy_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_block_anatomy_light.svg">
+  <img alt="Inside One Decoder Layer: Standard Transformer vs Kora v2.x" src="docs/diagrams/kora_block_anatomy_light.svg">
+</picture>
+
 - **Tri-Memory Stack:**
   - **Static Engram:** Fast bigram & trigram embedding tables injected into early and late layers for common lexical patterns.
   - **Shared Semantic Bank (`SharedSemBank`):** A product-key memory bank shared across multiple decoder layers with **Latin-Square XOR addressing** and EMA load balancing (`0.00%` dead slots).

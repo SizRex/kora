@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1380 780" width="1380" height="780">
+<defs>
+  <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8b949e"/></marker>
+  <marker id="arr-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#3fb950"/></marker>
+  <marker id="arr-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#e3b341"/></marker>
+  <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#58a6ff"/></marker>
+</defs>
+<rect width="1380" height="780" fill="#0d1117" rx="12"/>
+<text x="36" y="44" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="24" font-weight="800" text-anchor="start">Inside One Decoder Layer: Standard Transformer vs Kora v2.x</text>
+<text x="36" y="68" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start">Same 60.31M total parameters  ·  Identical data &amp; GPU  ·  Kora uses 13.36% fewer inference FLOPs while cutting BPB by −5.57%</text>
+<text x="1344" y="44" fill="#58a6ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" text-anchor="end">BLOCK ANATOMY</text>
+<line x1="36" y1="84" x2="1344" y2="84" stroke="#30363d" stroke-width="1"/>
+<rect x="36" y="108" width="480" height="638" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1.4"/>
+<text x="56" y="138" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="800" text-anchor="start">Standard Transformer Block</text>
+<text x="56" y="158" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" text-anchor="start">Llama / Qwen-style  ·  1 residual stream  ·  138.4M FLOPs/tok</text>
+<rect x="136" y="672" width="280" height="48" rx="8" fill="#21262d" stroke="#21262d" stroke-width="1.8"/>
+<text x="276.0" y="701.0" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Input Residual  x (layer l)</text>
+<rect x="136" y="560" width="280" height="74" rx="8" fill="#0d1117" stroke="#8b949e" stroke-width="1.8"/>
+<text x="276.0" y="584.5" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Self-Attention Sublayer</text>
+<text x="276.0" y="605.5" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Pre-RMSNorm  →  GQA (8Q / 4KV)</text>
+<text x="276.0" y="620.5" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Per-head Q/K Norm  +  Full RoPE</text>
+<circle cx="276" cy="518" r="14" fill="#0d1117" stroke="#8b949e" stroke-width="2"/>
+<text x="276" y="523" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" text-anchor="middle">+</text>
+<rect x="136" y="386" width="280" height="82" rx="8" fill="#0d1117" stroke="#8b949e" stroke-width="1.8"/>
+<text x="276.0" y="414.5" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">SwiGLU FFN Sublayer</text>
+<text x="276.0" y="435.5" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Pre-RMSNorm  →  3 dense projections</text>
+<text x="276.0" y="450.5" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">down(silu(gate(x)) · up(x))</text>
+<circle cx="276" cy="344" r="14" fill="#0d1117" stroke="#8b949e" stroke-width="2"/>
+<text x="276" y="349" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="800" text-anchor="middle">+</text>
+<rect x="136" y="250" width="280" height="52" rx="8" fill="#21262d" stroke="#21262d" stroke-width="1.8"/>
+<text x="276.0" y="271.0" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Output Residual  x (layer l + 1)</text>
+<text x="276.0" y="292.0" fill="#8b949e" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Single stream carries all state</text>
+<rect x="64" y="178" width="424" height="52" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1.8"/>
+<text x="276.0" y="198.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">512 MiB Benchmark (131.8M tokens)</text>
+<text x="276.0" y="219.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Mix BPB: 1.0377   ·   Code: 0.7778   ·   Wiki: 1.5331</text>
+<path d="M 276,672 L 276,636" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,560 L 276,534" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,654 L 92,654 L 92,518 L 260,518" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,504 L 276,470" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,386 L 276,360" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,488 L 92,488 L 92,344 L 260,344" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<path d="M 276,330 L 276,304" fill="none" stroke="#8b949e" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
+<rect x="552" y="108" width="792" height="638" rx="12" fill="#161b22" stroke="#58a6ff" stroke-width="1.8"/>
+<text x="574" y="138" fill="#58a6ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="17" font-weight="800" text-anchor="start">Kora v2.x Multi-Stream Block</text>
+<text x="574" y="158" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" text-anchor="start">2 or 4 Doubly-Stochastic mHC Streams  ·  BOS-Causal CanonConv  ·  50% pRoPE  ·  1.5× ReLU²  ·  119.9M FLOPs/tok (−13.4%)</text>
+<rect x="574" y="178" width="748" height="52" rx="8" fill="#13233a" stroke="#58a6ff" stroke-width="1.6"/>
+<text x="948.0" y="198.5" fill="#58a6ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">512 MiB Benchmark (131.8M tokens, NorMuon + CWD)</text>
+<text x="948.0" y="220.0" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Mix BPB: 0.9800 (−5.57%)   ·   Code: 0.7136 (−8.25%)   ·   Wiki: 1.4399 (−6.08%)   ·   Repeat-Rare: −17.0%</text>
+<path d="M 612,676 L 612,298" fill="none" stroke="#58a6ff" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 634,676 L 634,298" fill="none" stroke="#39d353" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-g)"/>
+<rect x="594" y="646" width="58" height="20" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="1.0"/>
+<text x="623" y="660" fill="#58a6ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" text-anchor="middle">mHC</text>
+<rect x="574" y="678" width="360" height="48" rx="8" fill="#21262d" stroke="#21262d" stroke-width="1.8"/>
+<text x="754.0" y="707.0" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Input Multi-Stream State  H (layer l)</text>
+<rect x="574" y="246" width="360" height="48" rx="8" fill="#21262d" stroke="#21262d" stroke-width="1.8"/>
+<text x="754.0" y="275.0" fill="#f0f6fc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Output Multi-Stream State  H (layer l + 1)</text>
+<rect x="690" y="560" width="396" height="86" rx="8" fill="#0d1117" stroke="#58a6ff" stroke-width="1.7"/>
+<text x="888.0" y="590.25" fill="#58a6ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">1. Attention Branch  (CanonConv + GQA + 50% pRoPE)</text>
+<text x="888.0" y="611.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">mHC Read  →  RMSNorm  →  BOS-Causal CanonConv (k=4)</text>
+<text x="888.0" y="626.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">GQA (8Q / 4KV)  +  QK-Norm  +  50% Partial RoPE (16/32 pairs)</text>
+<rect x="690" y="496" width="396" height="46" rx="8" fill="#13233a" stroke="#58a6ff" stroke-width="1.5"/>
+<text x="888.0" y="513.5" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">mHC Doubly-Stochastic Mix &amp; Write  (‖M‖₂ ≤ 1)</text>
+<text x="888.0" y="534.0" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">H ← M · H + w ⊗ y    (exact [[p, 1−p], [1−p, p]] or Sinkhorn)</text>
+<rect x="690" y="380" width="396" height="84" rx="8" fill="#0d1117" stroke="#58a6ff" stroke-width="1.7"/>
+<text x="888.0" y="409.25" fill="#58a6ff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">2. FFN Branch  (CanonConv + 1.5× Wider ReLU²)</text>
+<text x="888.0" y="430.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">mHC Read  →  RMSNorm  →  BOS-Causal CanonConv (k=4)</text>
+<text x="888.0" y="445.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">down(relu(up(x))²)  — 2 GEMMs (faster &amp; stronger than SwiGLU!)</text>
+<rect x="690" y="316" width="396" height="46" rx="8" fill="#13233a" stroke="#58a6ff" stroke-width="1.5"/>
+<text x="888.0" y="333.5" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" text-anchor="middle">mHC Doubly-Stochastic Mix &amp; Write  (‖M‖₂ ≤ 1)</text>
+<text x="888.0" y="354.0" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">H ← M · H + w ⊗ y    (stable multi-stream routing across layers)</text>
+<rect x="1118" y="520" width="204" height="114" rx="8" fill="#0d261e" stroke="#3fb950" stroke-width="1.6"/>
+<text x="1220.0" y="550.25" fill="#3fb950" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Tri-Memory Taps</text>
+<text x="1220.0" y="570.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">L2 &amp; L12: Static Engram</text>
+<text x="1220.0" y="585.25" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">L4, L8, L12: SharedSemBank</text>
+<text x="1220.0" y="599.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">(Latin-Square XOR i ⊕ j)</text>
+<text x="1220.0" y="614.25" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">Broadcast to all streams</text>
+<rect x="1118" y="356" width="204" height="116" rx="8" fill="#271e0d" stroke="#e3b341" stroke-width="1.6"/>
+<text x="1220.0" y="387.25" fill="#e3b341" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700" text-anchor="middle">Optional Track B</text>
+<text x="1220.0" y="407.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">Kora-MoE FFN (L2–L9):</text>
+<text x="1220.0" y="422.25" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">1 Shared + 12 Routed</text>
+<text x="1220.0" y="436.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">Top-2 · Loss-Free EMA</text>
+<text x="1220.0" y="451.25" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">Fused CPU AVX-512</text>
+<path d="M 634,603 L 688,603" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 888,560 L 888,544" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 690,519 L 638,519" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 634,422 L 688,422" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 888,380 L 888,364" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 690,339 L 638,339" fill="none" stroke="#58a6ff" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<path d="M 1118,586 L 1088,586" fill="none" stroke="#3fb950" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4,3" marker-end="url(#arr-g)"/>
+<path d="M 1118,418 L 1088,418" fill="none" stroke="#e3b341" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4,3" marker-end="url(#arr-a)"/>
+<rect x="964" y="678" width="358" height="48" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1.8"/>
+<text x="1143.0" y="696.75" fill="#e6edf3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Identical KV Cache Footprint</text>
+<text x="1143.0" y="717.25" fill="#9ea7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="10" font-weight="500" text-anchor="middle">13.25 MiB BF16 KV (main + CopyDoc + MTP)  ·  0 extra KV for mHC</text>
+</svg>
