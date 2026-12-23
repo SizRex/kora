@@ -95,6 +95,38 @@ All 6 contenders (`60M`-class, `12` logical layers, `d=512`, `C=1024`, `256 MiB`
 
 ---
 
+## `Kora v2.1` Frontier Architecture Arena (`kora_v21/`) — Breakthrough Discovery!
+
+Building directly on `V1_LatinXOR`, we tested 6 strictly **iso-parameter (`60,310,672` params)** and **iso-FLOP (`119.92M` main FLOPs/token)** architectures on **G4 Blackwell (`256 MiB` = `65.8M` tokens/model, `5,000`-draw paired bootstrap, `13.25 MiB` identical KV cache)** in 45 minutes (~9.4 CU). Full tables and all 10 light/dark plots are in [`benchmarks/kora_v21/`](benchmarks/kora_v21/).
+
+| Model (Exact `60.31M` Params) | Mix BPB ↓ | Δ Mix vs `A0` (95% CI) | Wiki BPB ↓ | Repeat-Rare ↓ | Code BPB ↓ | MBPP BPB ↓ | G4 Train tok/s |
+|---|---:|---|---:|---:|---:|---:|---:|
+| `A0_LatinXOR` *(v2 champion)* | 1.07377 | baseline | 1.53599 | 0.76945 | 0.79642 | 1.3052 | 242.5K |
+| `A1_CanonConv` (`k=4` BOS-causal) | 1.07332 | −0.00046 `[−0.00128, +0.00047]` | 1.53711 | 0.76676 | 0.79684 | 1.3154 | 215.0K |
+| `A2_GatedAttn_QKNorm` | 1.07681 | +0.00303 `[+0.00209, +0.00398]` | 1.54995 | 0.77198 | 0.80430 | 1.3202 | 236.3K |
+| **`A3_mHC`** *(2-stream Sinkhorn)* | **1.06245** | **−0.01132** `[−0.01241, −0.01031]` | **1.52205** | **0.76262** | **0.78872** | 1.3041 | 206.1K |
+| `A4_MTP2` *(2-step shared draft)* | 1.07447 | +0.00070 `[−0.00005, +0.00151]` | 1.53631 | 0.76841 | 0.79918 | 1.3019 | 217.3K |
+| **`A5_KoraV21_Combo`** *(mHC+Canon+Gate)* | **1.05939** | **−0.01438** `[−0.01539, −0.01340]` | **1.51807** | **0.75889** | **0.78646** | **1.2938** | 186.9K |
+
+**Key findings:**
+- **Massive breakthrough from Manifold-Constrained Hyper-Connections (`A3_mHC`):** replacing the single residual stream with an exact 2-stream doubly-stochastic mixer `[[p, 1-p], [1-p, p]]` (spectral norm strictly `≤ 1.0`, `0` extra params, `0` extra main FLOPs, `0` extra KV cache) dropped Mix BPB by **−0.01132** (**4.4× larger** than `LatinXOR`!) across every domain.
+- **Super-additive emergent synergy in `A5_KoraV21_Combo`:** although `A1_CanonConv` alone gave `−0.00046` and `A2_GatedAttn` alone hurt (`+0.00303`), combining them with `mHC` produced **`−0.01438 Mix BPB`** (**−0.00306 beyond `A3_mHC` alone**, `95% CI [−0.00386, −0.00225]` — i.e., **−0.00563 BPB** of pure super-additive synergy, and **−0.01649 Mix BPB / −0.02427 Wiki BPB** below the original `Kora-150M` v1 architecture `V0`!), plus best `LAMBADA` (`15.10%`), best `MBPP BPB` (`1.2938`), and highest MTP `k=1` acceptance (`70.35%`).
+- **`A4_MTP2`:** raises greedy verification throughput from `1.68` → **`2.16` tokens/step** (`47.2%` joint 2-token acceptance even at 60M / 65M tokens) at zero inference backbone parameter cost.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v21/v7_bpb_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v21/v7_bpb.png">
+  <img alt="Kora v2.1 Frontier Arena BPB" src="benchmarks/kora_v21/v7_bpb.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v21/v7_efficiency_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v21/v7_efficiency.png">
+  <img alt="Kora v2.1 Frontier Arena Throughput and Memory" src="benchmarks/kora_v21/v7_efficiency.png">
+</picture>
+
+---
+
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
 
 All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw outputs in [`benchmarks/kora_rs_a100_bench.json`](benchmarks/kora_rs_a100_bench.json), [`benchmarks/kora_rs_g4_bench.json`](benchmarks/kora_rs_g4_bench.json), and [`benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json`](benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json).
