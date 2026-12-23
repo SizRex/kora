@@ -214,6 +214,18 @@ Re-running `B0`, `B3`, `B4`, and `B5` at 2× token budget (`131.8M` tokens/model
   <img alt="Kora v2.2 512 MiB Downstream Benchmarks" src="benchmarks/kora_v22_512/v8_benchmarks.png">
 </picture>
 
+### Multi-Seed Reproducibility Check (`Seed 4829` vs `Seed 9059`, `256 MiB`)
+
+To verify stability across independent model initializations and shuffled batch orders, we repeated `B0`, `B3`, and `B5` with an independent seed (`9059`, [`benchmarks/kora_v22_seed9059/`](benchmarks/kora_v22_seed9059/)):
+
+| Contrast (`256 MiB`, `60.31M` Params) | Seed `4829` Δ Mix / Code / Wiki Rare | Seed `9059` Δ Mix / Code / Wiki Rare | Two-Seed Mean Δ Mix |
+|---|---|---|---:|
+| **`B3_ReLU2_FFN − B0_KoraV21`** | `−0.00435` / `−0.00528` / `−0.00192` | `−0.00235` / `−0.00625` / `−0.00224` | **`−0.00335`** *(both 95% CIs < 0)* |
+| **`B5_KoraV22_Ultra − B0_KoraV21`** | `−0.00600` / `−0.00590` / `−0.01205` | `−0.00619` / `−0.00807` / `−0.01067` | **`−0.00610`** *(both 95% CIs < 0)* |
+| **`B5_KoraV22_Ultra − B3_ReLU2_FFN`** | `−0.00165` / `−0.00062` / `−0.01013` | `−0.00384` / `−0.00182` / `−0.00843` | **`−0.00275`** *(both 95% CIs < 0)* |
+
+Every primary contrast replicated in the exact same direction with non-overlapping 95% CIs on both seeds (`B5 − B0`: `−0.00600` and `−0.00619`; on seed `9059`, `B5` also led `ARC-E` `32.74%` vs `30.77%`, `HellaSwag` `27.90%`, and `PIQA` `54.79%`).
+
 ---
 
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
