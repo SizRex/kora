@@ -187,6 +187,33 @@ Starting from `A5_KoraV21_Combo` (`B0`), we ran six strictly **iso-parameter (`6
   <img alt="Kora v2.2 Ultra Arena Throughput and Memory" src="benchmarks/kora_v22/v8_efficiency.png">
 </picture>
 
+### `512 MiB` Scaling Confirmation (`131.8M` Tokens/Model, Top-4 on G4 Blackwell)
+
+Re-running `B0`, `B3`, `B4`, and `B5` at 2× token budget (`131.8M` tokens/model, `57.7 min` on G4 Blackwell, [`benchmarks/kora_v22_512/`](benchmarks/kora_v22_512/)) separated true scaling gains from short-horizon effects:
+
+| Model (`60.31M` Params, `512 MiB`) | Mix BPB ↓ | Δ Mix vs `B0` (95% CI) | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | HE / MBPP BPB ↓ | MTP Acc ↑ | G4 tok/s |
+|---|---:|---|---:|---:|---:|---|---:|---:|
+| `B0_KoraV21` | 0.99842 | baseline | 0.73011 | 1.45926 | 1.22793 | 0.8531 / 1.2166 | 67.39% | 187.8K |
+| **`B3_ReLU2_FFN`** | **0.99560** | **−0.00282** `[−0.00363, −0.00202]` | 0.72764 | 1.45334 | **1.21547** | 0.8342 / 1.1987 | 67.92% | **190.8K** |
+| `B4_UNet_ValRes` | 0.99874 | +0.00032 `[−0.00046, +0.00117]` | 0.73080 | 1.45283 | 1.22463 | 0.8601 / 1.2226 | 68.46% | 185.0K |
+| **`B5_KoraV22_Ultra`** | **0.99334** | **−0.00508** `[−0.00590, −0.00422]` | **0.72458** | **1.44911** | 1.21627 | **0.8284 / 1.1888** | **72.24%** | 141.9K |
+
+- **`B3_ReLU2_FFN` confirmed as an unconditional free lunch:** beats `B0` by `−0.00282 Mix`, `−0.00592 Wiki`, and `−0.01246 Wiki Repeat-Rare` (best of all four models, fully eliminating the `A5` Wiki-Rare regression!), hits best `HellaSwag` (`28.68%`), and trains **faster than SwiGLU (`190.8K` vs `187.8K tok/s`)** at identical `9.52 GiB` VRAM.
+- **Important `512 MiB` lesson on `B4_UNet_ValRes`:** standalone `U-Net + ValRes` still improved `Wiki OOD` (`−0.00643`), but its `256 MiB` Mix gain vanished (`+0.00032`, CI crosses zero).
+- **`B5_KoraV22_Ultra` sets a new 60M record (`0.99334 Mix BPB`, `−0.01234` vs `A0_LatinXOR`) and WIDENS its lead at 2× scale:** `B5 − B3` grew from `−0.00165` (`256 MiB`) to **`−0.00225`** (`512 MiB`, CI `[−0.00307, −0.00144]`), widened on Code (`−0.00062 → −0.00306`), flipped `MBPP BPB` (`1.1888` vs `1.1987`), and jumped MTP `k=1` speculative acceptance to **`72.24%`** (`+4.85 pp` over `B0`) — showing 4-stream `mHC4` + `ReLU²` + `U-Net + ValRes` scales strongly with longer horizons despite its higher training time (`+34%` vs `B3`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v22_512/v8_bpb_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v22_512/v8_bpb.png">
+  <img alt="Kora v2.2 512 MiB Scaling Confirmation BPB" src="benchmarks/kora_v22_512/v8_bpb.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v22_512/v8_benchmarks_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v22_512/v8_benchmarks.png">
+  <img alt="Kora v2.2 512 MiB Downstream Benchmarks" src="benchmarks/kora_v22_512/v8_benchmarks.png">
+</picture>
+
 ---
 
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
