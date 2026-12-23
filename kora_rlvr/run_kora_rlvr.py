@@ -79,7 +79,7 @@ def inventory():
     files = {"kora_rlvr/" + name: HERE / name for name in LOCAL}
     files.update({"kora_150m/" + name: BASE / name for name in UPSTREAM})
     files.update({"kora_rs/" + name: RS / name for name in NATIVE})
-    for pattern in ("src/*.rs", "cuda/*.cu", "cuda/*.cuh", "cuda/*.h"):
+    for pattern in ("src/**/*.rs", "cuda/*.cu", "cuda/*.cuh", "cuda/*.h"):
         for path in sorted(RS.glob(pattern)):
             files["kora_rs/" + path.relative_to(RS).as_posix()] = path
     if sum(p.stat().st_size for p in files.values()) > 8 * 1024**2:

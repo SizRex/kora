@@ -8,10 +8,10 @@
 
 ## Highlights (`Kora-150M`)
 
-- **Original Tri-Memory Architecture (`189.1M` params with MTP / `180.5M` inference core):**
-  - `16L × d=768`, GQA `12 Q / 4 KV`, SwiGLU `2560`, RoPE (`θ=50,000`), `C=2048`, custom `32,768` byte-level BPE.
-  - **Static Engram** (`65,536 × 64` n-gram lookup tables on L1/L14).
-  - **SharedSemBank** (`4 × 128 × 128` Product-Key semantic memory shared across L4/L8/L12 with EMA load balancing — `0.00%` dead slots).
+- **Original Tri-Memory Architecture (`189.1M` total params with MTP / `180.5M` inference core / `155.6M` dense+MTP excluding memory tables):**
+  - `16L × d=768`, GQA `12 Q / 4 KV`, SwiGLU `2560`, RoPE (`θ=50,000`), `C=2048`, custom `32,768` byte-level BPE (English / Python / Math corpus; Cyrillic filtered out).
+  - **Static Engram** (`262,144 × 64` bigram + `131,072 × 64` trigram lookup tables injected at 0-based layers `2` and `12`).
+  - **SharedSemBank** (`4 × 128 × 128` Product-Key semantic memory shared across 0-based layers `4, 8, 12` with EMA load balancing — `0.00%` dead slots).
   - **Single CopyDoc + Witness + ConfidenceGuard** (causal document copy pointer with calibrated residual gating; **−0.035 BPB** on WikiText-103 and positive delta on HellaSwag).
   - **DepthRoute** (multi-layer depth aggregation) + **MTP `k=1`** (Multi-Token Prediction head giving **86.6%–90.3% bit-exact speculative acceptance**).
   - **Adaptive Muon + AdamW** hybrid optimization (`FlexAttention` + `torch.compile`, `90.5K tok/s` peak on A100-80GB).
@@ -36,14 +36,14 @@ All evaluations use zero-shot greedy decoding (`HumanEval` / `MBPP` executed ins
 
 | Benchmark | Kora-150M Base (10B) | Kora-150M-Instruct (SFT) | **Kora-150M-RLVR (`rlvr_g4_02`)** | Notes |
 |---|---:|---:|---:|---|
-| **HumanEval Pass@1** (164) ↑ | 0.61% (1/164) | 12.80% (21/164) | **15.24% (25/164)** | +2.44 pp (+19%) via 19-min RLVR; Q8 SFT: `13.41%` |
-| **MBPP Pass@1** (500) ↑ | 2.60% (13/500) | **23.80% (119/500)** | 23.60% (118/500) | Q8 SFT: **`24.20%` (121/500)**; rejected cut `8 → 3` |
-| **GSM8K Pass@1** (1,319) ↑ | — | 8.57% (113/1,319) | **12.59% (166/1,319)** | **+4.02 pp (+47%!)** on strict exact-rational verifier |
-| **ARC-Easy** (acc / norm) ↑ | **54.71%** / 47.81% | 51.35% / 48.44% | 51.30% / **48.61%** | +10 pp over GPT-2 124M / Pythia-160M |
+| **HumanEval Pass@1** (164) ↑ | 0.61% (1/164) | 12.80% (21/164) | **15.24% (25/164)** | +4 tasks (`p ≥ 0.125`, small-sample); Q8 SFT: `13.41%` |
+| **MBPP Pass@1** (500) ↑ | 2.60% (13/500) | **23.80% (119/500)** | 23.60% (118/500) | −1 task (`p = 1`); Q8 SFT: `24.20%`; full `test_list` prompt* |
+| **GSM8K Pass@1** (1,319) ↑ | — | 8.57% (113/1,319) | **12.59% (166/1,319)** | **+4.02 pp (+53 tasks, McNemar `p < 0.002`)** strict verifier** |
+| **ARC-Easy** (acc / norm) ↑ | **54.71%** / 47.81% | 51.35% / 48.44% | 51.30% / **48.61%** | Paired RLVR eval (standalone SFT report: `51.18%`) |
 | **ARC-Challenge** (acc / norm) ↑ | 23.63% / **26.88%** | 22.18% / 24.40% | — | Base-only branch: `28.33%` norm |
 | **HellaSwag** (acc / norm) ↑ | 30.31% / **33.86%** | 30.07% / 33.12% | — | CopyDoc `+0.26–0.34%` (paired CI ≥ 0) |
-| **PIQA** (acc / norm) ↑ | **62.40%** / 61.81% | 61.10% / 59.79% | **61.37% / 60.17%** | Improved after RLVR (`+0.27 / +0.38 pp`) |
-| **BoolQ** (acc / norm) ↑ | 50.21% / **61.96%** | **52.91%** / 61.47% | — | Consistent acc gain after SFT |
+| **PIQA** (acc / norm) ↑ | **62.40%** / 61.81% | 61.10% / 59.79% | **61.37% / 60.17%** | Paired RLVR eval (standalone SFT report: `61.21%`) |
+| **BoolQ** (acc / norm) ↑ | 50.21% / 61.96% | 52.91% / 61.47% | — | Note: majority "always yes" baseline is `62.17%` |
 | **LAMBADA** (acc / word BPB) ↑ | **31.05%** / 0.8541 | 30.51% / 0.8721 | — | Close to GPT-2 / Pythia (~32.6%) |
 | **WikiText-103** (PPL / Rare BPB) ↓ | **19.02** / **0.8062** | 25.00 / 0.8675 | 25.17 / 0.8702 | Zero collapse (`KL=0.0061`, `EOS=99.0%`) |
 | **MTP Acceptance** (bit-exact) | 88.5% | 91.7% / 94.1% (HE/MBPP) | **92.3% / 93.8% / 89.0%** | Verified on G4 Blackwell via `kora-rs` |
@@ -59,7 +59,10 @@ All evaluations use zero-shot greedy decoding (`HumanEval` / `MBPP` executed ins
 | Qwen2.5-0.5B-Instruct | 494M | 18,000B (×1800) | Large cluster | 35.4% | ~50.0% |
 | Qwen2.5-Coder-0.5B-Inst | 494M | 5,500B code (×550) | Large cluster | 61.6% | 52.4% |
 
-*Fair comparison caveats:* Kora's 10B pretrain & 100M SFT intentionally emphasize clean Python/math/educational text (FineWeb-Edu, DCLM, Cosmopedia-v2, FineMath, Python-Edu), and external code benchmarks vary slightly by chat template and harness. Conversely, on broad general-knowledge commonsense (`HellaSwag` ~42.6% vs 33.9%, `PIQA` ~68.4% vs 62.4%), 200×-overtrained `SmolLM2-135M` still leads purely due to its 2T token budget — highlighting how much further Kora would go with real cluster compute.
+*Fair comparison & protocol caveats:*
+- **\*MBPP prompt protocol:** Kora's evaluator includes all assertions from `test_list` in the prompt (matching the original Austin et al. MBPP setup), whereas BigCode Eval Harness exposes only 1 example; MBPP numbers across different harnesses are **not directly comparable**.
+- **\*\*GSM8K verifier:** Paired RLVR numbers (`8.57% → 12.59%`) use the strict exact-rational verifier in `kora_rlvr/rlvr_verify.py`. An earlier standalone `kora-rs` script ([`kora_150m_g4_gsm8k_eval.json`](benchmarks/kora_150m_g4_gsm8k_eval.json)) used a lenient last-number extractor on Instruct (`11.68%`, `154/1,319`).
+- **Pretrain budget & domain mix:** Kora's 10B pretrain & 100M SFT emphasize clean Python/math/educational text, while 200×-overtrained `SmolLM2-135M` leads on general commonsense (`HellaSwag` `42.1%` vs `33.9%`, `PIQA` `68.4%` vs `62.4%`). Controlled iso-data / iso-compute comparisons against a pure vanilla Transformer baseline and multi-seed replications are scheduled in our next arena wave.
 
 ---
 
@@ -167,7 +170,9 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 | `kora-rs` CUDA + Graph (A100-80GB, `sm_80`) | 32 | BF16 | 9,073.8 | 11,313.5 *(9,506 incl. prefill)* | **253×** |
 | **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **1** | **BF16** | **544.9** | **748.9** *(96.9% acc)* | **16.8×–23.0×** |
 | **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **32** | **BF16** | **11,938.2** | **17,741.0** | **397×** |
-| **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **64** | **BF16** | **22,038.5** | **25,544.2** | **571×** |
+| **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **64** | **BF16** | **22,038.5** | **25,544.2** *(19,689 incl. prefill)* | **571×** |
+
+*Serving & quantization notes:* CPU speed rows use synthetic weights (8 threads, AVX-512); CUDA throughput rows report aggregate decode-only tok/s (batch 64 including prefill is `19,689 tok/s` BF16 / `23,163 tok/s` Q4_0). On CUDA, `Q8` and `Q4_0` currently unpack to FP32 during GPU upload (reducing disk footprint and enabling 519 tok/s CPU decode, not reducing GPU VRAM). `kora-rs serve` processes requests sequentially on a single worker thread with a bounded FIFO queue.
 
 - **Real 664-task End-to-End Code Eval on G4 Blackwell (`HumanEval 164 + MBPP 500` + `libseccomp2` judging):** **39–52 seconds total** (`4.1–4.4s` HumanEval gen + `8.7–9.6s` MBPP gen) with **100% bit-exact parity** (`cpu == cuda == cuda-batch == cuda-spec-graph`) across `BF16`, `Q8`, and `Q4_0`:
   - `BF16` (`362 MiB`): `Instruct` `12.80%` HE (`21/164`) / `23.80%` MBPP (`119/500`); `RLVR` **`15.24%` HE (`25/164`)** / `23.60%` MBPP (`118/500`).
