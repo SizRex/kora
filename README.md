@@ -169,7 +169,11 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 | **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **32** | **BF16** | **11,938.2** | **17,741.0** | **397×** |
 | **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **64** | **BF16** | **22,038.5** | **25,544.2** | **571×** |
 
-- **Real 664-task End-to-End Code Eval on G4 Blackwell (`HumanEval 164 + MBPP 500` + `libseccomp2` judging):** **39 seconds total** (`4.36s` HumanEval gen + `9.03s` MBPP gen) — reproducing PyTorch's exact `21/164` (`12.80%`) and `119/500` (`23.80%`) down to the exact task. Quantized **`Q8` (`184.1 MiB`)** achieved **`13.41%` HumanEval (`22/164`)** and **`24.20%` MBPP (`121/500`)** with zero accuracy degradation.
+- **Real 664-task End-to-End Code Eval on G4 Blackwell (`HumanEval 164 + MBPP 500` + `libseccomp2` judging):** **39–52 seconds total** (`4.1–4.4s` HumanEval gen + `8.7–9.6s` MBPP gen) with **100% bit-exact parity** (`cpu == cuda == cuda-batch == cuda-spec-graph`) across `BF16`, `Q8`, and `Q4_0`:
+  - `BF16` (`362 MiB`): `Instruct` `12.80%` HE (`21/164`) / `23.80%` MBPP (`119/500`); `RLVR` **`15.24%` HE (`25/164`)** / `23.60%` MBPP (`118/500`).
+  - **`Q8` (`184 MiB`, recommended default):** `Instruct` **`13.41%` HE (`22/164`)** / **`24.20%` MBPP (`121/500`)** — zero accuracy degradation at 2× smaller footprint.
+  - `Q4_0` (`102.8 MiB`, `519 tok/s` CPU / `777 tok/s` B1 / `24,277 tok/s` B64 on G4): `Instruct` `8.54%` HE (`14/164`) / `18.40%` MBPP (`92/500`); `RLVR` `9.76%` HE (`16/164`) / `19.40%` MBPP (`97/500`) — expected aggressive 4-bit drop on a 189M model, yet still ahead of `SmolLM2-135M`.
+- **Live OpenAI-Compatible Server (`kora-rs serve --device cuda --cuda-graph --spec` on G4 Blackwell, `KORA_CUDA_ARCH=auto` compiled in `7.63s`):** verified `GET /health`, `GET /v1/models`, and byte-identical JSON vs SSE streaming on `POST /v1/chat/completions` at **`824.5 tok/s`** (`97.9%` MTP acceptance, `116 ms` for 96 tokens). Full report in [`benchmarks/kora_rs_g4_step10_q4_eval.json`](benchmarks/kora_rs_g4_step10_q4_eval.json).
 - **Training throughput on G4 Blackwell (`Kora-150M`, `C=2048`, `BF16`, `FlexAttention + torch.compile`):** **`131,498 tok/s`** at `micro_batch=48` (`80.47 GiB / 95.0 GB` VRAM) — **+45.4% faster** than A100-80GB (`90,468 tok/s`) at lower CU/hr (`12.35` vs `13.10 CU/hr`).
 
 ---

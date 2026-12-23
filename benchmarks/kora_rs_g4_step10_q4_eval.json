@@ -1,0 +1,503 @@
+{
+  "cuda_arch": "auto",
+  "evals": {
+    "instruct_q4": {
+      "model_payload_sha256": "7f1e1e6a9a9f72121339b2b454fa3ecbab6ce6d71b5c6d22a6948e86d427c42d",
+      "cuda_arch": "auto",
+      "requested_sm": "120",
+      "build_s": 7.014599776999603,
+      "keep_forever": true,
+      "spec": true,
+      "graph": true,
+      "bayes": false,
+      "chat": true,
+      "bench": {
+        "1": {
+          "avx2_fma": true,
+          "avx512": true,
+          "batch": 1,
+          "bayes": false,
+          "bit_exact": true,
+          "cuda_graph": true,
+          "device": "cuda",
+          "greedy": {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.44948295000000005,
+            "including_prefill_tok_s": 562.9054553298361,
+            "offered": 0,
+            "prefill_s": 0.005300349,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.22474591000000002,
+                "including_prefill_tok_s": 562.9042683355148,
+                "offered": 0,
+                "prefill_s": 0.002646219,
+                "tok_s": 569.5320551105913,
+                "tokens": 128
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.22473704000000003,
+                "including_prefill_tok_s": 562.9066423291633,
+                "offered": 0,
+                "prefill_s": 0.00265413,
+                "tok_s": 569.5545336006917,
+                "tokens": 128
+              }
+            ],
+            "tok_s": 569.5432941338486,
+            "tokens": 256
+          },
+          "max_tokens": 128,
+          "prompt_tokens": 8,
+          "repeat": 2,
+          "spec": {
+            "acceptance": 0.9692307692307692,
+            "accepted": 126,
+            "decode_s": 0.32944644700000003,
+            "including_prefill_tok_s": 764.5983668567155,
+            "offered": 130,
+            "prefill_s": 0.005369858,
+            "runs": [
+              {
+                "acceptance": 0.9692307692307692,
+                "accepted": 63,
+                "decode_s": 0.164722154,
+                "including_prefill_tok_s": 764.6032972573386,
+                "offered": 65,
+                "prefill_s": 0.002684919,
+                "tok_s": 777.0660891187714,
+                "tokens": 128
+              },
+              {
+                "acceptance": 0.9692307692307692,
+                "accepted": 63,
+                "decode_s": 0.16472429300000002,
+                "including_prefill_tok_s": 764.5934365196777,
+                "offered": 65,
+                "prefill_s": 0.0026849390000000003,
+                "tok_s": 777.0559986558873,
+                "tokens": 128
+              }
+            ],
+            "tok_s": 777.0610438545722,
+            "tokens": 256
+          },
+          "storage": "q4_0",
+          "threads": 8,
+          "tok_s": 777.0610438545722
+        },
+        "64": {
+          "avx2_fma": true,
+          "avx512": true,
+          "batch": 64,
+          "bayes": false,
+          "bit_exact": true,
+          "cuda_graph": true,
+          "device": "cuda",
+          "greedy": {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.7010784240000001,
+            "including_prefill_tok_s": 22352.66470060082,
+            "offered": 0,
+            "prefill_s": 0.031899063000000005,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.350456792,
+                "including_prefill_tok_s": 22357.449555274383,
+                "offered": 0,
+                "prefill_s": 0.015953517,
+                "tok_s": 23375.206835768786,
+                "tokens": 8192
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.350621632,
+                "including_prefill_tok_s": 22347.88189356113,
+                "offered": 0,
+                "prefill_s": 0.015945546,
+                "tok_s": 23364.217299633125,
+                "tokens": 8192
+              }
+            ],
+            "tok_s": 23369.710775751955,
+            "tokens": 16384
+          },
+          "max_tokens": 128,
+          "prompt_tokens": 8,
+          "repeat": 2,
+          "spec": {
+            "acceptance": 0.9897884755652808,
+            "accepted": 8142,
+            "decode_s": 0.6764490000000001,
+            "including_prefill_tok_s": 23114.393936922916,
+            "offered": 8226,
+            "prefill_s": 0.032373392,
+            "runs": [
+              {
+                "acceptance": 0.9897884755652808,
+                "accepted": 4071,
+                "decode_s": 0.338212985,
+                "including_prefill_tok_s": 23115.942016921417,
+                "offered": 4113,
+                "prefill_s": 0.016174476,
+                "tok_s": 24221.423668875395,
+                "tokens": 8192
+              },
+              {
+                "acceptance": 0.9897884755652808,
+                "accepted": 4071,
+                "decode_s": 0.338236015,
+                "including_prefill_tok_s": 23112.846064261088,
+                "offered": 4113,
+                "prefill_s": 0.016198916,
+                "tok_s": 24219.774467245898,
+                "tokens": 8192
+              }
+            ],
+            "tok_s": 24220.59903998675,
+            "tokens": 16384
+          },
+          "storage": "q4_0",
+          "threads": 8,
+          "tok_s": 24220.59903998675
+        }
+      },
+      "tasks": {
+        "human": {
+          "n": 164,
+          "generation_s": 4.538439667998318,
+          "generation": {
+            "acceptance": 0.9099954477466345,
+            "accepted": 13993,
+            "decode_s": 3.095893561,
+            "decode_tok_s": 9507.755812668263,
+            "elapsed_s": 4.029686692,
+            "offered": 15377,
+            "prefill_s": 0.931199142,
+            "requests": 164,
+            "tok_s": 7304.53810675562,
+            "tokens": 29435
+          },
+          "full_split": true,
+          "answers": "/content/kora_eval_res_instruct_q4/human-answers.jsonl",
+          "pass1": 0.08536585365853659,
+          "status": {
+            "fail": 129,
+            "pass": 14,
+            "timeout": 1,
+            "rejected": 20
+          },
+          "judge_s": 7.115588343998752
+        },
+        "mbpp": {
+          "n": 500,
+          "generation_s": 10.21936651299984,
+          "generation": {
+            "acceptance": 0.9110609880146832,
+            "accepted": 20600,
+            "decode_s": 7.5498566480000004,
+            "decode_tok_s": 5757.460310390783,
+            "elapsed_s": 9.716105236,
+            "offered": 22611,
+            "prefill_s": 2.1611220080000004,
+            "requests": 500,
+            "tok_s": 4473.809097800101,
+            "tokens": 43468
+          },
+          "full_split": true,
+          "answers": "/content/kora_eval_res_instruct_q4/mbpp-answers.jsonl",
+          "pass1": 0.184,
+          "status": {
+            "pass": 92,
+            "fail": 384,
+            "rejected": 19,
+            "timeout": 5
+          },
+          "judge_s": 27.612664636999398
+        }
+      },
+      "parity": {
+        "exact": true,
+        "paths": [
+          "cpu",
+          "cuda-serial",
+          "cuda-batch",
+          "cuda-requested"
+        ],
+        "tokens_per_path": 64
+      }
+    },
+    "rlvr_q4": {
+      "model_payload_sha256": "64b0deb7e56943d8c79e7c292668584e30ac5a73b61c227b5c63eea3367ddcff",
+      "cuda_arch": "auto",
+      "requested_sm": "120",
+      "build_s": 0.03048199299882981,
+      "keep_forever": true,
+      "spec": true,
+      "graph": true,
+      "bayes": false,
+      "chat": true,
+      "bench": {
+        "1": {
+          "avx2_fma": true,
+          "avx512": true,
+          "batch": 1,
+          "bayes": false,
+          "bit_exact": true,
+          "cuda_graph": true,
+          "device": "cuda",
+          "greedy": {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.44957308000000007,
+            "including_prefill_tok_s": 562.8088040946292,
+            "offered": 0,
+            "prefill_s": 0.005288319,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.22478878000000002,
+                "including_prefill_tok_s": 562.7964076652536,
+                "offered": 0,
+                "prefill_s": 0.002646929,
+                "tok_s": 569.4234383050613,
+                "tokens": 128
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.22478430000000002,
+                "including_prefill_tok_s": 562.8212010701166,
+                "offered": 0,
+                "prefill_s": 0.00264139,
+                "tok_s": 569.4347870380626,
+                "tokens": 128
+              }
+            ],
+            "tok_s": 569.4291126150168,
+            "tokens": 256
+          },
+          "max_tokens": 128,
+          "prompt_tokens": 8,
+          "repeat": 2,
+          "spec": {
+            "acceptance": 0.8028169014084507,
+            "accepted": 114,
+            "decode_s": 0.333866475,
+            "including_prefill_tok_s": 754.6248688441343,
+            "offered": 142,
+            "prefill_s": 0.0053749290000000005,
+            "runs": [
+              {
+                "acceptance": 0.8028169014084507,
+                "accepted": 57,
+                "decode_s": 0.16695732300000002,
+                "including_prefill_tok_s": 754.5195781679099,
+                "offered": 71,
+                "prefill_s": 0.0026870490000000004,
+                "tok_s": 766.6629872832831,
+                "tokens": 128
+              },
+              {
+                "acceptance": 0.8028169014084507,
+                "accepted": 57,
+                "decode_s": 0.166909152,
+                "including_prefill_tok_s": 754.7301889103813,
+                "offered": 71,
+                "prefill_s": 0.00268788,
+                "tok_s": 766.8842509007535,
+                "tokens": 128
+              }
+            ],
+            "tok_s": 766.7736031298141,
+            "tokens": 256
+          },
+          "storage": "q4_0",
+          "threads": 8,
+          "tok_s": 766.7736031298141
+        },
+        "64": {
+          "avx2_fma": true,
+          "avx512": true,
+          "batch": 64,
+          "bayes": false,
+          "bit_exact": true,
+          "cuda_graph": true,
+          "device": "cuda",
+          "greedy": {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.7009525640000001,
+            "including_prefill_tok_s": 22356.774142205242,
+            "offered": 0,
+            "prefill_s": 0.031890193,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.35028884200000004,
+                "including_prefill_tok_s": 22368.995209528945,
+                "offered": 0,
+                "prefill_s": 0.015932346,
+                "tok_s": 23386.414346592286,
+                "tokens": 8192
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.350663722,
+                "including_prefill_tok_s": 22344.566421295305,
+                "offered": 0,
+                "prefill_s": 0.015957847,
+                "tok_s": 23361.41290372775,
+                "tokens": 8192
+              }
+            ],
+            "tok_s": 23373.90693958571,
+            "tokens": 16384
+          },
+          "max_tokens": 128,
+          "prompt_tokens": 8,
+          "repeat": 2,
+          "spec": {
+            "acceptance": 0.9861650485436894,
+            "accepted": 8126,
+            "decode_s": 0.674883629,
+            "including_prefill_tok_s": 23162.962370013163,
+            "offered": 8240,
+            "prefill_s": 0.032452494,
+            "runs": [
+              {
+                "acceptance": 0.9861650485436894,
+                "accepted": 4063,
+                "decode_s": 0.33750069400000005,
+                "including_prefill_tok_s": 23158.985010100998,
+                "offered": 4120,
+                "prefill_s": 0.016228107000000002,
+                "tok_s": 24272.54268105297,
+                "tokens": 8192
+              },
+              {
+                "acceptance": 0.9861650485436894,
+                "accepted": 4063,
+                "decode_s": 0.337382935,
+                "including_prefill_tok_s": 23166.941096315873,
+                "offered": 4120,
+                "prefill_s": 0.016224387,
+                "tok_s": 24281.014687361116,
+                "tokens": 8192
+              }
+            ],
+            "tok_s": 24276.777945075923,
+            "tokens": 16384
+          },
+          "storage": "q4_0",
+          "threads": 8,
+          "tok_s": 24276.777945075923
+        }
+      },
+      "tasks": {
+        "human": {
+          "n": 164,
+          "generation_s": 4.119300562000717,
+          "generation": {
+            "acceptance": 0.9077566096423018,
+            "accepted": 9339,
+            "decode_s": 2.6805947540000004,
+            "decode_tok_s": 7350.607536106518,
+            "elapsed_s": 3.613047364,
+            "offered": 10288,
+            "prefill_s": 0.930259422,
+            "requests": 164,
+            "tok_s": 5453.568142042214,
+            "tokens": 19704
+          },
+          "full_split": true,
+          "answers": "/content/kora_eval_res_rlvr_q4/human-answers.jsonl",
+          "pass1": 0.0975609756097561,
+          "status": {
+            "fail": 141,
+            "pass": 16,
+            "timeout": 1,
+            "rejected": 6
+          },
+          "judge_s": 7.506980996999118
+        },
+        "mbpp": {
+          "n": 500,
+          "generation_s": 8.687886305000575,
+          "generation": {
+            "acceptance": 0.8977972297037322,
+            "accepted": 18667,
+            "decode_s": 6.0161161110000005,
+            "decode_tok_s": 6600.936429300242,
+            "elapsed_s": 8.183163117,
+            "offered": 20792,
+            "prefill_s": 2.162429679,
+            "requests": 500,
+            "tok_s": 4852.891165947903,
+            "tokens": 39712
+          },
+          "full_split": true,
+          "answers": "/content/kora_eval_res_rlvr_q4/mbpp-answers.jsonl",
+          "pass1": 0.194,
+          "status": {
+            "pass": 97,
+            "fail": 394,
+            "rejected": 6,
+            "timeout": 3
+          },
+          "judge_s": 24.077995675001148
+        }
+      },
+      "parity": {
+        "exact": true,
+        "paths": [
+          "cpu",
+          "cuda-serial",
+          "cuda-batch",
+          "cuda-requested"
+        ],
+        "tokens_per_path": 64
+      },
+      "total_wall_s": 51.73
+    }
+  },
+  "serve_cuda": {
+    "health": {
+      "device": "cuda",
+      "model": "kora-150m-rlvr-q4",
+      "status": "ok",
+      "storage": "q4_0"
+    },
+    "models_count": 1,
+    "sse_matches_json": true,
+    "usage": {
+      "completion_tokens": 96,
+      "prompt_tokens": 21,
+      "total_tokens": 117
+    },
+    "sse_usage": {
+      "completion_tokens": 96,
+      "prompt_tokens": 21,
+      "total_tokens": 117
+    },
+    "timings": {
+      "decode_ms": 116.434404,
+      "mtp_acceptance": 0.9791666666666666,
+      "prefill_ms": 49.851498,
+      "tok_s": 824.4985734628743
+    },
+    "sample_preview": "\n```python\ndef is_prime(n):\n    if n <= 1:\n        return False\n    if n <= 3:\n        return True\n    if n % 2 == 0 or n % 3 == 0:\n        return False\n    i = 5\n    while i * i <= n:\n        if n % i == 0 or n % (i + 2) == 0"
+  }
+}
