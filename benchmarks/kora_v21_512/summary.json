@@ -1,0 +1,1088 @@
+{
+  "A0_LatinXOR": {
+    "domains": {
+      "en": {
+        "bpb": 1.2419142382080777,
+        "rare_bpb": 0.8848290519728526,
+        "bits": 654333.5642558809,
+        "bytes": 526875,
+        "rare_bits": 46851.69830196254,
+        "rare_bytes": 52950,
+        "tokens": 129181,
+        "rare_tokens": 8917,
+        "n_docs": 140
+      },
+      "cosmo": {
+        "bpb": 0.8730932985137312,
+        "rare_bpb": 0.5429733642189537,
+        "bits": 461459.4934366564,
+        "bytes": 528534,
+        "rare_bits": 15027.873801487982,
+        "rare_bytes": 27677,
+        "tokens": 111583,
+        "rare_tokens": 4619,
+        "n_docs": 143
+      },
+      "code": {
+        "bpb": 0.7395553451987648,
+        "rare_bpb": 0.6050844668966318,
+        "bits": 391300.21225535683,
+        "bytes": 529102,
+        "rare_bits": 59265.603194657495,
+        "rare_bytes": 97946,
+        "tokens": 148405,
+        "rare_tokens": 18385,
+        "n_docs": 54
+      },
+      "wiki": {
+        "bpb": 1.4585735925568126,
+        "rare_bpb": 1.2159984101015189,
+        "bits": 1884497.5016136977,
+        "bytes": 1292014,
+        "rare_bits": 259254.50902887413,
+        "rare_bytes": 213203,
+        "tokens": 345761,
+        "rare_tokens": 38171,
+        "n_docs": 62
+      }
+    },
+    "weighted_bpb": 1.0056782330474454,
+    "rare_bpb": 0.7123361993776277,
+    "bayes": {
+      "B1_multiplier": 0.9999999999999982,
+      "calibration_docs": 47,
+      "class_edges": [
+        0.05,
+        0.15,
+        0.35
+      ],
+      "protected_prior": 0.5,
+      "domains": {
+        "en": {
+          "bpb": {
+            "B0": 1.2442939482718913,
+            "B1": 1.2442939482718913,
+            "B2": 1.2445287685652806,
+            "B3": 1.2444314658844782
+          },
+          "G_oracle_bits": 121.08513374068842,
+          "G_oracle_bpb": 0.00025169909169475696,
+          "max_vs_Kora_bits": 0.9125371587506379,
+          "max_vs_min16_bits": 4.847415766097583,
+          "bytes": 481071,
+          "documents": 123
+        },
+        "cosmo": {
+          "bpb": {
+            "B0": 0.8743623885740951,
+            "B1": 0.8743623885740951,
+            "B2": 0.8745948742699295,
+            "B3": 0.8745045245288904
+          },
+          "G_oracle_bits": 131.80573605969514,
+          "G_oracle_bpb": 0.0002831840187600069,
+          "max_vs_Kora_bits": 0.9125371585755602,
+          "max_vs_min16_bits": 4.714074705692838,
+          "bytes": 465442,
+          "documents": 126
+        },
+        "code": {
+          "bpb": {
+            "B0": 0.7438940545707939,
+            "B1": 0.7438940545707939,
+            "B2": 0.7439963413673442,
+            "B3": 0.7439769713705482
+          },
+          "G_oracle_bits": 17.80664365255502,
+          "G_oracle_bpb": 3.7945654931105364e-05,
+          "max_vs_Kora_bits": 0.9125371587506379,
+          "max_vs_min16_bits": 4.005378944438917,
+          "bytes": 469267,
+          "documents": 48
+        },
+        "wiki": {
+          "bpb": {
+            "B0": 1.4554440747418251,
+            "B1": 1.4554440747418251,
+            "B2": 1.4554911801528931,
+            "B3": 1.4554870819607924
+          },
+          "G_oracle_bits": 1.9318199773095477,
+          "G_oracle_bpb": 1.7011971814114979e-06,
+          "max_vs_Kora_bits": 0.9125371587579139,
+          "max_vs_min16_bits": 1.4944033913916996,
+          "bytes": 1135565,
+          "documents": 55
+        },
+        "overwrite": {
+          "bpb": {
+            "B0": 0.9405083160307198,
+            "B1": 0.9405083160307198,
+            "B2": 0.9433736007301529,
+            "B3": 0.9419597718313448
+          },
+          "G_oracle_bits": 55.891584923923304,
+          "G_oracle_bpb": 0.0016682063313014357,
+          "max_vs_Kora_bits": 0.8118470337239501,
+          "max_vs_min16_bits": 3.01054894134802,
+          "bytes": 33504,
+          "documents": 96
+        }
+      }
+    },
+    "cost": {
+      "model": "A0_LatinXOR",
+      "context": 1024,
+      "logical_layers": 12,
+      "params": 60310672,
+      "main_params": 56637968,
+      "mtp_params": 3672704,
+      "layer_params": 37768247,
+      "mtp_k": 1,
+      "canon_params": 0,
+      "gate_params": 0,
+      "mhc_params": 0,
+      "ffn_widths": "1536 1536 1536 1536 1536 1536 1536 1536 1536 1536 1536 1536",
+      "bf16_weights_bytes": 120621344,
+      "kv_bf16_bytes": 12582912,
+      "copy_kv_bf16_bytes": 262144,
+      "mtp_kv_bf16_bytes": 1048576,
+      "kv_all_bf16_bytes": 13893632,
+      "canon_fp32_bytes": 0,
+      "mhc_temporal_bytes": 0,
+      "mhc_last_pair_fp32_bytes": 0,
+      "bayes_fp32_bytes": 16,
+      "muon_flops_update": 467077693440,
+      "flops_token": 119924866,
+      "canon_mac2_token": 0,
+      "matrix_plus_conv_token": 119924866,
+      "mtp_flops_token": 26214400,
+      "train_forward_flops_token": 146139266,
+      "main_train_matrix_token": 376551814,
+      "mtp_train_matrix_token": 95420416,
+      "train_total_matrix_token": 471972230,
+      "ce_recompute_matrix_token": 33554432,
+      "params_vs_A0_pct": 0.0,
+      "flops_token_vs_A0_pct": 0.0
+    },
+    "train": {
+      "tokens": 131761154,
+      "steps": 10727,
+      "warmup_steps": 5,
+      "seconds": 545.5320678650005,
+      "tok_s": 243215.56391282578,
+      "all_tok_s": 241527.78866998912,
+      "peak_vram_bytes": 6568569856,
+      "attention": {
+        "attn": "flex",
+        "fallback": null
+      },
+      "compiled": true,
+      "main_anchor_mtp_gate_hit": [
+        3.328062376199078,
+        3.6048897669923203,
+        3.684012656721602,
+        0.19120590735965562,
+        0.5523754216663889
+      ],
+      "draft_loss_by_depth": [
+        3.684012656721602
+      ],
+      "semantic_dead": {
+        "3": 0.0,
+        "6": 0.0,
+        "9": 0.0,
+        "union": 0.0
+      },
+      "effective_slots": [
+        3085.888857048165,
+        3136.9858102996595,
+        3141.953399997418,
+        3145.385981274126
+      ]
+    },
+    "benchmarks": {
+      "arc": {
+        "n": 2376,
+        "acc": 0.3472222222222222,
+        "acc_norm": 0.3303872053872054,
+        "mix": {
+          "acc": 0.3472222222222222,
+          "acc_norm": 0.3303872053872054
+        },
+        "base_only": {
+          "acc": 0.3514309764309764,
+          "acc_norm": 0.3371212121212121
+        },
+        "flips": {
+          "acc": {
+            "gained": 21,
+            "lost": 31,
+            "mix_minus_base": -0.004208754208754209
+          },
+          "acc_norm": {
+            "gained": 18,
+            "lost": 34,
+            "mix_minus_base": -0.006734006734006734
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "hella": {
+        "n": 10042,
+        "acc": 0.2704640509858594,
+        "acc_norm": 0.2801234813782115,
+        "mix": {
+          "acc": 0.2704640509858594,
+          "acc_norm": 0.2801234813782115
+        },
+        "base_only": {
+          "acc": 0.2619000199163513,
+          "acc_norm": 0.27086237801234814
+        },
+        "flips": {
+          "acc": {
+            "gained": 241,
+            "lost": 155,
+            "mix_minus_base": 0.008564031069508066
+          },
+          "acc_norm": {
+            "gained": 387,
+            "lost": 294,
+            "mix_minus_base": 0.009261103365863374
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "piqa": {
+        "n": 1838,
+        "acc": 0.5642002176278563,
+        "acc_norm": 0.5511425462459195
+      },
+      "lambada": {
+        "n": 5153,
+        "exact": 0.17562584901998834
+      },
+      "human": {
+        "n": 164,
+        "bytes": 29662,
+        "bpb": 0.8438062166072257
+      },
+      "mbpp": {
+        "n": 500,
+        "bytes": 91635,
+        "bpb": 1.2058631867454914
+      }
+    },
+    "draft": {
+      "prefixes": 371,
+      "k": 1,
+      "t_plus_2": {
+        "correct": 8894,
+        "targets": 23373,
+        "accuracy": 0.3805245368587687
+      },
+      "first_accepted": 251,
+      "first_rate": 0.6765498652291105,
+      "both_accepted": null,
+      "both_rate": null,
+      "second_given_first": null,
+      "mean_tokens_per_verification": 1.6765498652291106,
+      "domains": {
+        "en": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2353,
+            "targets": 8064,
+            "accuracy": 0.2917906746031746
+          },
+          "first_accepted": 85,
+          "first_rate": 0.6640625,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6640625
+        },
+        "cosmo": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 3433,
+            "targets": 8064,
+            "accuracy": 0.42571924603174605
+          },
+          "first_accepted": 84,
+          "first_rate": 0.65625,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.65625
+        },
+        "code": {
+          "prefixes": 54,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2039,
+            "targets": 3402,
+            "accuracy": 0.5993533215755438
+          },
+          "first_accepted": 42,
+          "first_rate": 0.7777777777777778,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.7777777777777777
+        },
+        "wiki": {
+          "prefixes": 61,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 1069,
+            "targets": 3843,
+            "accuracy": 0.278168097840229
+          },
+          "first_accepted": 40,
+          "first_rate": 0.6557377049180327,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6557377049180326
+        }
+      },
+      "prefix_length": 64,
+      "estimator": "fixed-prefix greedy CopyDoc verification"
+    },
+    "peak_vram_bytes": 6568569856
+  },
+  "A3_mHC": {
+    "domains": {
+      "en": {
+        "bpb": 1.2386778583699682,
+        "rare_bpb": 0.8802904820259645,
+        "bits": 652628.396628677,
+        "bytes": 526875,
+        "rare_bits": 46611.38102327482,
+        "rare_bytes": 52950,
+        "tokens": 129181,
+        "rare_tokens": 8917,
+        "n_docs": 140
+      },
+      "cosmo": {
+        "bpb": 0.8664852735990457,
+        "rare_bpb": 0.5352307519700187,
+        "bits": 457966.92759639805,
+        "bytes": 528534,
+        "rare_bits": 14813.581522274208,
+        "rare_bytes": 27677,
+        "tokens": 111583,
+        "rare_tokens": 4619,
+        "n_docs": 143
+      },
+      "code": {
+        "bpb": 0.7348152347264952,
+        "rare_bpb": 0.5984314258617489,
+        "bits": 388792.2103242581,
+        "bytes": 529102,
+        "rare_bits": 58613.96443745486,
+        "rare_bytes": 97946,
+        "tokens": 148405,
+        "rare_tokens": 18385,
+        "n_docs": 54
+      },
+      "wiki": {
+        "bpb": 1.4645378194050476,
+        "rare_bpb": 1.2280981319268864,
+        "bits": 1892203.366200793,
+        "bytes": 1292014,
+        "rare_bits": 261834.20602120797,
+        "rare_bytes": 213203,
+        "tokens": 345761,
+        "rare_tokens": 38171,
+        "n_docs": 62
+      }
+    },
+    "weighted_bpb": 1.0010544270278232,
+    "rare_bpb": 0.7063077989681268,
+    "bayes": {
+      "B1_multiplier": 0.9999999999999982,
+      "calibration_docs": 47,
+      "class_edges": [
+        0.05,
+        0.15,
+        0.35
+      ],
+      "protected_prior": 0.5,
+      "domains": {
+        "en": {
+          "bpb": {
+            "B0": 1.2413836600090877,
+            "B1": 1.2413836600090877,
+            "B2": 1.24160613848498,
+            "B3": 1.2415011036979018
+          },
+          "G_oracle_bits": 121.67244892813382,
+          "G_oracle_bpb": 0.0002529199409819628,
+          "max_vs_Kora_bits": 0.9125371587506379,
+          "max_vs_min16_bits": 4.778861357599453,
+          "bytes": 481071,
+          "documents": 123
+        },
+        "cosmo": {
+          "bpb": {
+            "B0": 0.8678188900343523,
+            "B1": 0.8678188900343523,
+            "B2": 0.8680745232620404,
+            "B3": 0.8679455516653729
+          },
+          "G_oracle_bits": 161.68054294475465,
+          "G_oracle_bpb": 0.0003473699041873201,
+          "max_vs_Kora_bits": 0.9125371586715119,
+          "max_vs_min16_bits": 4.712388392223147,
+          "bytes": 465442,
+          "documents": 126
+        },
+        "code": {
+          "bpb": {
+            "B0": 0.7393519264390601,
+            "B1": 0.7393519264390601,
+            "B2": 0.739454213428981,
+            "B3": 0.739425652536141
+          },
+          "G_oracle_bits": 38.16908223789435,
+          "G_oracle_bpb": 8.133766541839582e-05,
+          "max_vs_Kora_bits": 0.9125371587506379,
+          "max_vs_min16_bits": 3.9569093700224585,
+          "bytes": 469267,
+          "documents": 48
+        },
+        "wiki": {
+          "bpb": {
+            "B0": 1.4617796039829758,
+            "B1": 1.4617796039829758,
+            "B2": 1.4618272630849707,
+            "B3": 1.4618227707255675
+          },
+          "G_oracle_bits": 2.0219072415539006,
+          "G_oracle_bpb": 1.780529728860876e-06,
+          "max_vs_Kora_bits": 0.9125371587651898,
+          "max_vs_min16_bits": 1.7702833204149897,
+          "bytes": 1135565,
+          "documents": 55
+        },
+        "overwrite": {
+          "bpb": {
+            "B0": 0.953037292057729,
+            "B1": 0.953037292057729,
+            "B2": 0.955902284571876,
+            "B3": 0.9552674401420421
+          },
+          "G_oracle_bits": 11.397487757131639,
+          "G_oracle_bpb": 0.00034018289628497014,
+          "max_vs_Kora_bits": 0.8763667336729668,
+          "max_vs_min16_bits": 1.2623573269243025,
+          "bytes": 33504,
+          "documents": 96
+        }
+      }
+    },
+    "cost": {
+      "model": "A3_mHC",
+      "context": 1024,
+      "logical_layers": 12,
+      "params": 60310672,
+      "main_params": 56637968,
+      "mtp_params": 3672704,
+      "layer_params": 37768247,
+      "mtp_k": 1,
+      "canon_params": 0,
+      "gate_params": 0,
+      "mhc_params": 98304,
+      "ffn_widths": "1536 1536 1536 1536 1536 1536 1536 1536 1504 1504 1536 1536",
+      "bf16_weights_bytes": 120621344,
+      "kv_bf16_bytes": 12582912,
+      "copy_kv_bf16_bytes": 262144,
+      "mtp_kv_bf16_bytes": 1048576,
+      "kv_all_bf16_bytes": 13893632,
+      "canon_fp32_bytes": 0,
+      "mhc_temporal_bytes": 0,
+      "mhc_last_pair_fp32_bytes": 4096,
+      "bayes_fp32_bytes": 16,
+      "muon_flops_update": 466071060480,
+      "flops_token": 119924866,
+      "canon_mac2_token": 0,
+      "matrix_plus_conv_token": 119924866,
+      "mtp_flops_token": 26214400,
+      "train_forward_flops_token": 146139266,
+      "main_train_matrix_token": 376551814,
+      "mtp_train_matrix_token": 95420416,
+      "train_total_matrix_token": 471972230,
+      "ce_recompute_matrix_token": 33554432,
+      "params_vs_A0_pct": 0.0,
+      "flops_token_vs_A0_pct": 0.0
+    },
+    "train": {
+      "tokens": 131761154,
+      "steps": 10727,
+      "warmup_steps": 5,
+      "seconds": 641.5072093930012,
+      "tok_s": 206798.26638141292,
+      "all_tok_s": 205393.09936153854,
+      "peak_vram_bytes": 8295357440,
+      "attention": {
+        "attn": "flex",
+        "fallback": null
+      },
+      "compiled": true,
+      "main_anchor_mtp_gate_hit": [
+        3.2934467497993625,
+        3.550967689160702,
+        3.6658479406445665,
+        0.1892064036400797,
+        0.5523754216663889
+      ],
+      "draft_loss_by_depth": [
+        3.6658479406445665
+      ],
+      "semantic_dead": {
+        "3": 0.0,
+        "6": 0.0,
+        "9": 0.0,
+        "union": 0.0
+      },
+      "effective_slots": [
+        3152.5201439742877,
+        3127.8863641669313,
+        3129.40407103063,
+        3047.644785713222
+      ]
+    },
+    "benchmarks": {
+      "arc": {
+        "n": 2376,
+        "acc": 0.3493265993265993,
+        "acc_norm": 0.33585858585858586,
+        "mix": {
+          "acc": 0.3493265993265993,
+          "acc_norm": 0.33585858585858586
+        },
+        "base_only": {
+          "acc": 0.35058922558922556,
+          "acc_norm": 0.3404882154882155
+        },
+        "flips": {
+          "acc": {
+            "gained": 22,
+            "lost": 25,
+            "mix_minus_base": -0.0012626262626262627
+          },
+          "acc_norm": {
+            "gained": 19,
+            "lost": 30,
+            "mix_minus_base": -0.004629629629629629
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "hella": {
+        "n": 10042,
+        "acc": 0.26857199761003786,
+        "acc_norm": 0.2832105158334993,
+        "mix": {
+          "acc": 0.26857199761003786,
+          "acc_norm": 0.2832105158334993
+        },
+        "base_only": {
+          "acc": 0.2636924915355507,
+          "acc_norm": 0.26926906990639315
+        },
+        "flips": {
+          "acc": {
+            "gained": 219,
+            "lost": 170,
+            "mix_minus_base": 0.004879506074487154
+          },
+          "acc_norm": {
+            "gained": 409,
+            "lost": 269,
+            "mix_minus_base": 0.013941445927106154
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "piqa": {
+        "n": 1838,
+        "acc": 0.5647442872687704,
+        "acc_norm": 0.5544069640914037
+      },
+      "lambada": {
+        "n": 5153,
+        "exact": 0.17465554046186688
+      },
+      "human": {
+        "n": 164,
+        "bytes": 29662,
+        "bpb": 0.840234201362904
+      },
+      "mbpp": {
+        "n": 500,
+        "bytes": 91635,
+        "bpb": 1.2063593215124249
+      }
+    },
+    "draft": {
+      "prefixes": 371,
+      "k": 1,
+      "t_plus_2": {
+        "correct": 8891,
+        "targets": 23373,
+        "accuracy": 0.380396183630685
+      },
+      "first_accepted": 268,
+      "first_rate": 0.7223719676549866,
+      "both_accepted": null,
+      "both_rate": null,
+      "second_given_first": null,
+      "mean_tokens_per_verification": 1.7223719676549867,
+      "domains": {
+        "en": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2364,
+            "targets": 8064,
+            "accuracy": 0.2931547619047619
+          },
+          "first_accepted": 94,
+          "first_rate": 0.734375,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.734375
+        },
+        "cosmo": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 3454,
+            "targets": 8064,
+            "accuracy": 0.4283234126984127
+          },
+          "first_accepted": 88,
+          "first_rate": 0.6875,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6875
+        },
+        "code": {
+          "prefixes": 54,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2043,
+            "targets": 3402,
+            "accuracy": 0.6005291005291006
+          },
+          "first_accepted": 45,
+          "first_rate": 0.8333333333333334,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.8333333333333335
+        },
+        "wiki": {
+          "prefixes": 61,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 1030,
+            "targets": 3843,
+            "accuracy": 0.26801977621649753
+          },
+          "first_accepted": 41,
+          "first_rate": 0.6721311475409836,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6721311475409837
+        }
+      },
+      "prefix_length": 64,
+      "estimator": "fixed-prefix greedy CopyDoc verification"
+    },
+    "peak_vram_bytes": 8295357440
+  },
+  "A5_KoraV21_Combo": {
+    "domains": {
+      "en": {
+        "bpb": 1.2366416236592561,
+        "rare_bpb": 0.8801031101650342,
+        "bits": 651555.5554654705,
+        "bytes": 526875,
+        "rare_bits": 46601.45968323856,
+        "rare_bytes": 52950,
+        "tokens": 129181,
+        "rare_tokens": 8917,
+        "n_docs": 140
+      },
+      "cosmo": {
+        "bpb": 0.8650448738674759,
+        "rare_bpb": 0.5350056055140642,
+        "bits": 457205.6273646725,
+        "bytes": 528534,
+        "rare_bits": 14807.350143812755,
+        "rare_bytes": 27677,
+        "tokens": 111583,
+        "rare_tokens": 4619,
+        "n_docs": 143
+      },
+      "code": {
+        "bpb": 0.7282208100579786,
+        "rare_bpb": 0.5918165413486642,
+        "bits": 385303.08704329655,
+        "bytes": 529102,
+        "rare_bits": 57966.06295893627,
+        "rare_bytes": 97946,
+        "tokens": 148405,
+        "rare_tokens": 18385,
+        "n_docs": 54
+      },
+      "wiki": {
+        "bpb": 1.4553014373348439,
+        "rare_bpb": 1.2247457275444014,
+        "bits": 1880269.831256741,
+        "bytes": 1292014,
+        "rare_bits": 261119.463349649,
+        "rare_bytes": 213203,
+        "tokens": 345761,
+        "rare_tokens": 38171,
+        "n_docs": 62
+      }
+    },
+    "weighted_bpb": 0.9980573953214027,
+    "rare_bpb": 0.7045022165656507,
+    "bayes": {
+      "B1_multiplier": 0.9999999999999982,
+      "calibration_docs": 47,
+      "class_edges": [
+        0.05,
+        0.15,
+        0.35
+      ],
+      "protected_prior": 0.5,
+      "domains": {
+        "en": {
+          "bpb": {
+            "B0": 1.2391490293672869,
+            "B1": 1.2391490293672869,
+            "B2": 1.2393693848975798,
+            "B3": 1.239282763684309
+          },
+          "G_oracle_bits": 126.94097860019009,
+          "G_oracle_bpb": 0.00026387160855713626,
+          "max_vs_Kora_bits": 0.9125371587433619,
+          "max_vs_min16_bits": 4.835938311837253,
+          "bytes": 481071,
+          "documents": 123
+        },
+        "cosmo": {
+          "bpb": {
+            "B0": 0.866334052281416,
+            "B1": 0.866334052281416,
+            "B2": 0.8665880105975553,
+            "B3": 0.8664845877389168
+          },
+          "G_oracle_bits": 132.12363295916907,
+          "G_oracle_bpb": 0.0002838670187889556,
+          "max_vs_Kora_bits": 0.912537106416039,
+          "max_vs_min16_bits": 4.568534089084096,
+          "bytes": 465442,
+          "documents": 126
+        },
+        "code": {
+          "bpb": {
+            "B0": 0.7326277658551061,
+            "B1": 0.7326277658551061,
+            "B2": 0.7327300431407431,
+            "B3": 0.7326935653292886
+          },
+          "G_oracle_bits": 35.08918493675632,
+          "G_oracle_bpb": 7.477445662438723e-05,
+          "max_vs_Kora_bits": 0.9125371587506379,
+          "max_vs_min16_bits": 4.979778989963961,
+          "bytes": 469267,
+          "documents": 48
+        },
+        "wiki": {
+          "bpb": {
+            "B0": 1.452133990560075,
+            "B1": 1.452133990560075,
+            "B2": 1.4521802851615784,
+            "B3": 1.4521767295891062
+          },
+          "G_oracle_bits": 2.133220927035212,
+          "G_oracle_bpb": 1.8785546640088519e-06,
+          "max_vs_Kora_bits": 0.9125371587651898,
+          "max_vs_min16_bits": 1.3911388730176668,
+          "bytes": 1135565,
+          "documents": 55
+        },
+        "overwrite": {
+          "bpb": {
+            "B0": 0.9687053977527246,
+            "B1": 0.9687053977527246,
+            "B2": 0.9715707164679583,
+            "B3": 0.9707973124068968
+          },
+          "G_oracle_bits": 13.052702559142379,
+          "G_oracle_bpb": 0.0003895863944347654,
+          "max_vs_Kora_bits": 0.8641990792340835,
+          "max_vs_min16_bits": 2.122627925210111,
+          "bytes": 33504,
+          "documents": 96
+        }
+      }
+    },
+    "cost": {
+      "model": "A5_KoraV21_Combo",
+      "context": 1024,
+      "logical_layers": 12,
+      "params": 60310672,
+      "main_params": 56637968,
+      "mtp_params": 3672704,
+      "layer_params": 37768247,
+      "mtp_k": 1,
+      "canon_params": 49152,
+      "gate_params": 49152,
+      "mhc_params": 98304,
+      "ffn_widths": "1536 1536 1536 1536 1536 1536 1536 1536 1504 1504 1504 1504",
+      "bf16_weights_bytes": 120621344,
+      "kv_bf16_bytes": 12582912,
+      "copy_kv_bf16_bytes": 262144,
+      "mtp_kv_bf16_bytes": 1048576,
+      "kv_all_bf16_bytes": 13893632,
+      "canon_fp32_bytes": 147456,
+      "mhc_temporal_bytes": 0,
+      "mhc_last_pair_fp32_bytes": 4096,
+      "bayes_fp32_bytes": 16,
+      "muon_flops_update": 465064427520,
+      "flops_token": 119826562,
+      "canon_mac2_token": 98304,
+      "matrix_plus_conv_token": 119924866,
+      "mtp_flops_token": 26214400,
+      "train_forward_flops_token": 146040962,
+      "main_train_matrix_token": 376256902,
+      "mtp_train_matrix_token": 95420416,
+      "train_total_matrix_token": 471677318,
+      "ce_recompute_matrix_token": 33554432,
+      "params_vs_A0_pct": 0.0,
+      "flops_token_vs_A0_pct": -0.0819713
+    },
+    "train": {
+      "tokens": 131761154,
+      "steps": 10727,
+      "warmup_steps": 5,
+      "seconds": 706.5101257660008,
+      "tok_s": 187821.98394626586,
+      "all_tok_s": 186495.77577836424,
+      "peak_vram_bytes": 10206802944,
+      "attention": {
+        "attn": "flex",
+        "fallback": null
+      },
+      "compiled": true,
+      "main_anchor_mtp_gate_hit": [
+        3.2867216011050577,
+        3.5326479578147296,
+        3.665024572867841,
+        0.18259778629953638,
+        0.5523754216663889
+      ],
+      "draft_loss_by_depth": [
+        3.665024572867841
+      ],
+      "semantic_dead": {
+        "3": 0.0,
+        "6": 0.0,
+        "9": 0.0,
+        "union": 0.0
+      },
+      "effective_slots": [
+        3084.427667414341,
+        2984.1998815855673,
+        3091.9680741806037,
+        3160.8973401972626
+      ]
+    },
+    "benchmarks": {
+      "arc": {
+        "n": 2376,
+        "acc": 0.35774410774410775,
+        "acc_norm": 0.3341750841750842,
+        "mix": {
+          "acc": 0.35774410774410775,
+          "acc_norm": 0.3341750841750842
+        },
+        "base_only": {
+          "acc": 0.35648148148148145,
+          "acc_norm": 0.3354377104377104
+        },
+        "flips": {
+          "acc": {
+            "gained": 25,
+            "lost": 22,
+            "mix_minus_base": 0.0012626262626262627
+          },
+          "acc_norm": {
+            "gained": 26,
+            "lost": 29,
+            "mix_minus_base": -0.0012626262626262627
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "hella": {
+        "n": 10042,
+        "acc": 0.26797450707030473,
+        "acc_norm": 0.27922724556861184,
+        "mix": {
+          "acc": 0.26797450707030473,
+          "acc_norm": 0.27922724556861184
+        },
+        "base_only": {
+          "acc": 0.2622983469428401,
+          "acc_norm": 0.2693686516630153
+        },
+        "flips": {
+          "acc": {
+            "gained": 198,
+            "lost": 141,
+            "mix_minus_base": 0.005676160127464649
+          },
+          "acc_norm": {
+            "gained": 361,
+            "lost": 262,
+            "mix_minus_base": 0.009858593905596494
+          }
+        },
+        "paired_correct": {
+          "acc": {},
+          "acc_norm": {}
+        }
+      },
+      "piqa": {
+        "n": 1838,
+        "acc": 0.5658324265505985,
+        "acc_norm": 0.5554951033732318
+      },
+      "lambada": {
+        "n": 5153,
+        "exact": 0.1789248981176014
+      },
+      "human": {
+        "n": 164,
+        "bytes": 29662,
+        "bpb": 0.8632473851072187
+      },
+      "mbpp": {
+        "n": 500,
+        "bytes": 91635,
+        "bpb": 1.2047693448100745
+      }
+    },
+    "draft": {
+      "prefixes": 371,
+      "k": 1,
+      "t_plus_2": {
+        "correct": 8972,
+        "targets": 23373,
+        "accuracy": 0.3838617207889445
+      },
+      "first_accepted": 257,
+      "first_rate": 0.692722371967655,
+      "both_accepted": null,
+      "both_rate": null,
+      "second_given_first": null,
+      "mean_tokens_per_verification": 1.692722371967655,
+      "domains": {
+        "en": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2376,
+            "targets": 8064,
+            "accuracy": 0.29464285714285715
+          },
+          "first_accepted": 87,
+          "first_rate": 0.6796875,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6796875
+        },
+        "cosmo": {
+          "prefixes": 128,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 3480,
+            "targets": 8064,
+            "accuracy": 0.43154761904761907
+          },
+          "first_accepted": 81,
+          "first_rate": 0.6328125,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.6328125
+        },
+        "code": {
+          "prefixes": 54,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 2052,
+            "targets": 3402,
+            "accuracy": 0.6031746031746031
+          },
+          "first_accepted": 44,
+          "first_rate": 0.8148148148148148,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.8148148148148149
+        },
+        "wiki": {
+          "prefixes": 61,
+          "k": 1,
+          "t_plus_2": {
+            "correct": 1064,
+            "targets": 3843,
+            "accuracy": 0.2768670309653916
+          },
+          "first_accepted": 45,
+          "first_rate": 0.7377049180327869,
+          "both_accepted": null,
+          "both_rate": null,
+          "second_given_first": null,
+          "mean_tokens_per_verification": 1.737704918032787
+        }
+      },
+      "prefix_length": 64,
+      "estimator": "fixed-prefix greedy CopyDoc verification"
+    },
+    "peak_vram_bytes": 10206802944
+  }
+}

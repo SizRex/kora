@@ -1,0 +1,179 @@
+{
+  "benchmarks": {
+    "arc": 2376,
+    "hella": 10042,
+    "piqa": 1838,
+    "lambada": 5153,
+    "human": 164,
+    "mbpp": 500
+  },
+  "blocked_grams": 2105071,
+  "mix": {
+    "en": 45,
+    "cosmo": 30,
+    "code": 25
+  },
+  "sources": {
+    "en": [
+      "HuggingFaceFW/fineweb-edu",
+      "sample-10BT",
+      "train"
+    ],
+    "cosmo": [
+      "HuggingFaceTB/smollm-corpus",
+      "cosmopedia-v2",
+      "train"
+    ],
+    "code": [
+      "codeparrot/codeparrot-clean",
+      "default",
+      "train"
+    ],
+    "wiki": [
+      "Salesforce/wikitext",
+      "wikitext-103-raw-v1",
+      "test"
+    ],
+    "arc": [
+      "allenai/ai2_arc",
+      "ARC-Easy",
+      "test"
+    ],
+    "hella": [
+      "Rowan/hellaswag",
+      "default",
+      "validation"
+    ],
+    "piqa": [
+      "baber/piqa",
+      "default",
+      "validation"
+    ],
+    "lambada": [
+      "EleutherAI/lambada_openai",
+      "en",
+      "test"
+    ],
+    "human": [
+      "openai/openai_humaneval",
+      "openai_humaneval",
+      "test"
+    ],
+    "mbpp": [
+      "google-research-datasets/mbpp",
+      "full",
+      "test"
+    ]
+  },
+  "filters": {
+    "en": {
+      "decontaminated": 78,
+      "train_docs": 49732,
+      "val_docs": 140,
+      "train_bytes": 241591910,
+      "val_bytes": 526875
+    },
+    "cosmo": {
+      "decontaminated": 179,
+      "train_docs": 43087,
+      "val_docs": 143,
+      "train_bytes": 161061274,
+      "val_bytes": 528534
+    },
+    "code": {
+      "decontaminated": 2195,
+      "filtered": 1050,
+      "train_docs": 16749,
+      "val_docs": 54,
+      "train_bytes": 134217728,
+      "val_bytes": 529102
+    }
+  },
+  "group_overlap": 0,
+  "document_hashes": {
+    "train": {
+      "en": "1a0e7df2a855208e1fe837f05a7ee0407ab645116b380b9f1c0122f6aa4063af",
+      "cosmo": "4aaec2660d5e6ecb714223b6f30cc249035d0ad8f694c2c3d1323f66748dde82",
+      "code": "1544083c52b0b9f036e9655dd67c10284cfd8820e1ae7c11f01ef78a81d5832f"
+    },
+    "val": {
+      "en": "97944bfb1c3d5be6f5b3bc6edf41743602d18939b6343ab270dc38bce25113cf",
+      "cosmo": "2f7d14f41728082d0e5508268232fcf90cfa0594f080260d58982872294297cc",
+      "code": "45e6a8498b9495284ed64867d4fca8d54e0c11011e57896acae2c1bf62aece4a",
+      "wiki": "bfe9eb16ab9987fb88bde4ea9a30a00f2a45db01dfc14bad78d05325789c4f12"
+    }
+  },
+  "mib": 512,
+  "tokenizer_sha": "6d0fe70ed7dc24aa850205001b9e07db7c41bec1c63908dd4729cf7de075e4a8",
+  "counts_sha": "7f8a4b7b72400436ca4022d5dc5b8507d69f0facd8bfc3c27eae68042e9b4d05",
+  "train_tokens": 131761154,
+  "train_bytes": 536870912,
+  "cache_sha256": "2b4f20832a749b8d5f9aa807bc1e583d6d1ac960bd4908f41d42ea7f3d0f5e11",
+  "cache_status": "fresh",
+  "cache_root": "/content/shared_cache_v7",
+  "reuse_data_from": "/content/shared_cache_v6",
+  "run_id": "arena_v7_512_top3",
+  "models": [
+    "A0_LatinXOR",
+    "A3_mHC",
+    "A5_KoraV21_Combo"
+  ],
+  "config": {
+    "vocab": 16384,
+    "d": 512,
+    "layers": 12,
+    "heads": 8,
+    "kv": 4,
+    "ff": 1536,
+    "context": 1024,
+    "theta": 50000,
+    "bi": 65536,
+    "tri": 65536,
+    "mem": 64,
+    "static_layers": [
+      1,
+      10
+    ],
+    "dropout": 0.15,
+    "readers": [
+      3,
+      6,
+      9
+    ],
+    "sem_heads": 4,
+    "sem_side": 64,
+    "sem_key": 32,
+    "sem_value": 64,
+    "sem_lambda": 0.5,
+    "pointer_dropout": 0.1,
+    "base_anchor": 0.08,
+    "depth_stride": 3,
+    "mtp_weight": 0.3,
+    "chunk_tokens": 1024,
+    "z_loss": 0.0001
+  },
+  "source_sha": "5335de3be5fd0fe2baeed749e7d0fae5b3152140ad041cc139003b0b717f2b49",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "torch": "2.14.1+cu130",
+  "seed": 4829,
+  "batch": 12,
+  "compile": true,
+  "schedule_sha": "51febaeac37a49464236561e41be9a9bfa685ebe9fdfce4926d23844ed777c24",
+  "steps": 10727,
+  "bootstrap_draws": 5000,
+  "precision": "BF16 autocast, FP32 master parameters, routing and HC controls",
+  "packages": {
+    "tokenizers": "0.23.3",
+    "numpy": "2.4.6",
+    "matplotlib": "3.10.0",
+    "pyarrow": "23.0.1",
+    "requests": "2.34.2"
+  },
+  "optimizer": {
+    "name": "adaptive Muon + AdamW",
+    "adam_peak": 0.0004,
+    "muon_peak": 0.02,
+    "clip": 1.0,
+    "schedule": "v5 warmup and cosine"
+  }
+}

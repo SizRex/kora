@@ -125,6 +125,31 @@ Building directly on `V1_LatinXOR`, we tested 6 strictly **iso-parameter (`60,31
   <img alt="Kora v2.1 Frontier Arena Throughput and Memory" src="benchmarks/kora_v21/v7_efficiency.png">
 </picture>
 
+### `512 MiB` Scaling Confirmation (`131.8M` Tokens/Model, Top-3 on G4 Blackwell)
+
+To verify that the `mHC + CanonConv + GatedAttn` synergy holds at 2× token budget (`131.8M` tokens/model, `37.6 min` total on G4 Blackwell), we re-ran `A0`, `A3`, and `A5` on the `512 MiB` split (`benchmarks/kora_v21_512/`):
+
+| Model (`60.31M` Params, `512 MiB`) | Mix BPB ↓ | Δ Mix vs `A0` (95% CI) | Wiki OOD ↓ | Code BPB ↓ | Repeat-Rare ↓ | PIQA / LAMBADA ↑ | G4 tok/s |
+|---|---:|---|---:|---:|---:|---:|---:|
+| `A0_LatinXOR` | 1.00568 | baseline | 1.45857 | 0.73956 | 0.71234 | 55.11% / 17.56% | 243.2K |
+| `A3_mHC` *(2-stream)* | 1.00105 | −0.00462 `[−0.00551, −0.00369]` | 1.46454 *(+0.0060)* | 0.73482 | 0.70631 | 55.44% / 17.47% | 206.8K |
+| **`A5_KoraV21_Combo`** | **0.99806** | **−0.00762** `[−0.00849, −0.00677]` | **1.45530** *(−0.0033)* | **0.72822** *(−0.0113)* | **0.70450** | **55.55% / 17.89%** | 187.8K |
+
+- **Sub-`1.000 BPB` milestone at `60M` params:** `A5_KoraV21_Combo` reaches **`0.99806 Mix BPB`** and beats `A3_mHC` by **`−0.00300 Mix BPB`** (`95% CI [−0.00388, −0.00215]`) — confirming that the combo margin **does not decay with 2× more tokens**.
+- **Crucial OOD regularization finding:** at `512 MiB`, standalone `A3_mHC` began overfitting in-distribution (`Wiki OOD` regressed by `+0.00596 BPB` vs `A0`), whereas **`A5_KoraV21_Combo` beat `A3_mHC` on Wiki OOD by `−0.00924 BPB`** (`−0.00327` better than `A0`) and extended its **Code BPB** advantage to **`−0.01133`** (`−0.00659` ahead of `A3`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v21_512/v7_bpb_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v21_512/v7_bpb.png">
+  <img alt="Kora v2.1 512 MiB Scaling Confirmation BPB" src="benchmarks/kora_v21_512/v7_bpb.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v21_512/v7_benchmarks_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v21_512/v7_benchmarks.png">
+  <img alt="Kora v2.1 512 MiB Downstream Benchmarks" src="benchmarks/kora_v21_512/v7_benchmarks.png">
+</picture>
+
 ---
 
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)

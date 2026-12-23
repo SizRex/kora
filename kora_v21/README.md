@@ -7,7 +7,7 @@ Step 9 compares six 12-layer decoders at a fixed 60,310,672 trainable parameters
 Use Python 3.12 with the CPU wheels listed in `requirements-cpu.txt`. From this folder in PowerShell, the release commands on the reference Windows host are
 
 ```powershell
-$python = 'D:\ByteJEPA\.venv\Scripts\python.exe'
+$python = 'python'
 .\native_cpu.cmd $python
 & $python -B -u .\check_v7_cpu.py --threads 5 --require-native --package
 & $python -B .\run_v7_kora_v21.py --mib 256

@@ -6,10 +6,10 @@ The local layout uses this directory beside `kora_150m/` and `kora/kora_rs/`. A 
 
 ## Offline verification
 
-Run the following in PowerShell from `D:\ByteJEPA\kora_rlvr`. The available CPU environment supplies Python 3.12, PyTorch 2.8, NumPy, tokenizers, requests and PyArrow. The native tests need Rust 1.89 or later, the locked crates already in the Cargo cache, and a C++17 compiler.
+Run the following in PowerShell from the `kora_rlvr` directory. The available CPU environment supplies Python 3.12, PyTorch 2.8, NumPy, tokenizers, requests and PyArrow. The native tests need Rust 1.89 or later, the locked crates already in the Cargo cache, and a C++17 compiler.
 
 ```powershell
-$Python = 'D:\ByteJEPA\.venv\Scripts\python.exe'
+$Python = 'python'
 & $Python -B .\check_rlvr_cpu.py
 & $Python -B .\run_kora_rlvr.py --keep-forever --dry-run --run-id preview
 ```
@@ -25,8 +25,7 @@ The small end-to-end fixture first fits a synthetic policy to two competing answ
 Before any future live run, select an existing idle G4 or A100, mount Google Drive at `/content/drive`, and make sure the SFT export and tokenizer are available in `/content/drive/MyDrive/Kora-150M/sft_01/sft/`. The training worker checks their identity and architecture. The commands below use the local configuration path and the existing session identifier, without provisioning or deleting an assignment.
 
 ```powershell
-Set-Location -LiteralPath 'D:\ByteJEPA\kora_rlvr'
-$Python = 'D:\ByteJEPA\.venv\Scripts\python.exe'
+$Python = 'python'
 $ConfigPath = Read-Host 'Path to your existing Colab CLI config'
 $SessionId = Read-Host 'Existing idle GPU session ID'
 $Lab = @('--config', $ConfigPath, '--session', $SessionId, '--keep-forever', '--execute')
