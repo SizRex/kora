@@ -1,0 +1,130 @@
+{
+  "instruct_bf16": {
+    "wall_s": 44.95,
+    "parity": {
+      "exact": true,
+      "paths": [
+        "cpu",
+        "cuda-serial",
+        "cuda-batch",
+        "cuda-requested"
+      ],
+      "tokens_per_path": 64
+    },
+    "human": {
+      "n": 164,
+      "generation_s": 4.359243733999961,
+      "generation": {
+        "acceptance": 0.9170083647695588,
+        "accepted": 11182,
+        "decode_s": 2.925019589,
+        "decode_tok_s": 8020.117228691831,
+        "elapsed_s": 3.855532073,
+        "offered": 12194,
+        "prefill_s": 0.9281984860000001,
+        "requests": 164,
+        "tok_s": 6084.503916925398,
+        "tokens": 23459
+      },
+      "full_split": true,
+      "answers": "/content/kora_eval_res_instruct_bf16/human-answers.jsonl",
+      "pass1": 0.12804878048780488,
+      "status": {
+        "fail": 135,
+        "rejected": 8,
+        "pass": 21
+      },
+      "judge_s": 4.942721535000032
+    },
+    "mbpp": {
+      "n": 500,
+      "generation_s": 9.03355586300006,
+      "generation": {
+        "acceptance": 0.9405551185526464,
+        "accepted": 16740,
+        "decode_s": 6.359768748000001,
+        "decode_tok_s": 5473.783934509814,
+        "elapsed_s": 8.523261033,
+        "offered": 17798,
+        "prefill_s": 2.1592133970000003,
+        "requests": 500,
+        "tok_s": 4084.3522057128575,
+        "tokens": 34812
+      },
+      "full_split": true,
+      "answers": "/content/kora_eval_res_instruct_bf16/mbpp-answers.jsonl",
+      "pass1": 0.238,
+      "status": {
+        "pass": 119,
+        "fail": 371,
+        "rejected": 8,
+        "timeout": 2
+      },
+      "judge_s": 20.515227826
+    }
+  },
+  "instruct_q8": {
+    "wall_s": 44.66,
+    "parity": {
+      "exact": true,
+      "paths": [
+        "cpu",
+        "cuda-serial",
+        "cuda-batch",
+        "cuda-requested"
+      ],
+      "tokens_per_path": 64
+    },
+    "human": {
+      "n": 164,
+      "generation_s": 4.289017503999958,
+      "generation": {
+        "acceptance": 0.9071658738683444,
+        "accepted": 11824,
+        "decode_s": 2.9467163320000003,
+        "decode_tok_s": 8467.05186008383,
+        "elapsed_s": 3.877527887,
+        "offered": 13034,
+        "prefill_s": 0.9284800160000002,
+        "requests": 164,
+        "tok_s": 6434.512072407953,
+        "tokens": 24950
+      },
+      "full_split": true,
+      "answers": "/content/kora_eval_res_instruct_q8/human-answers.jsonl",
+      "pass1": 0.13414634146341464,
+      "status": {
+        "fail": 136,
+        "pass": 22,
+        "rejected": 6
+      },
+      "judge_s": 5.0368747890000805
+    },
+    "mbpp": {
+      "n": 500,
+      "generation_s": 9.624234570999988,
+      "generation": {
+        "acceptance": 0.9431656253425408,
+        "accepted": 17209,
+        "decode_s": 7.0427336689999995,
+        "decode_tok_s": 5071.326231916325,
+        "elapsed_s": 9.209746575,
+        "offered": 18246,
+        "prefill_s": 2.162636257,
+        "requests": 500,
+        "tok_s": 3878.0654504600197,
+        "tokens": 35716
+      },
+      "full_split": true,
+      "answers": "/content/kora_eval_res_instruct_q8/mbpp-answers.jsonl",
+      "pass1": 0.242,
+      "status": {
+        "pass": 121,
+        "fail": 365,
+        "rejected": 12,
+        "timeout": 2
+      },
+      "judge_s": 20.389878262000025
+    }
+  }
+}

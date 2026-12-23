@@ -2,7 +2,7 @@
 
 **Kora** is an original, compute-efficient small language model family built from scratch on a **single Google Colab A100-80GB GPU** — no cluster, no institutional compute budget.
 
-> **Compute Note:** Everything in this repository — `Kora-150M` pretraining (**10B tokens**, ~41.5 hours across two 24-hour Colab sessions), instruction tuning (**35 minutes**), full 10-benchmark evaluation, and the `Kora v2` architecture arena — was trained and verified strictly on **Google Colab (1× A100)**. Open-weight peers in this size class are typically overtrained on **200×–1,800× more tokens** on multi-node GPU clusters (`SmolLM2-135M`: 2,000B tokens; `SmolLM2-360M`: 4,000B; `Qwen2.5-0.5B`: 18,000B). With cluster-scale compute and longer token horizons, Kora's architecture has substantial scaling headroom.
+> **Compute Note:** Everything in this repository — `Kora-150M` pretraining (**10B tokens**, ~41.5 hours across two 24-hour Colab A100 sessions), SFT (**35 min**), Dr. GRPO RLVR (**19 min** on Colab G4 Blackwell), full 11-benchmark evaluation, and the `Kora v2` / `v2.1` architecture arenas — was trained and verified strictly on **single Google Colab GPUs (1× A100-80GB / 1× G4 Blackwell 96GB)**. Open-weight peers in this size class are typically overtrained on **200×–1,800× more tokens** on multi-node GPU clusters (`SmolLM2-135M`: 2,000B tokens; `SmolLM2-360M`: 4,000B; `Qwen2.5-0.5B`: 18,000B). With cluster-scale compute and longer token horizons, Kora's architecture has substantial scaling headroom.
 
 ---
 
@@ -15,16 +15,16 @@
   - **Single CopyDoc + Witness + ConfidenceGuard** (causal document copy pointer with calibrated residual gating; **−0.035 BPB** on WikiText-103 and positive delta on HellaSwag).
   - **DepthRoute** (multi-layer depth aggregation) + **MTP `k=1`** (Multi-Token Prediction head giving **86.6%–90.3% bit-exact speculative acceptance**).
   - **Adaptive Muon + AdamW** hybrid optimization (`FlexAttention` + `torch.compile`, `90.5K tok/s` peak on A100-80GB).
-- **Strong Data Efficiency at Just 10B Tokens (1× A100 on Google Colab):**
-  - **`12.80%` HumanEval Pass@1** (`21/164`) and **`23.80%` MBPP Pass@1** (`119/500`) in strict `libseccomp2` execution sandboxes with 13-gram decontamination.
+- **Strong Data Efficiency at Just 10B Tokens (Single Google Colab GPU):**
+  - **`15.24%` HumanEval Pass@1** (`25/164`, after 19-min Dr. GRPO RLVR; `12.80%` SFT), **`23.80%` MBPP Pass@1** (`119/500` SFT; `23.60%` RLVR; **`24.20%` Q8**), and **`12.59%` GSM8K Pass@1** (`166/1,319`, **+47%** from SFT `8.57%`) in strict `libseccomp2` sandboxes with 13-gram decontamination.
   - **`54.71%` ARC-Easy**, **`62.40%` PIQA**, **`61.96%` BoolQ (norm)**, **`31.05%` LAMBADA**, and **`PPL 19.02`** on WikiText-103 (`0.8062` Repeat-Rare BPB).
-- **Next-Gen `Kora v2` Research & Arena (`kora_v2/`):**
-  - **Latin-Square XOR Addressing (`i XOR j`)** for Product-Key `SharedSemBank` (+4,096 params, 0 ms overhead).
-  - **Signed Möbius Delta Memory (`z ∈ [-1, 1]`)** with pure-PyTorch chunked WY-scan (Householder-like reflections vs positive-only decay).
-  - **Folded Möbius Layers (`0..5 | twist | 5..0`)** saving **44.8% dense layer weights** and **50% main KV cache**.
-  - **Zero-Parameter Online Bayesian `ConfidenceGuard`** (`16 bytes` state, proven `+1 / +5 bit` worst-case regret bounds).
+- **Next-Gen `Kora v2` / `v2.1` Architecture Arenas (`kora_v2/`, `kora_v21/`):**
+  - **Latin-Square XOR Addressing (`i XOR j`)** for Product-Key `SharedSemBank` (+4,096 params, 0 ms overhead, **−0.00259** Mix / **−0.00578** Wiki BPB).
+  - **Signed Möbius Delta Memory (`z ∈ [-1, 1]`)** & **Folded Möbius Layers (`0..5 | twist | 5..0`, −44.8% dense weights, −50% main KV)** — honestly ablated and documented in [`docs/`](docs/).
+  - **Zero-Parameter Online Bayesian `ConfidenceGuard`** (`16 bytes` state, verified `+0.91 ≤ +1.0 / +5.0 bit` regret bounds on live `Kora-150M`).
+  - **`Kora v2.1` Frontier Arena (`kora_v21/`):** 6 exact iso-param (`60.31M`) contenders on top of `LatinXOR` (`CanonConv`, `GatedAttn + QK-Norm`, 2-stream Sinkhorn `mHC`, `MTP k=2`, `Combo`).
 - **Native Rust + CUDA Inference & Batch-Eval Runner (`kora_rs/`):**
-  - Eliminates Python per-token launch overhead with native Rust + AVX2/AVX-512 + CUDA kernels, CUDA Graphs, MTP speculative decoding (`bit_exact=true`), and batched evaluation: **`607.1 tok/s`** at batch 1 and **`11,313.5 tok/s`** at batch 32 on A100-80GB (**×13.6–×253** over eager PyTorch), plus **`211.2 tok/s`** (Q8) / **`127.9 tok/s`** (BF16) on pure CPU (Ryzen 7 9800X3D).
+  - Eliminates Python per-token launch overhead with native Rust + AVX2/AVX-512 + CUDA kernels, CUDA Graphs, MTP speculative decoding (`bit_exact=true`), and seeded sampling: **`748.9 tok/s`** (batch 1), **`17,741 tok/s`** (batch 32), and **`25,544 tok/s`** (batch 64) on **G4 Blackwell (`sm_120`)** — running all 664 `HumanEval + MBPP` tasks + `libseccomp2` judging in **39 seconds** (down from 30–80 minutes in PyTorch!) — plus **`211.2 tok/s`** (Q8, `184 MiB`) on pure CPU (Ryzen 7 9800X3D).
 
 ---
 
@@ -32,26 +32,27 @@
 
 All evaluations use zero-shot greedy decoding (`HumanEval` / `MBPP` executed inside a `libseccomp2` sandbox with strict 13-gram decontamination). Full machine-readable outputs are in [`benchmarks/`](benchmarks/).
 
-### Base vs Instruct (`Kora-150M`, 10B Pretrain + 100M SFT)
+### Base vs Instruct vs RLVR (`Kora-150M`, 10B Pretrain + 100M SFT + 120-step Dr. GRPO RLVR)
 
-| Benchmark | Kora-150M Base (10B) | Kora-150M-Instruct (SFT) | Notes |
-|---|---:|---:|---|
-| **HumanEval Pass@1** ↑ | 0.61% (1/164) | **12.80% (21/164)** | ×21 jump after SFT, `canonical_bpb 0.4397` |
-| **MBPP Pass@1** ↑ | 2.60% (13/500) | **23.80% (119/500)** | ×9.2 jump after SFT, `canonical_bpb 0.5814` |
-| **ARC-Easy** (acc / norm) ↑ | **54.71%** / 47.81% | 51.18% / **48.48%** | +10 pp over GPT-2 124M / Pythia-160M |
-| **ARC-Challenge** (acc / norm) ↑ | 23.63% / **26.88%** | 22.18% / 24.40% | Base-only branch: `28.33%` norm |
-| **HellaSwag** (acc / norm) ↑ | 30.31% / **33.86%** | 30.07% / 33.12% | CopyDoc `+0.26–0.34%` (paired CI ≥ 0) |
-| **PIQA** (acc / norm) ↑ | **62.40%** / 61.81% | 61.21% / 59.96% | Matches GPT-2 / Pythia-160M on 30× less data |
-| **BoolQ** (acc / norm) ↑ | 50.21% / **61.96%** | **52.91%** / 61.47% | Consistent acc gain after SFT |
-| **LAMBADA** (acc / word BPB) ↑ | **31.05%** / 0.8541 | 30.51% / 0.8721 | Close to GPT-2 / Pythia (~32.6%) |
-| **WikiText-103** (PPL / Rare BPB) ↓ | **19.02** / **0.8062** | 25.00 / 0.8677 | Nearly 2× lower PPL than Pythia-160M (~33.5) |
-| **MTP Acceptance** (bit-exact) | **88.54%** (`×1.38`) | **86.63%** (`×1.37`) | Measured in eager PyTorch (`44.6 tok/s`) |
+| Benchmark | Kora-150M Base (10B) | Kora-150M-Instruct (SFT) | **Kora-150M-RLVR (`rlvr_g4_02`)** | Notes |
+|---|---:|---:|---:|---|
+| **HumanEval Pass@1** (164) ↑ | 0.61% (1/164) | 12.80% (21/164) | **15.24% (25/164)** | +2.44 pp (+19%) via 19-min RLVR; Q8 SFT: `13.41%` |
+| **MBPP Pass@1** (500) ↑ | 2.60% (13/500) | **23.80% (119/500)** | 23.60% (118/500) | Q8 SFT: **`24.20%` (121/500)**; rejected cut `8 → 3` |
+| **GSM8K Pass@1** (1,319) ↑ | — | 8.57% (113/1,319) | **12.59% (166/1,319)** | **+4.02 pp (+47%!)** on strict exact-rational verifier |
+| **ARC-Easy** (acc / norm) ↑ | **54.71%** / 47.81% | 51.35% / 48.44% | 51.30% / **48.61%** | +10 pp over GPT-2 124M / Pythia-160M |
+| **ARC-Challenge** (acc / norm) ↑ | 23.63% / **26.88%** | 22.18% / 24.40% | — | Base-only branch: `28.33%` norm |
+| **HellaSwag** (acc / norm) ↑ | 30.31% / **33.86%** | 30.07% / 33.12% | — | CopyDoc `+0.26–0.34%` (paired CI ≥ 0) |
+| **PIQA** (acc / norm) ↑ | **62.40%** / 61.81% | 61.10% / 59.79% | **61.37% / 60.17%** | Improved after RLVR (`+0.27 / +0.38 pp`) |
+| **BoolQ** (acc / norm) ↑ | 50.21% / **61.96%** | **52.91%** / 61.47% | — | Consistent acc gain after SFT |
+| **LAMBADA** (acc / word BPB) ↑ | **31.05%** / 0.8541 | 30.51% / 0.8721 | — | Close to GPT-2 / Pythia (~32.6%) |
+| **WikiText-103** (PPL / Rare BPB) ↓ | **19.02** / **0.8062** | 25.00 / 0.8675 | 25.17 / 0.8702 | Zero collapse (`KL=0.0061`, `EOS=99.0%`) |
+| **MTP Acceptance** (bit-exact) | 88.5% | 91.7% / 94.1% (HE/MBPP) | **92.3% / 93.8% / 89.0%** | Verified on G4 Blackwell via `kora-rs` |
 
 ### Context vs Open Small Models
 
 | Model | Params | Pretrain Tokens | Hardware Scale | HumanEval Pass@1 | MBPP Pass@1 |
 |---|---:|---:|---|---:|---:|
-| **Kora-150M-Instruct** | **189M** | **10B** | **1× A100 (Google Colab)** | **12.80%** | **23.80%** |
+| **Kora-150M-RLVR / Instruct** | **189M** | **10B** | **1× Colab GPU (A100 / G4)** | **15.24%** *(12.80% SFT)* | **23.80%** *(24.20% Q8)* |
 | SmolLM2-135M-Instruct | 135M | 2,000B (×200) | Multi-node cluster | ~7.9% | ~10.9% |
 | SmolLM2-360M-Instruct | 362M | 4,000B (×400) | Multi-node cluster | ~10–15% | ~15–25% |
 | Llama-3.2-1B-Instruct | 1.24B | 9,000B (×900) | Large cluster | ~32–39% | ~40–49% |
@@ -96,26 +97,32 @@ All 6 contenders (`60M`-class, `12` logical layers, `d=512`, `C=1024`, `256 MiB`
 
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
 
-All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw output in [`benchmarks/kora_rs_a100_bench.json`](benchmarks/kora_rs_a100_bench.json).
+All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw outputs in [`benchmarks/kora_rs_a100_bench.json`](benchmarks/kora_rs_a100_bench.json), [`benchmarks/kora_rs_g4_bench.json`](benchmarks/kora_rs_g4_bench.json), and [`benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json`](benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json).
 
 | Backend / Mode | Batch | Storage | Greedy tok/s | MTP Spec tok/s | vs PyTorch Eager A100 |
 |---|---:|---|---:|---:|---:|
 | PyTorch Eager (A100-80GB) | 1 | BF16 | 32.6 | 44.7 | 1.0× |
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | BF16 / Q8 | 127.9 / 211.2 | — *(synthetic)* | **3.9×–6.5×** (on CPU!) |
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 32 | BF16 / Q8 | 779.2 / 810.3 | — | **24×–25×** |
-| `kora-rs` CUDA (A100-80GB) | 1 | BF16 | 397.7 | 542.6 | **12.1×** |
-| **`kora-rs` CUDA + Graph (A100-80GB)** | **1** | **BF16** | **459.0** | **607.1** *(96.9% acc)* | **13.6×–18.6×** |
-| `kora-rs` CUDA + Graph (A100-80GB) | 16 | BF16 | 4,883.5 | 7,336.1 | **164×** |
-| **`kora-rs` CUDA + Graph (A100-80GB)** | **32** | **BF16** | **9,073.8** | **11,313.5** *(9,506 incl. prefill)* | **253×** |
+| `kora-rs` CUDA + Graph (A100-80GB, `sm_80`) | 1 | BF16 | 459.0 | 607.1 *(96.9% acc)* | **13.6×–18.6×** |
+| `kora-rs` CUDA + Graph (A100-80GB, `sm_80`) | 32 | BF16 | 9,073.8 | 11,313.5 *(9,506 incl. prefill)* | **253×** |
+| **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **1** | **BF16** | **544.9** | **748.9** *(96.9% acc)* | **16.8×–23.0×** |
+| **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **32** | **BF16** | **11,938.2** | **17,741.0** | **397×** |
+| **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **64** | **BF16** | **22,038.5** | **25,544.2** | **571×** |
+
+- **Real 664-task End-to-End Code Eval on G4 Blackwell (`HumanEval 164 + MBPP 500` + `libseccomp2` judging):** **39 seconds total** (`4.36s` HumanEval gen + `9.03s` MBPP gen) — reproducing PyTorch's exact `21/164` (`12.80%`) and `119/500` (`23.80%`) down to the exact task. Quantized **`Q8` (`184.1 MiB`)** achieved **`13.41%` HumanEval (`22/164`)** and **`24.20%` MBPP (`121/500`)** with zero accuracy degradation.
+- **Training throughput on G4 Blackwell (`Kora-150M`, `C=2048`, `BF16`, `FlexAttention + torch.compile`):** **`131,498 tok/s`** at `micro_batch=48` (`80.47 GiB / 95.0 GB` VRAM) — **+45.4% faster** than A100-80GB (`90,468 tok/s`) at lower CU/hr (`12.35` vs `13.10 CU/hr`).
 
 ---
 
 ## Repository Layout
 
 - [`kora_150m/`](kora_150m/) — `Kora-150M` model, streaming data pipeline, Muon/WSD pretraining & SFT, 10-benchmark eval harness, `libseccomp2` Python sandbox, CPU verification audit (`check_kora_cpu.py`).
+- [`kora_rlvr/`](kora_rlvr/) — Dr. GRPO + DAPO verifiable Python (`libseccomp2`) & Math RLVR post-training pipeline with native `kora-rs` CUDA rollouts and 13-gram 9-benchmark decontamination (`check_rlvr_cpu.py`).
 - [`kora_v2/`](kora_v2/) — 6-model `Kora v2` architecture arena (`LatinXOR`, `PosDelta`, `MobiusDelta`, `KoraV2`, `FoldedMobius`), zero-param Bayesian `ConfidenceGuard`, `StateBench-Mini`, CPU audit (`check_v6_cpu.py`).
-- [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA inference & batched evaluation runner (`13/13` Rust tests, `0` clippy warnings, `nvcc` SM 80 verified).
-- [`benchmarks/`](benchmarks/) — Raw evaluation JSON reports (`Base`, `Instruct`, `kora_rs` A100 live benchmark, and `Kora v2` arena plots & bootstrap tables).
+- [`kora_v21/`](kora_v21/) — 6-model `Kora v2.1` frontier iso-parameter (`60.31M`) arena on top of `LatinXOR` (`CanonConv`, `GatedAttn`, 2-stream `mHC`, `MTP k=2`, `Combo`), 90/90 CPU audit (`check_v7_cpu.py`).
+- [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA (`sm_80` / `sm_120`) inference & batched evaluation runner.
+- [`benchmarks/`](benchmarks/) — Raw evaluation JSON reports (`Base`, `Instruct`, `RLVR`, `GSM8K`, `kora_rs` A100 & G4 live benchmarks, and `Kora v2` arena plots & bootstrap tables).
 - [`docs/`](docs/) — Mathematical research notes on Möbius memory topology and frontier architecture design.
 
 ## Model Weights

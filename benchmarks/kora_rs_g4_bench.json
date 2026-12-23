@@ -1,0 +1,449 @@
+{
+  "build_s": 8.334279176999985,
+  "cuda_arch": "sm_120",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "parity_exact": {
+    "cpu_greedy": true,
+    "cuda_greedy": true,
+    "cuda_spec": true,
+    "cuda_spec_graph": true
+  },
+  "bench": {
+    "cuda_b1_spec": {
+      "avx2_fma": true,
+      "avx512": true,
+      "batch": 1,
+      "bayes": false,
+      "bit_exact": true,
+      "cuda_graph": false,
+      "device": "cuda",
+      "greedy": {
+        "acceptance": 0.0,
+        "accepted": 0,
+        "decode_s": 0.8709699620000002,
+        "including_prefill_tok_s": 436.2669189622495,
+        "offered": 0,
+        "prefill_s": 0.009225128,
+        "runs": [
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.290228138,
+            "including_prefill_tok_s": 436.4014341828545,
+            "offered": 0,
+            "prefill_s": 0.0030797890000000003,
+            "tok_s": 441.032357792958,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.29034396700000004,
+            "including_prefill_tok_s": 436.2422628600521,
+            "offered": 0,
+            "prefill_s": 0.003070979,
+            "tok_s": 440.85641359305384,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.29039785700000004,
+            "including_prefill_tok_s": 436.1571303357823,
+            "offered": 0,
+            "prefill_s": 0.0030743600000000004,
+            "tok_s": 440.77460254811723,
+            "tokens": 128
+          }
+        ],
+        "tok_s": 440.8877650823048,
+        "tokens": 384
+      },
+      "max_tokens": 128,
+      "prompt_tokens": 46,
+      "repeat": 3,
+      "spec": {
+        "acceptance": 0.9692307692307692,
+        "accepted": 189,
+        "decode_s": 0.61579587,
+        "including_prefill_tok_s": 614.2460365282616,
+        "offered": 195,
+        "prefill_s": 0.009360789000000001,
+        "runs": [
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.205277237,
+            "including_prefill_tok_s": 614.2276909515484,
+            "offered": 65,
+            "prefill_s": 0.0031145400000000003,
+            "tok_s": 623.5469741830167,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.205247817,
+            "including_prefill_tok_s": 614.2709657495178,
+            "offered": 65,
+            "prefill_s": 0.003129279,
+            "tok_s": 623.6363527315859,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.20527081600000002,
+            "including_prefill_tok_s": 614.2394545139032,
+            "offered": 65,
+            "prefill_s": 0.00311697,
+            "tok_s": 623.5664791238517,
+            "tokens": 128
+          }
+        ],
+        "tok_s": 623.5832663184311,
+        "tokens": 384
+      },
+      "storage": "bf16",
+      "threads": 8,
+      "tok_s": 623.5832663184311
+    },
+    "cuda_b1_spec_graph": {
+      "avx2_fma": true,
+      "avx512": true,
+      "batch": 1,
+      "bayes": false,
+      "bit_exact": true,
+      "cuda_graph": true,
+      "device": "cuda",
+      "greedy": {
+        "acceptance": 0.0,
+        "accepted": 0,
+        "decode_s": 0.704773192,
+        "including_prefill_tok_s": 537.8113455530205,
+        "offered": 0,
+        "prefill_s": 0.009231827,
+        "runs": [
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.234910844,
+            "including_prefill_tok_s": 537.8354575866047,
+            "offered": 0,
+            "prefill_s": 0.0030801590000000003,
+            "tok_s": 544.8875744535659,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.23491318400000002,
+            "including_prefill_tok_s": 537.8203392921123,
+            "offered": 0,
+            "prefill_s": 0.003084509,
+            "tok_s": 544.8821467593747,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.23494916400000002,
+            "including_prefill_tok_s": 537.7782430493222,
+            "offered": 0,
+            "prefill_s": 0.0030671590000000003,
+            "tok_s": 544.798703774064,
+            "tokens": 128
+          }
+        ],
+        "tok_s": 544.8561386256588,
+        "tokens": 384
+      },
+      "max_tokens": 128,
+      "prompt_tokens": 46,
+      "repeat": 3,
+      "spec": {
+        "acceptance": 0.9692307692307692,
+        "accepted": 189,
+        "decode_s": 0.5127585219999999,
+        "including_prefill_tok_s": 735.449447262913,
+        "offered": 195,
+        "prefill_s": 0.009371179,
+        "runs": [
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.17095670000000002,
+            "including_prefill_tok_s": 735.2753640704476,
+            "offered": 65,
+            "prefill_s": 0.0031277400000000004,
+            "tok_s": 748.7276017845454,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.170877641,
+            "including_prefill_tok_s": 735.6339976263505,
+            "offered": 65,
+            "prefill_s": 0.00312193,
+            "tok_s": 749.0740113857261,
+            "tokens": 128
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 63,
+            "decode_s": 0.170924181,
+            "including_prefill_tok_s": 735.4390677528412,
+            "offered": 65,
+            "prefill_s": 0.003121509,
+            "tok_s": 748.870050165693,
+            "tokens": 128
+          }
+        ],
+        "tok_s": 748.8905274596295,
+        "tokens": 384
+      },
+      "storage": "bf16",
+      "threads": 8,
+      "tok_s": 748.8905274596295
+    },
+    "cuda_b16_spec_graph": {
+      "avx2_fma": true,
+      "avx512": true,
+      "batch": 16,
+      "bayes": false,
+      "bit_exact": true,
+      "cuda_graph": true,
+      "device": "cuda",
+      "greedy": {
+        "acceptance": 0.0,
+        "accepted": 0,
+        "decode_s": 0.632058388,
+        "including_prefill_tok_s": 6020.125535402606,
+        "offered": 0,
+        "prefill_s": 0.048326095,
+        "runs": [
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.315965824,
+            "including_prefill_tok_s": 6021.490570478075,
+            "offered": 0,
+            "prefill_s": 0.024149298000000003,
+            "tok_s": 6481.713667868079,
+            "tokens": 2048
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.316092564,
+            "including_prefill_tok_s": 6018.76111907707,
+            "offered": 0,
+            "prefill_s": 0.024176797,
+            "tok_s": 6479.114769684996,
+            "tokens": 2048
+          }
+        ],
+        "tok_s": 6480.413958211721,
+        "tokens": 4096
+      },
+      "max_tokens": 128,
+      "prompt_tokens": 46,
+      "repeat": 2,
+      "spec": {
+        "acceptance": 0.9692307692307692,
+        "accepted": 2016,
+        "decode_s": 0.43058265100000004,
+        "including_prefill_tok_s": 8539.453168027254,
+        "offered": 2080,
+        "prefill_s": 0.049073355,
+        "runs": [
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 1008,
+            "decode_s": 0.215308305,
+            "including_prefill_tok_s": 8538.32387691034,
+            "offered": 1040,
+            "prefill_s": 0.024551418000000002,
+            "tok_s": 9511.941492456595,
+            "tokens": 2048
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 1008,
+            "decode_s": 0.215274346,
+            "including_prefill_tok_s": 8540.582757907052,
+            "offered": 1040,
+            "prefill_s": 0.024521937,
+            "tok_s": 9513.44197789364,
+            "tokens": 2048
+          }
+        ],
+        "tok_s": 9512.69167600531,
+        "tokens": 4096
+      },
+      "storage": "bf16",
+      "threads": 8,
+      "tok_s": 9512.69167600531
+    },
+    "cuda_b32_spec_graph": {
+      "avx2_fma": true,
+      "avx512": true,
+      "batch": 32,
+      "bayes": false,
+      "bit_exact": true,
+      "cuda_graph": true,
+      "device": "cuda",
+      "greedy": {
+        "acceptance": 0.0,
+        "accepted": 0,
+        "decode_s": 0.6862019420000001,
+        "including_prefill_tok_s": 10473.205813435683,
+        "offered": 0,
+        "prefill_s": 0.09598453900000001,
+        "runs": [
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.343070881,
+            "including_prefill_tok_s": 10474.784035257877,
+            "offered": 0,
+            "prefill_s": 0.047963434000000006,
+            "tok_s": 11939.223719777023,
+            "tokens": 4096
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.343131061,
+            "including_prefill_tok_s": 10471.628067119025,
+            "offered": 0,
+            "prefill_s": 0.048021105,
+            "tok_s": 11937.129760456166,
+            "tokens": 4096
+          }
+        ],
+        "tok_s": 11938.17664829634,
+        "tokens": 8192
+      },
+      "max_tokens": 128,
+      "prompt_tokens": 46,
+      "repeat": 2,
+      "spec": {
+        "acceptance": 0.9692307692307692,
+        "accepted": 4032,
+        "decode_s": 0.46175436700000005,
+        "including_prefill_tok_s": 14645.14170030027,
+        "offered": 4160,
+        "prefill_s": 0.09761202000000001,
+        "runs": [
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 2016,
+            "decode_s": 0.23089584300000002,
+            "including_prefill_tok_s": 14645.70543936494,
+            "offered": 2080,
+            "prefill_s": 0.048776585000000004,
+            "tok_s": 17739.600448328554,
+            "tokens": 4096
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 2016,
+            "decode_s": 0.230858524,
+            "including_prefill_tok_s": 14644.578004632556,
+            "offered": 2080,
+            "prefill_s": 0.048835435,
+            "tok_s": 17742.468110036083,
+            "tokens": 4096
+          }
+        ],
+        "tok_s": 17741.03416330007,
+        "tokens": 8192
+      },
+      "storage": "bf16",
+      "threads": 8,
+      "tok_s": 17741.03416330007
+    },
+    "cuda_b64_spec_graph": {
+      "avx2_fma": true,
+      "avx512": true,
+      "batch": 64,
+      "bayes": false,
+      "bit_exact": true,
+      "cuda_graph": true,
+      "device": "cuda",
+      "greedy": {
+        "acceptance": 0.0,
+        "accepted": 0,
+        "decode_s": 0.743426036,
+        "including_prefill_tok_s": 17598.01387509303,
+        "offered": 0,
+        "prefill_s": 0.18758811800000003,
+        "runs": [
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.37162647800000004,
+            "including_prefill_tok_s": 17601.80226984909,
+            "offered": 0,
+            "prefill_s": 0.09378040900000001,
+            "tok_s": 22043.639204846968,
+            "tokens": 8192
+          },
+          {
+            "acceptance": 0.0,
+            "accepted": 0,
+            "decode_s": 0.37179955800000003,
+            "including_prefill_tok_s": 17594.22711072076,
+            "offered": 0,
+            "prefill_s": 0.093807709,
+            "tok_s": 22033.377457646144,
+            "tokens": 8192
+          }
+        ],
+        "tok_s": 22038.507136707274,
+        "tokens": 16384
+      },
+      "max_tokens": 128,
+      "prompt_tokens": 46,
+      "repeat": 2,
+      "spec": {
+        "acceptance": 0.9692307692307692,
+        "accepted": 8064,
+        "decode_s": 0.641397336,
+        "including_prefill_tok_s": 19689.207943626807,
+        "offered": 8320,
+        "prefill_s": 0.190733649,
+        "runs": [
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 4032,
+            "decode_s": 0.32078884300000005,
+            "including_prefill_tok_s": 19679.50740271144,
+            "offered": 4160,
+            "prefill_s": 0.09548173900000001,
+            "tok_s": 25537.047745765893,
+            "tokens": 8192
+          },
+          {
+            "acceptance": 0.9692307692307692,
+            "accepted": 4032,
+            "decode_s": 0.320608493,
+            "including_prefill_tok_s": 19698.918052556208,
+            "offered": 4160,
+            "prefill_s": 0.09525191000000001,
+            "tok_s": 25551.412950248952,
+            "tokens": 8192
+          }
+        ],
+        "tok_s": 25544.22832838208,
+        "tokens": 16384
+      },
+      "storage": "bf16",
+      "threads": 8,
+      "tok_s": 25544.22832838208
+    }
+  },
+  "total_s": 106.09171783
+}

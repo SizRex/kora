@@ -1,0 +1,23 @@
+{
+  "n": 1319,
+  "instruct_bf16": {
+    "pass1": 0.11676,
+    "correct": 154,
+    "total": 1319,
+    "boxed_rate": 0.0,
+    "gen_s": 23.86,
+    "total_tokens": 241189,
+    "eff_tok_s": 10110.5,
+    "mtp_acc": 0.8932
+  },
+  "instruct_q8": {
+    "pass1": 0.10538,
+    "correct": 139,
+    "total": 1319,
+    "boxed_rate": 0.0,
+    "gen_s": 23.5,
+    "total_tokens": 240304,
+    "eff_tok_s": 10224.3,
+    "mtp_acc": 0.8902
+  }
+}

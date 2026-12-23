@@ -1,0 +1,142 @@
+{
+  "arc_easy": {
+    "acc": 0.5130471380471381,
+    "acc_norm": 0.4861111111111111,
+    "base_only": {
+      "acc": 0.5122053872053872,
+      "acc_norm": 0.484006734006734
+    },
+    "inputs_sha256": "31d0315dca43db1568cfff7ae0538e21f5683c2ce5a9f16e9a044047b3ed532b",
+    "mix": {
+      "acc": 0.5130471380471381,
+      "acc_norm": 0.4861111111111111
+    },
+    "n": 2376,
+    "paired": {
+      "acc": {
+        "ci95": [
+          -0.0025252525252525255,
+          0.004208754208754209
+        ],
+        "draws": 5000,
+        "gained": 10,
+        "lost": 8,
+        "mix_minus_base": 0.0008417508417508417
+      },
+      "acc_norm": {
+        "ci95": [
+          -0.0012626262626262627,
+          0.005471380471380472
+        ],
+        "draws": 5000,
+        "gained": 11,
+        "lost": 6,
+        "mix_minus_base": 0.0021043771043771043
+      }
+    },
+    "rows": 2376
+  },
+  "gsm8k": {
+    "generation": "chat",
+    "inputs_sha256": "4aef0a750527dbedebe8d2836c7692a08e62da4833be497baa88ca79e6d52aa8",
+    "n": 1319,
+    "pass1": 0.12585291887793784,
+    "passed": 166,
+    "spec": true,
+    "status": {
+      "pass": 166,
+      "wrong": 1153
+    },
+    "timing": {
+      "acceptance": 0.8901331433779239,
+      "accepted": 84973,
+      "decode_s": 16.024287491000003,
+      "decode_tok_s": 11305.90050270585,
+      "elapsed_s": 19.450277577,
+      "image_bytes": 379543296,
+      "image_s": 0.2563112440002442,
+      "offered": 95461,
+      "prefill_s": 3.4128225080000005,
+      "requests": 1319,
+      "tok_s": 9314.468612737577,
+      "tokens": 181169,
+      "wall_s": 20.01379214299959
+    }
+  },
+  "human": {
+    "generation": "chat",
+    "inputs_sha256": "087fc31e58f566597ae31bc5ec56984e0e71a20f5a7f68e7c89099c245627f69",
+    "n": 164,
+    "pass1": 0.1524390243902439,
+    "passed": 25,
+    "spec": true,
+    "status": {
+      "fail": 134,
+      "pass": 25,
+      "rejected": 5
+    },
+    "timing": {
+      "acceptance": 0.9231328806983511,
+      "accepted": 7614,
+      "decode_s": 2.7935900460000003,
+      "decode_tok_s": 5718.806173037173,
+      "elapsed_s": 3.726873221,
+      "image_bytes": 379543296,
+      "image_s": 0.2563112440002442,
+      "offered": 8248,
+      "prefill_s": 0.931451765,
+      "requests": 164,
+      "tok_s": 4286.703371066992,
+      "tokens": 15976,
+      "wall_s": 4.2634779629997865
+    }
+  },
+  "mbpp": {
+    "generation": "chat",
+    "inputs_sha256": "530037e27c8dab1ca07c1bb4937547310b7c410b9e6ae7fb65d90ca76edbea55",
+    "n": 500,
+    "pass1": 0.236,
+    "passed": 118,
+    "spec": true,
+    "status": {
+      "fail": 377,
+      "pass": 118,
+      "rejected": 3,
+      "timeout": 2
+    },
+    "timing": {
+      "acceptance": 0.9383131030189854,
+      "accepted": 15074,
+      "decode_s": 3.6904941510000002,
+      "decode_tok_s": 8508.074722592888,
+      "elapsed_s": 5.763118624,
+      "image_bytes": 379543296,
+      "image_s": 0.2563112440002442,
+      "offered": 16065,
+      "prefill_s": 2.0685424550000002,
+      "requests": 500,
+      "tok_s": 5448.265435530276,
+      "tokens": 31399,
+      "wall_s": 6.320816710999679
+    }
+  },
+  "piqa": {
+    "acc": 0.6137105549510338,
+    "acc_norm": 0.6017410228509249,
+    "inputs_sha256": "23d4ec583f6d4251bef696fae2c97bb5041ff04bac6a66c0e46354fd5d6d6c23",
+    "n": 1838,
+    "rows": 1838
+  },
+  "wiki": {
+    "bpb": 1.1381393636407107,
+    "bytes": 1292014,
+    "inputs_sha256": "1139fd34737fca497905bb4143f68861510220a7b2c3ae09a6a484c7d77d5cd2",
+    "n_docs": 62,
+    "ppl": 25.167157860855514,
+    "rare_bpb": 0.8701673896325751,
+    "rare_bytes": 161054,
+    "rare_tokens": 27465,
+    "rows": 4358,
+    "tokens": 315999
+  }
+}

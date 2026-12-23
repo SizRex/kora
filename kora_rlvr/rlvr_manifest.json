@@ -1,0 +1,113 @@
+{
+  "version": 1,
+  "verified": "2026-12-23",
+  "metadata": "Anonymous Hub dataset_info and datasets-server size + parquet. Counts precede filtering.",
+  "sources": {
+    "mbpp": {
+      "dataset": "google-research-datasets/mbpp",
+      "config": "full",
+      "revision": "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
+      "license": "cc-by-4.0",
+      "tree": "full",
+      "gated": false,
+      "partial": false,
+      "columns": [
+        "task_id",
+        "text",
+        "code",
+        "test_list",
+        "test_setup_code",
+        "challenge_test_list"
+      ],
+      "training": {
+        "train": 374,
+        "validation": 90
+      },
+      "reference": {
+        "test": 500
+      },
+      "shards": {
+        "train": 1,
+        "validation": 1,
+        "test": 1
+      }
+    },
+    "kodcode": {
+      "dataset": "KodCode/KodCode-V1",
+      "config": "default",
+      "revision": "97d81f0695ddd7c5c02bfe16436db9a17a4a21e5",
+      "license": "cc-by-nc-4.0",
+      "tree": "data",
+      "gated": false,
+      "partial": false,
+      "columns": [
+        "question_id",
+        "question",
+        "solution",
+        "test"
+      ],
+      "training": {
+        "train": 484097
+      },
+      "reference": {},
+      "shards": {
+        "train": 15
+      }
+    },
+    "gsm8k": {
+      "dataset": "openai/gsm8k",
+      "config": "main",
+      "revision": "740312add88f781978c0658806c59bc2815b9866",
+      "license": "mit",
+      "tree": "main",
+      "gated": false,
+      "partial": false,
+      "columns": [
+        "question",
+        "answer"
+      ],
+      "training": {
+        "train": 7473
+      },
+      "reference": {
+        "test": 1319
+      },
+      "shards": {
+        "train": 1,
+        "test": 1
+      }
+    },
+    "numina": {
+      "dataset": "project-numina/NuminaMath-CoT",
+      "config": "default",
+      "revision": "9d8d210c9f6a36c8f3cd84045668c9b7800ef517",
+      "license": "apache-2.0",
+      "tree": "data",
+      "gated": false,
+      "partial": false,
+      "columns": [
+        "source",
+        "problem",
+        "solution"
+      ],
+      "training": {
+        "train": 859494
+      },
+      "reference": {},
+      "shards": {
+        "train": 5
+      }
+    }
+  },
+  "evaluation_rows": {
+    "human": 164,
+    "mbpp": 500,
+    "gsm8k": 1319,
+    "arc_easy": 2376,
+    "arc_challenge": 1172,
+    "hella": 10042,
+    "piqa": 1838,
+    "boolq": 3270,
+    "lambada": 5153
+  }
+}

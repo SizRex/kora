@@ -1,0 +1,6 @@
+# CPU release environment. The torch wheel was built for CPU only.
+torch==2.8.0+cpu
+numpy==2.2.6
+matplotlib==3.10.0
+tokenizers==0.22.2
+pillow==11.1.0

@@ -1,0 +1,146 @@
+{
+  "comparison": {
+    "arc_easy": {
+      "acc": {
+        "delta": -0.00042087542087543284,
+        "regression": true,
+        "rlvr": 0.5130471380471381,
+        "sft": 0.5134680134680135
+      },
+      "acc_norm": {
+        "delta": 0.0016835016835016758,
+        "regression": false,
+        "rlvr": 0.4861111111111111,
+        "sft": 0.48442760942760943
+      }
+    },
+    "gsm8k": {
+      "pass1": {
+        "delta": 0.04018195602729341,
+        "regression": false,
+        "rlvr": 0.12585291887793784,
+        "sft": 0.08567096285064443
+      }
+    },
+    "human": {
+      "pass1": {
+        "delta": 0.02439024390243902,
+        "regression": false,
+        "rlvr": 0.1524390243902439,
+        "sft": 0.12804878048780488
+      }
+    },
+    "mbpp": {
+      "pass1": {
+        "delta": -0.0020000000000000018,
+        "regression": true,
+        "rlvr": 0.236,
+        "sft": 0.238
+      }
+    },
+    "piqa": {
+      "acc": {
+        "delta": 0.002720348204570233,
+        "regression": false,
+        "rlvr": 0.6137105549510338,
+        "sft": 0.6109902067464635
+      },
+      "acc_norm": {
+        "delta": 0.003808487486398282,
+        "regression": false,
+        "rlvr": 0.6017410228509249,
+        "sft": 0.5979325353645266
+      }
+    },
+    "wiki": {
+      "ppl": {
+        "delta": 0.16736822518679872,
+        "regression": true,
+        "rlvr": 25.167157860855514,
+        "sft": 24.999789635668716
+      }
+    }
+  },
+  "complete": true,
+  "device": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "eval_engine": "kora-rs",
+  "keep_forever": true,
+  "mirror": "/content/drive/MyDrive/Kora-150M/rlvr_g4_02/rlvr",
+  "mode": "train",
+  "native_smoke": {
+    "batch": 64,
+    "decode_tok_s": 20850.35484494035,
+    "greedy_spec_cpu_exact": true,
+    "image_s": 0.27099956100028066,
+    "including_prefill_tok_s": 12867.138719347127,
+    "sampled_repeat_exact": true,
+    "tokens": 2048
+  },
+  "pool": {
+    "code": 731,
+    "math": 1024
+  },
+  "rollout_engine": "kora-rs",
+  "run_id": "rlvr_g4_02",
+  "sandbox": [
+    {
+      "backend": "linux-seccomp",
+      "elapsed": 0.03192407300048217,
+      "status": "pass"
+    },
+    {
+      "backend": "linux-seccomp",
+      "elapsed": 0.03166420300021855,
+      "status": "fail"
+    },
+    {
+      "backend": "linux-seccomp",
+      "elapsed": 1.5008247599998867,
+      "status": "timeout"
+    }
+  ],
+  "seconds": 1082.5318602090001,
+  "settings": {
+    "batch": 64,
+    "beta": 0.08,
+    "checkpoint_every": 50,
+    "clip_high": 0.28,
+    "clip_low": 0.2,
+    "code_fraction": 0.6,
+    "cuda_arch": "120",
+    "epochs": 1,
+    "eval_batch": 4,
+    "evaluate": true,
+    "grad_clip": 1.0,
+    "group_size": 8,
+    "gsm8k_eval": 0,
+    "lr": 5e-06,
+    "max_empty": 8,
+    "max_prompt": 768,
+    "max_scan": 20000,
+    "max_tokens": 320,
+    "micro_batch": 8,
+    "mtp_anchor": 0.02,
+    "normalization": "fixed",
+    "pool_per_split": 512,
+    "prompts": 8,
+    "resample_rounds": 1,
+    "rollout_engine": "kora-rs",
+    "seed": 42,
+    "sft_anchor": 0.02,
+    "steps": 120,
+    "temperature": 0.8,
+    "timeout": 2.5,
+    "top_p": 0.95,
+    "use_kodcode": true,
+    "warmup": 0.05,
+    "workers": 8
+  },
+  "sm": "120",
+  "source_sha256": "e3c856e7f59ac189a9b452b1e6256d0748d2af6b2f68267a7debc14545c2831c",
+  "training": {
+    "cycles": 121,
+    "response_tokens": 511092,
+    "steps": 120
+  }
+}
