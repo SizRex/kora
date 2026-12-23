@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Rust / CUDA build artifacts
+target/
+**/*.rs.bk
+*.pdb
+*.lib
+*.exp
+*.dll
+*.so
+*.dylib
+*.obj
+*.o
+
+# Model weights, binaries & archives (published via GitHub Releases / HF)
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.kora
+*.gguf
+*.zip
+*.tar
+*.tar.gz
+*.parquet
+
+# Local run artifacts, caches & credentials
+run_*/
+shared_cache*/
+*forever*.json
+*secret*.json
+*token*.json
+.env
+.env.*
+_check_*.py
+_test_*.py
+_live_*.py
+.DS_Store
+Thumbs.db

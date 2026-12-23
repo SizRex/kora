@@ -1,0 +1,277 @@
+{
+  "en": {
+    "dataset": "HuggingFaceTB/smollm-corpus",
+    "config": "fineweb-edu-dedup",
+    "split": "train",
+    "tree": "fineweb-edu-dedup",
+    "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+    "gated": false,
+    "status": 200
+  },
+  "dclm": {
+    "dataset": "HuggingFaceTB/dclm-edu",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "dbad8ad71224482740cd9c9d353591adbf62fe04",
+    "gated": false,
+    "status": 200
+  },
+  "cosmo": {
+    "dataset": "HuggingFaceTB/smollm-corpus",
+    "config": "cosmopedia-v2",
+    "split": "train",
+    "tree": "cosmopedia-v2",
+    "revision": "3ba9d605774198c5868892d7a8deda78031a781f",
+    "gated": false,
+    "status": 200
+  },
+  "wikipedia": {
+    "dataset": "wikimedia/wikipedia",
+    "config": "20231101.en",
+    "split": "train",
+    "tree": "20231101.en",
+    "revision": "b04c8d1ceb2f5cd4588862100d08de323dccfbaa",
+    "gated": false,
+    "status": 200
+  },
+  "pes": {
+    "dataset": "allenai/dolmino-mix-1124",
+    "config": "pes2o",
+    "split": "train",
+    "tree": "data/pes2o",
+    "revision": "0712510b8ad35d5ee5995ed0109f32da75dbcf72",
+    "gated": false,
+    "status": 200
+  },
+  "code": {
+    "dataset": "Avelina/python-edu-cleaned",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "3fedf55e02e72dd1fd68963f991f5e91adcb0f8d",
+    "gated": false,
+    "status": 200
+  },
+  "opc": {
+    "dataset": "OpenCoder-LLM/opc-fineweb-code-corpus",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "9e8e48e666c226294d6f9e6c2e13f2c84c1c06f3",
+    "gated": false,
+    "status": 200
+  },
+  "fm3": {
+    "dataset": "HuggingFaceTB/finemath",
+    "config": "finemath-3plus",
+    "split": "train",
+    "tree": "finemath-3plus",
+    "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+    "gated": false,
+    "status": 200
+  },
+  "fm4": {
+    "dataset": "HuggingFaceTB/finemath",
+    "config": "finemath-4plus",
+    "split": "train",
+    "tree": "finemath-4plus",
+    "revision": "e92b25a616738fe95dc186b64dfb19f9c8525594",
+    "gated": false,
+    "status": 200
+  },
+  "algorithm": {
+    "dataset": "OpenCoder-LLM/opc-annealing-corpus",
+    "config": "algorithmic_corpus",
+    "split": "train",
+    "tree": "algorithmic_corpus",
+    "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+    "gated": false,
+    "status": 200
+  },
+  "snippet": {
+    "dataset": "OpenCoder-LLM/opc-annealing-corpus",
+    "config": "synthetic_code_snippet",
+    "split": "train",
+    "tree": "synthetic_code_snippet",
+    "revision": "078e4bc1d39725cccc18514d2e3278a3fe191110",
+    "gated": false,
+    "status": 200
+  },
+  "stack": {
+    "dataset": "allenai/dolmino-mix-1124",
+    "config": "stackexchange",
+    "split": "train",
+    "tree": "data/stackexchange",
+    "revision": "0712510b8ad35d5ee5995ed0109f32da75dbcf72",
+    "gated": false,
+    "status": 200
+  },
+  "talk": {
+    "dataset": "HuggingFaceTB/smol-smoltalk",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "f73fe857d519ff6ac5af2ea67c4d3834da7b8bcc",
+    "gated": false,
+    "status": 200
+  },
+  "education": {
+    "dataset": "OpenCoder-LLM/opc-sft-stage2",
+    "config": "educational_instruct",
+    "split": "train",
+    "tree": "educational_instruct",
+    "revision": "7d28f40d579edd7c24402d17d0c7639f991e6f8d",
+    "gated": false,
+    "status": 200
+  },
+  "oss": {
+    "dataset": "bigcode/self-oss-instruct-sc2-exec-filter-50k",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "356bb069eee815daa6e23e9a282eeefe1490ad44",
+    "gated": false,
+    "status": 200
+  },
+  "openmath": {
+    "dataset": "nvidia/OpenMathInstruct-2",
+    "config": "default",
+    "split": "train_1M",
+    "tree": "data",
+    "revision": "469216e3f46f4dacf476b382e192485ea51a143e",
+    "gated": false,
+    "status": 200
+  },
+  "reason": {
+    "dataset": "project-numina/NuminaMath-CoT",
+    "config": "default",
+    "split": "train",
+    "tree": "data",
+    "revision": "9d8d210c9f6a36c8f3cd84045668c9b7800ef517",
+    "gated": false,
+    "status": 200
+  },
+  "math": {
+    "dataset": "meta-math/MetaMathQA",
+    "config": "default",
+    "split": "train",
+    "tree": null,
+    "revision": "aa4f34d3d2d3231299b5b03d9b3e5a20da45aa18",
+    "gated": false,
+    "status": 200
+  },
+  "arc_easy": {
+    "dataset": "allenai/ai2_arc",
+    "config": "ARC-Easy",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 346257,
+    "splits": [
+      "test",
+      "train",
+      "validation"
+    ]
+  },
+  "arc_challenge": {
+    "dataset": "allenai/ai2_arc",
+    "config": "ARC-Challenge",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 203808,
+    "splits": [
+      "test",
+      "train",
+      "validation"
+    ]
+  },
+  "hella": {
+    "dataset": "Rowan/hellaswag",
+    "config": "default",
+    "split": "validation",
+    "status": 200,
+    "files": 1,
+    "bytes": 6315951,
+    "splits": [
+      "test",
+      "train",
+      "validation"
+    ]
+  },
+  "piqa": {
+    "dataset": "baber/piqa",
+    "config": "default",
+    "split": "validation",
+    "status": 200,
+    "files": 1,
+    "bytes": 299694,
+    "splits": [
+      "test",
+      "train",
+      "validation"
+    ]
+  },
+  "boolq": {
+    "dataset": "google/boolq",
+    "config": "default",
+    "split": "validation",
+    "status": 200,
+    "files": 1,
+    "bytes": 1257630,
+    "splits": [
+      "train",
+      "validation"
+    ]
+  },
+  "lambada": {
+    "dataset": "EleutherAI/lambada_openai",
+    "config": "en",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 1157764,
+    "splits": [
+      "test"
+    ]
+  },
+  "wiki": {
+    "dataset": "Salesforce/wikitext",
+    "config": "wikitext-103-raw-v1",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 732610,
+    "splits": [
+      "test",
+      "train",
+      "validation"
+    ]
+  },
+  "human": {
+    "dataset": "openai/openai_humaneval",
+    "config": "openai_humaneval",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 83920,
+    "splits": [
+      "test"
+    ]
+  },
+  "mbpp": {
+    "dataset": "google-research-datasets/mbpp",
+    "config": "full",
+    "split": "test",
+    "status": 200,
+    "files": 1,
+    "bytes": 115824,
+    "splits": [
+      "prompt",
+      "test",
+      "train",
+      "validation"
+    ]
+  }
+}
