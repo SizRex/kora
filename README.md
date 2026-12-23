@@ -23,8 +23,8 @@
   - **Signed Möbius Delta Memory (`z ∈ [-1, 1]`)** & **Folded Möbius Layers (`0..5 | twist | 5..0`, −44.8% dense weights, −50% main KV)** — honestly ablated and documented in [`docs/`](docs/).
   - **Zero-Parameter Online Bayesian `ConfidenceGuard`** (`16 bytes` state, verified `+0.91 ≤ +1.0 / +5.0 bit` regret bounds on live `Kora-150M`).
   - **`Kora v2.1` Frontier Arena (`kora_v21/`):** 6 exact iso-param (`60.31M`) contenders on top of `LatinXOR` (`CanonConv`, `GatedAttn + QK-Norm`, 2-stream Sinkhorn `mHC`, `MTP k=2`, `Combo`).
-- **Native Rust + CUDA Inference & Batch-Eval Runner (`kora_rs/`):**
-  - Eliminates Python per-token launch overhead with native Rust + AVX2/AVX-512 + CUDA kernels, CUDA Graphs, MTP speculative decoding (`bit_exact=true`), and seeded sampling: **`748.9 tok/s`** (batch 1), **`17,741 tok/s`** (batch 32), and **`25,544 tok/s`** (batch 64) on **G4 Blackwell (`sm_120`)** — running all 664 `HumanEval + MBPP` tasks + `libseccomp2` judging in **39 seconds** (down from 30–80 minutes in PyTorch!) — plus **`211.2 tok/s`** (Q8, `184 MiB`) on pure CPU (Ryzen 7 9800X3D).
+- **Native Rust + CUDA Inference, Quantization & OpenAI Server (`kora_rs/`):**
+  - Eliminates Python per-token launch overhead with native Rust + AVX2/AVX-512 + CUDA kernels, CUDA Graphs, MTP speculative decoding (`bit_exact=true`), seeded sampling, **`Q4_0` (`102.6 MiB`)**, and a zero-bloat OpenAI-compatible HTTP/SSE server (`kora-rs serve`): **`748.9 tok/s`** (batch 1), **`17,741 tok/s`** (batch 32), and **`25,544 tok/s`** (batch 64) on **G4 Blackwell (`sm_120`)** — running all 664 `HumanEval + MBPP` tasks + `libseccomp2` judging in **39 seconds** — plus **`519.0 tok/s` (`Q4_0`) / `351.2 tok/s` (`Q8`) / `180.4 tok/s` (`BF16`)** on pure CPU (Ryzen 7 9800X3D)!
 
 ---
 
@@ -133,9 +133,11 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 
 | Backend / Mode | Batch | Storage | Greedy tok/s | MTP Spec tok/s | vs PyTorch Eager A100 |
 |---|---:|---|---:|---:|---:|
-| PyTorch Eager (A100-80GB) | 1 | BF16 | 32.6 | 44.7 | 1.0× |
-| `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | BF16 / Q8 | 127.9 / 211.2 | — *(synthetic)* | **3.9×–6.5×** (on CPU!) |
-| `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 32 | BF16 / Q8 | 779.2 / 810.3 | — | **24×–25×** |
+| PyTorch Eager (A100-80GB) | 1 | BF16 (362 MiB) | 32.6 | 44.7 | 1.0× |
+| `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | BF16 (362 MiB) | 180.4 | — *(synthetic)* | **5.5×** (on CPU!) |
+| `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | Q8 (184 MiB) | 351.2 | — *(synthetic)* | **10.8×** (on CPU!) |
+| **`kora-rs` CPU (Ryzen 7 9800X3D, 8T)** | **1** | **Q4_0 (102.6 MiB)** | **519.0** | — *(synthetic)* | **15.9× (on CPU!!)** |
+| `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 32 | BF16 / Q8 / Q4_0 | 868.0 / 946.6 / **1,113.9** | — | **27×–34×** |
 | `kora-rs` CUDA + Graph (A100-80GB, `sm_80`) | 1 | BF16 | 459.0 | 607.1 *(96.9% acc)* | **13.6×–18.6×** |
 | `kora-rs` CUDA + Graph (A100-80GB, `sm_80`) | 32 | BF16 | 9,073.8 | 11,313.5 *(9,506 incl. prefill)* | **253×** |
 | **`kora-rs` CUDA + Graph (G4 Blackwell, `sm_120`)** | **1** | **BF16** | **544.9** | **748.9** *(96.9% acc)* | **16.8×–23.0×** |
@@ -153,7 +155,7 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 - [`kora_rlvr/`](kora_rlvr/) — Dr. GRPO + DAPO verifiable Python (`libseccomp2`) & Math RLVR post-training pipeline with native `kora-rs` CUDA rollouts and 13-gram 9-benchmark decontamination (`check_rlvr_cpu.py`).
 - [`kora_v2/`](kora_v2/) — 6-model `Kora v2` architecture arena (`LatinXOR`, `PosDelta`, `MobiusDelta`, `KoraV2`, `FoldedMobius`), zero-param Bayesian `ConfidenceGuard`, `StateBench-Mini`, CPU audit (`check_v6_cpu.py`).
 - [`kora_v21/`](kora_v21/) — 6-model `Kora v2.1` frontier iso-parameter (`60.31M`) arena on top of `LatinXOR` (`CanonConv`, `GatedAttn`, 2-stream `mHC`, `MTP k=2`, `Combo`), 90/90 CPU audit (`check_v7_cpu.py`).
-- [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA (`sm_80` / `sm_120`) inference & batched evaluation runner.
+- [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA (`sm_80` / `sm_120`) inference engine with `BF16` / `Q8` / `Q4_0` quantization, seeded sampling, and local OpenAI-compatible HTTP/SSE server (`kora-rs serve`, `27/27` Rust tests + `31/31` `cuda-sim` tests).
 - [`benchmarks/`](benchmarks/) — Raw evaluation JSON reports (`Base`, `Instruct`, `RLVR`, `GSM8K`, `kora_rs` A100 & G4 live benchmarks, and `Kora v2` arena plots & bootstrap tables).
 - [`docs/`](docs/) — Mathematical research notes on Möbius memory topology and frontier architecture design.
 

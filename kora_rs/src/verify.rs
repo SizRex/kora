@@ -260,6 +260,7 @@ pub fn verify(model: &mut Model<'_>, tok: &Tokenizer, mode: &str, path: &Path) -
         max_tokens: r.ids.len(),
         stops: vec![],
         echo_limit: r.echo_limit,
+        sampling: Default::default(),
     }];
     validate(c, &req, Options::default())?;
     ensure!(
@@ -453,6 +454,7 @@ pub fn verify_simulator(
         max_tokens: r.ids.len(),
         stops: vec![],
         echo_limit: r.echo_limit,
+        sampling: Default::default(),
     }];
     let mut stats = None;
     for spec in [false, true] {

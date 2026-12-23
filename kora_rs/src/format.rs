@@ -260,6 +260,20 @@ pub struct Image {
 fn aligned(x: usize) -> Result<usize> {
     Ok(x.checked_add(63).context("offset overflow")? & !63)
 }
+// Q4_0 pads the last group of each row independently. The FP16 scale plane
+// follows all packed groups, with its own 64-byte alignment like Q8.
+fn q4_layout(rows: usize, cols: usize) -> Result<(usize, usize)> {
+    let groups = rows
+        .checked_mul(cols.div_ceil(32))
+        .context("Q4_0 group overflow")?;
+    let offset = aligned(groups.checked_mul(16).context("Q4_0 data overflow")?)?;
+    let size = groups
+        .checked_mul(2)
+        .and_then(|n| offset.checked_add(n))
+        .context("Q4_0 size overflow")?;
+    Ok((offset, size))
+}
+
 fn count(shape: &[usize]) -> Result<usize> {
     shape
         .iter()
@@ -299,7 +313,7 @@ impl Image {
         let header: Header = serde_json::from_slice(&map[json])?;
         ensure!(
             header.format == "kora-150m-v1"
-                && matches!(header.mode.as_str(), "bf16" | "fp32" | "q8"),
+                && matches!(header.mode.as_str(), "bf16" | "fp32" | "q8" | "q4_0"),
             "unknown Kora model or precision"
         );
         let hash = format!("{:x}", Sha256::digest(&map[tok.clone()]));
@@ -334,8 +348,8 @@ impl Image {
                 "i64"
             } else if routing || header.mode == "fp32" {
                 "f32"
-            } else if header.mode == "q8" && shape.len() == 2 {
-                "q8"
+            } else if matches!(header.mode.as_str(), "q8" | "q4_0") && shape.len() == 2 {
+                header.mode.as_str()
             } else {
                 "bf16"
             };
@@ -347,6 +361,7 @@ impl Image {
                 "q8" => {
                     aligned(elements)?.checked_add(shape[0].checked_mul(4).context("Q8 overflow")?)
                 }
+                "q4_0" => Some(q4_layout(shape[0], shape[1])?.1),
                 _ => bail!("unsupported dtype"),
             }
             .context("size overflow")?;
@@ -354,7 +369,19 @@ impl Image {
                 r.offset == pos - base && bytes == r.size,
                 "invalid aligned layout for {name}"
             );
-            pos = aligned(range(pos, r.size, map.len())?.end)?;
+            let region = range(pos, r.size, map.len())?;
+            if want == "q4_0" {
+                let (offset, _) = q4_layout(shape[0], shape[1])?;
+                ensure!(
+                    map[pos + offset..region.end]
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .all(|s| s[1] & 0x7c != 0x7c),
+                    "nonfinite Q4_0 scale for {name}"
+                );
+            }
+            pos = aligned(region.end)?;
         }
         ensure!(pos == map.len(), "unexpected trailing data");
         Ok(Self {
@@ -394,6 +421,14 @@ impl Image {
                         rows,
                     ),
                 ),
+                "q4_0" => {
+                    let groups = rows * cols.div_ceil(32);
+                    let offset = aligned(groups * 16).unwrap();
+                    Weights::Q4(
+                        bytes[..groups * 16].as_chunks::<16>().0,
+                        std::slice::from_raw_parts(bytes[offset..].as_ptr().cast(), groups),
+                    )
+                }
                 _ => unreachable!("frequency is not an inference tensor"),
             }
         };
@@ -420,6 +455,11 @@ mod tests {
         assert_eq!(aligned(0).unwrap(), 0);
         assert_eq!(aligned(65).unwrap(), 128);
         assert!(aligned(usize::MAX).is_err());
+        assert_eq!(q4_layout(3, 33).unwrap(), (128, 140));
+        assert_eq!(q4_layout(2, 1).unwrap(), (64, 68));
+        assert!(q4_layout(usize::MAX, 33).is_err());
+        assert!(q4_layout(1, usize::MAX).is_ok());
+        assert!(q4_layout(2, usize::MAX).is_err());
         assert!(range(usize::MAX - 3, 5, usize::MAX).is_err());
         assert!(count(&[usize::MAX, 2]).is_err());
     }

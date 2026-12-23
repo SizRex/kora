@@ -52,6 +52,8 @@ def args_for(argv=None):
         help="reference directory containing kora_sandbox.py",
     )
     p.add_argument("--out", type=Path, default=Path("/content/kora-rs-results"))
+    p.add_argument("--cuda-arch", default=os.environ.get("KORA_CUDA_ARCH", "auto"),
+                   help="auto selects the GPU capability and compatible nvcc target in build.rs")
     p.add_argument("--batch", type=int, default=32)
     p.add_argument("--max-tokens", type=int, default=384)
     p.add_argument("--bench-tokens", type=int, default=128)
@@ -65,11 +67,26 @@ def args_for(argv=None):
     p.add_argument("--bench-only", action="store_true")
     p.add_argument("--dry-run", action="store_true", help="print the plan only; works on CPU")
     a = p.parse_args(argv)
+    require(re.fullmatch(r"auto|[1-9][0-9]{1,2}", a.cuda_arch), "invalid CUDA architecture")
     require(a.weights is None or a.tokenizer, "--weights requires --tokenizer")
     require(a.bench_only or (a.human and a.mbpp), "supply both local JSONL files or --bench-only")
     require(1 <= a.batch <= 64 and min(a.max_tokens, a.bench_tokens, a.repeat) > 0, "invalid dimensions")
     require(a.limit is None or a.limit > 0, "invalid --limit")
     return a
+
+
+def gpu_target(requested, run=subprocess.run):
+    """Expose the GPU choice to Cargo's cache. build.rs checks portable nvcc targets."""
+    if requested != "auto":
+        return requested
+    try:
+        result = run(["nvidia-smi", "--query-gpu=compute_cap", "--format=csv,noheader,nounits"],
+                     timeout=10, check=True, text=True, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return "auto"
+    values = [int(m[1] + m[2]) for line in result.stdout.splitlines()
+              if (m := re.fullmatch(r"([1-9][0-9]?)\.([0-9])", line.strip()))]
+    return str(min(values)) if values else "auto"
 
 
 def load_image(path):
@@ -286,6 +303,7 @@ def main(argv=None):
             json.dumps(
                 dict(
                     build=build,
+                    cuda_arch=a.cuda_arch,
                     common=list(map(str, common)),
                     batches=[1, a.batch],
                     datasets=[] if a.bench_only else [str(a.human), str(a.mbpp)],
@@ -330,13 +348,15 @@ def main(argv=None):
     )
     sandbox = None if a.generation_only or a.bench_only else load_sandbox(a.kora_dir)
     t0 = time.perf_counter()
-    env = {**os.environ, "KORA_CUDA_ARCH": "80", "CARGO_TARGET_DIR": str(ROOT / "target")}
+    env = {**os.environ, "KORA_CUDA_ARCH": gpu_target(a.cuda_arch), "CARGO_TARGET_DIR": str(ROOT / "target")}
     if not env.get("CUDA_HOME"):
         env["CUDA_HOME"] = str(Path(shutil.which("nvcc")).resolve().parent.parent)
     process(build, env=env)
     binary = ROOT / "target/release/kora-rs"
     report = dict(
         model_payload_sha256=digest,
+        cuda_arch=a.cuda_arch,
+        requested_sm=env["KORA_CUDA_ARCH"],
         build_s=time.perf_counter() - t0,
         keep_forever=True,
         spec=a.spec,

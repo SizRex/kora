@@ -8,6 +8,7 @@ pub enum Weights<'a> {
     F32(&'a [f32]),
     Bf16(&'a [u16]),
     Q8(&'a [i8], &'a [f32]),
+    Q4(&'a [[u8; 16]], &'a [u16]),
 }
 #[derive(Clone, Copy)]
 pub struct Matrix<'a> {
@@ -19,6 +20,48 @@ pub struct Matrix<'a> {
 #[inline]
 fn expand(x: u16) -> f32 {
     f32::from_bits((x as u32) << 16)
+}
+
+// Expand IEEE binary16 without an extra dependency. Image::open rejects
+// non-finite scales. The smallest subnormal represents exactly 2^-24.
+#[inline]
+fn half_scale(bits: u16) -> f32 {
+    let sign = (bits as u32 & 0x8000) << 16;
+    let mag = bits as u32 & 0x7fff;
+    if mag < 0x400 {
+        let v = mag as f32 * (1.0 / 16_777_216.);
+        f32::from_bits(sign | v.to_bits())
+    } else {
+        f32::from_bits(sign | ((mag << 13) + 0x3800_0000))
+    }
+}
+
+#[inline]
+fn q4_value(block: &[u8; 16], i: usize, scale: f32) -> f32 {
+    let byte = block[i % 16];
+    let code = if i < 16 { byte & 15 } else { byte >> 4 };
+    (code as i32 - 8) as f32 * scale
+}
+
+fn q4_scalar(x: &[f32], blocks: &[[u8; 16]], scales: &[u16]) -> f32 {
+    let mut sum = 0.;
+    for ((part, block), &bits) in x.chunks(32).zip(blocks).zip(scales) {
+        let scale = half_scale(bits);
+        for (i, &v) in part.iter().enumerate() {
+            sum += v * q4_value(block, i, scale);
+        }
+    }
+    sum
+}
+
+#[cfg(target_arch = "x86_64")]
+fn q4_simd() -> bool {
+    use_simd() && is_x86_feature_detected!("f16c")
+}
+
+#[cfg(target_arch = "x86_64")]
+fn q4_wide_available() -> bool {
+    use_wide() && q4_simd() && is_x86_feature_detected!("avx512vl")
 }
 
 pub fn use_simd() -> bool {
@@ -58,6 +101,113 @@ pub fn use_wide() -> bool {
 #[cfg(target_arch = "x86_64")]
 mod avx {
     use std::arch::x86_64::*;
+
+    // Q4_0 stores columns [0..16] in the low nibbles and [16..32] in
+    // the high ones. Use the same four reductions in both vector widths.
+    #[inline]
+    #[target_feature(enable = "avx2,fma")]
+    fn reduce_q4(a: __m256, b: __m256, c: __m256, d: __m256) -> f32 {
+        let sum = _mm256_add_ps(_mm256_add_ps(a, b), _mm256_add_ps(c, d));
+        let f = _mm_add_ps(_mm256_castps256_ps128(sum), _mm256_extractf128_ps::<1>(sum));
+        let f = _mm_add_ps(f, _mm_movehl_ps(f, f));
+        _mm_cvtss_f32(_mm_add_ss(f, _mm_shuffle_ps::<0x55>(f, f)))
+    }
+
+    #[target_feature(enable = "avx2,fma,f16c")]
+    pub unsafe fn q4_dot<const N: usize>(
+        x: &[f32],
+        blocks: &[[u8; 16]],
+        scales: &[u16],
+        out: &mut [f32],
+    ) {
+        let k = blocks.len() * 32;
+        debug_assert!(scales.len() == blocks.len() && x.len() >= N * k && out.len() >= N);
+        let mut acc = [[_mm256_setzero_ps(); 4]; N];
+        let mask = _mm256_set1_epi32(15);
+        let bias = _mm256_set1_epi32(8);
+        unsafe {
+            for (i, (block, &bits)) in blocks.iter().zip(scales).enumerate() {
+                let s = _mm256_broadcastss_ps(_mm_cvtph_ps(_mm_cvtsi32_si128(bits as i32)));
+                let a = _mm256_cvtepu8_epi32(_mm_loadl_epi64(block.as_ptr().cast()));
+                let b = _mm256_cvtepu8_epi32(_mm_loadl_epi64(block.as_ptr().add(8).cast()));
+                let unpack = |v| _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_sub_epi32(v, bias)), s);
+                let weights = [
+                    unpack(_mm256_and_si256(a, mask)),
+                    unpack(_mm256_and_si256(b, mask)),
+                    unpack(_mm256_srli_epi32::<4>(a)),
+                    unpack(_mm256_srli_epi32::<4>(b)),
+                ];
+                for (j, row) in acc.iter_mut().enumerate() {
+                    let p = x.as_ptr().add(j * k + i * 32);
+                    for lane in 0..4 {
+                        row[lane] = _mm256_fmadd_ps(
+                            _mm256_loadu_ps(p.add(lane * 8)),
+                            weights[lane],
+                            row[lane],
+                        );
+                    }
+                }
+            }
+        }
+        for (sum, [a, b, c, d]) in out.iter_mut().zip(acc) {
+            *sum = reduce_q4(a, b, c, d);
+        }
+    }
+
+    // R weight rows share N input vectors. Both the single-vector and
+    // batch kernels visit each row's groups in exactly the same order.
+    #[target_feature(enable = "avx2,fma,f16c,avx512f,avx512bw,avx512dq,avx512vl")]
+    pub unsafe fn q4_wide<const R: usize, const N: usize>(
+        x: &[f32],
+        blocks: &[[u8; 16]],
+        scales: &[u16],
+        out: &mut [f32],
+        stride: usize,
+    ) {
+        let groups = blocks.len() / R;
+        let k = groups * 32;
+        debug_assert!(
+            scales.len() == blocks.len() && x.len() >= N * k && out.len() >= (R - 1) * stride + N
+        );
+        let mut lo = [[_mm512_setzero_ps(); N]; R];
+        let mut hi = lo;
+        // A permute uses just four index bits. This decodes the bias and
+        // converts to FP32 without a separate mask, subtraction or cast.
+        let levels = _mm512_setr_ps(
+            -8., -7., -6., -5., -4., -3., -2., -1., 0., 1., 2., 3., 4., 5., 6., 7.,
+        );
+        unsafe {
+            for i in 0..groups {
+                for r in 0..R {
+                    let ix = r * groups + i;
+                    let bits = *scales.get_unchecked(ix);
+                    let block = blocks.get_unchecked(ix);
+                    let s = _mm512_broadcastss_ps(_mm_cvtph_ps(_mm_cvtsi32_si128(bits as i32)));
+                    let codes = _mm512_cvtepu8_epi32(_mm_loadu_si128(block.as_ptr().cast()));
+                    let a = _mm512_mul_ps(_mm512_permutexvar_ps(codes, levels), s);
+                    let b = _mm512_mul_ps(
+                        _mm512_permutexvar_ps(_mm512_srli_epi32::<4>(codes), levels),
+                        s,
+                    );
+                    for j in 0..N {
+                        let p = x.as_ptr().add(j * k + i * 32);
+                        lo[r][j] = _mm512_fmadd_ps(_mm512_loadu_ps(p), a, lo[r][j]);
+                        hi[r][j] = _mm512_fmadd_ps(_mm512_loadu_ps(p.add(16)), b, hi[r][j]);
+                    }
+                }
+            }
+        }
+        for r in 0..R {
+            for j in 0..N {
+                out[r * stride + j] = reduce_q4(
+                    _mm512_castps512_ps256(lo[r][j]),
+                    _mm512_extractf32x8_ps::<1>(lo[r][j]),
+                    _mm512_castps512_ps256(hi[r][j]),
+                    _mm512_extractf32x8_ps::<1>(hi[r][j]),
+                );
+            }
+        }
+    }
 
     // Each 512-bit register packs two of the AVX2 accumulators. The final
     // reduction deliberately combines (a+b)+(c+d) in the same lane order as
@@ -196,6 +346,12 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
 }
 
 impl Matrix<'_> {
+    #[inline]
+    fn groups(self, row: usize) -> std::ops::Range<usize> {
+        let n = self.cols.div_ceil(32);
+        row * n..(row + 1) * n
+    }
+
     pub fn read(self, row: usize, out: &mut [f32]) {
         assert_eq!(out.len(), self.cols);
         let r = row * self.cols..(row + 1) * self.cols;
@@ -206,6 +362,17 @@ impl Matrix<'_> {
                 .iter_mut()
                 .zip(&w[r])
                 .for_each(|(o, &v)| *o = (v as f32) * s[row]),
+            Weights::Q4(w, s) => {
+                let groups = self.groups(row);
+                for ((part, block), &bits) in
+                    out.chunks_mut(32).zip(&w[groups.clone()]).zip(&s[groups])
+                {
+                    let scale = half_scale(bits);
+                    for (i, dst) in part.iter_mut().enumerate() {
+                        *dst = q4_value(block, i, scale);
+                    }
+                }
+            }
         }
     }
 
@@ -231,6 +398,25 @@ impl Matrix<'_> {
                 }
                 x.iter().zip(y).map(|(&a, &b)| a * (b as f32)).sum::<f32>() * s[row]
             }
+            Weights::Q4(w, s) => {
+                let groups = self.groups(row);
+                let (w, s) = (&w[groups.clone()], &s[groups]);
+                #[cfg(target_arch = "x86_64")]
+                if q4_simd() {
+                    let mut sum = [0.];
+                    let n = x.len() / 32;
+                    // SAFETY: only complete blocks use unaligned vector loads.
+                    unsafe {
+                        if q4_wide_available() {
+                            avx::q4_wide::<1, 1>(x, &w[..n], &s[..n], &mut sum, 1);
+                        } else {
+                            avx::q4_dot::<1>(x, &w[..n], &s[..n], &mut sum);
+                        }
+                    }
+                    return sum[0] + q4_scalar(&x[n * 32..], &w[n..], &s[n..]);
+                }
+                q4_scalar(x, w, s)
+            }
         }
     }
 
@@ -245,13 +431,20 @@ impl Matrix<'_> {
                 Weights::F32(w) => avx::fp_wide::<N>(x, &w[range], 1., out),
                 Weights::Bf16(w) => avx::bf_wide::<N>(x, &w[range], 1., out),
                 Weights::Q8(w, s) => avx::q_wide::<N>(x, &w[range], s[row], out),
+                Weights::Q4(w, s) => {
+                    let r = self.groups(row);
+                    avx::q4_wide::<1, N>(x, &w[r.clone()], &s[r], out, N)
+                }
             }
         }
     }
 
     fn project_row(self, row: usize, x: &[f32], out: &mut [f32]) {
         #[cfg(target_arch = "x86_64")]
-        if self.cols.is_multiple_of(32) && use_wide() {
+        if self.cols.is_multiple_of(32)
+            && use_wide()
+            && (!matches!(self.data, Weights::Q4(..)) || q4_wide_available())
+        {
             let mut j = 0;
             while j + 8 <= out.len() {
                 self.wide::<8>(row, &x[j * self.cols..], &mut out[j..]);
@@ -270,8 +463,55 @@ impl Matrix<'_> {
             }
             return;
         }
+        #[cfg(target_arch = "x86_64")]
+        if let Weights::Q4(w, s) = self.data
+            && self.cols.is_multiple_of(32)
+            && q4_simd()
+            && out.len() >= 2
+        {
+            let r = self.groups(row);
+            let mut j = 0;
+            while j + 2 <= out.len() {
+                let panel = &x[j * self.cols..(j + 2) * self.cols];
+                // SAFETY: two complete inputs, checked group slices and F16C/AVX2/FMA.
+                unsafe {
+                    avx::q4_dot::<2>(panel, &w[r.clone()], &s[r.clone()], &mut out[j..]);
+                }
+                j += 2;
+            }
+            if j < out.len() {
+                out[j] = self.row_dot(row, &x[j * self.cols..]);
+            }
+            return;
+        }
         for (v, input) in out.iter_mut().zip(x.chunks_exact(self.cols)) {
             *v = self.row_dot(row, input);
+        }
+    }
+
+    fn project_panel(self, row: usize, x: &[f32], dst: &mut [f32], stride: usize, start: usize) {
+        let width = x.len() / self.cols;
+        #[cfg(target_arch = "x86_64")]
+        if let Weights::Q4(w, s) = self.data
+            && width == 4
+            && self.cols.is_multiple_of(32)
+            && (dst.len() / stride).is_multiple_of(2)
+            && q4_wide_available()
+        {
+            // Share four inputs across two weight rows. AVX-512VL lets the
+            // compiler also use the upper registers for the FP16 broadcasts.
+            let groups = self.cols / 32;
+            for (i, pair) in dst.chunks_exact_mut(2 * stride).enumerate() {
+                let base = (row + i * 2) * groups;
+                let r = base..base + 2 * groups;
+                // SAFETY: two complete weight rows, matching scales, four
+                // input vectors and two output strides with room for four.
+                unsafe { avx::q4_wide::<2, 4>(x, &w[r.clone()], &s[r], &mut pair[start..], stride) }
+            }
+            return;
+        }
+        for (i, out) in dst.chunks_exact_mut(stride).enumerate() {
+            self.project_row(row + i, x, &mut out[start..start + width]);
         }
     }
 
@@ -298,7 +538,11 @@ impl Matrix<'_> {
             let mut tmp = vec![0.0; self.rows * n];
             // Reuse a short range of X across adjacent weight rows. This
             // keeps the FFN working set bounded for 32/64-way generation.
-            let span = if self.cols > 1536 { 4 } else { 8 };
+            let span = if self.cols > 1536 || matches!(self.data, Weights::Q4(..)) {
+                4
+            } else {
+                8
+            };
             if n > span {
                 tmp.par_chunks_mut(n * 16)
                     .enumerate()
@@ -306,9 +550,7 @@ impl Matrix<'_> {
                         for j in (0..n).step_by(span) {
                             let end = n.min(j + span);
                             let panel = &x[j * self.cols..end * self.cols];
-                            for (i, out) in part.chunks_exact_mut(n).enumerate() {
-                                self.project_row(group * 16 + i, panel, &mut out[j..end]);
-                            }
+                            self.project_panel(group * 16, panel, part, n, j);
                         }
                     });
             } else {
@@ -407,6 +649,111 @@ pub fn add_scaled(y: &mut [f32], x: &[f32], weight: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn q4_half_and_nibble_order() {
+        for (bits, expected) in [
+            (0, 0.),
+            (0x8000, -0.),
+            (1, 2f32.powi(-24)),
+            (0x83ff, -1023. * 2f32.powi(-24)),
+            (0x0400, 2f32.powi(-14)),
+            (0xb800, -0.5),
+            (0x7bff, 65504.),
+        ] {
+            assert_eq!(half_scale(bits).to_bits(), expected.to_bits());
+        }
+        let block = std::array::from_fn(|i| (i | ((15 - i) << 4)) as u8);
+        let blocks = [block; 4];
+        let m = Matrix {
+            rows: 2,
+            cols: 33,
+            data: Weights::Q4(&blocks, &[0x3c00, 0x3800, 0xbc00, 0]),
+        };
+        let mut row = [0.; 33];
+        for i in 0..2 {
+            m.read(i, &mut row);
+            let scale = if i == 0 { 1. } else { -1. };
+            for j in 0..16 {
+                assert_eq!(row[j], (j as f32 - 8.) * scale);
+                assert_eq!(row[j + 16], (7. - j as f32) * scale);
+            }
+            assert_eq!(row[32], if i == 0 { -4. } else { 0. });
+        }
+    }
+
+    #[test]
+    fn q4_scalar_simd_tiles_and_partial_groups() {
+        for cols in [1usize, 15, 17, 31, 32, 63, 64, 96, 768, 833, 2560] {
+            let count = cols.div_ceil(32);
+            let w: Vec<[u8; 16]> = (0..count)
+                .map(|g| std::array::from_fn(|i| (i * 43 + g * 71) as u8))
+                .collect();
+            let scales: Vec<_> = (0..count)
+                .map(|i| [0x3157, 0xb420, 0x81ff, 0, 0x24ee][i % 5])
+                .collect();
+            let m = Matrix {
+                rows: 1,
+                cols,
+                data: Weights::Q4(&w, &scales),
+            };
+            let x: Vec<_> = (0..cols * 19).map(|i| (i as f32 * 0.15).cos()).collect();
+            let mut out = [0.; 19];
+            m.project_row(0, &x, &mut out);
+            let mut row = vec![0.; cols];
+            m.read(0, &mut row);
+            for (input, got) in x.chunks_exact(cols).zip(out) {
+                let reference: f64 = row
+                    .iter()
+                    .zip(input)
+                    .map(|(&w, &x)| w as f64 * x as f64)
+                    .sum();
+                let base = q4_scalar(input, &w, &scales);
+                assert!((base as f64 - reference).abs() < 1e-4);
+                assert!(
+                    (got as f64 - reference).abs() < 1e-4,
+                    "{cols} {got} {reference}"
+                );
+                assert_eq!(got.to_bits(), m.row_dot(0, input).to_bits());
+            }
+            #[cfg(target_arch = "x86_64")]
+            if q4_simd() && cols % 32 == 0 {
+                let mut narrow = [0.; 2];
+                // SAFETY: two complete inputs and runtime CPU feature checks.
+                unsafe {
+                    avx::q4_dot::<2>(&x, &w, &scales, &mut narrow);
+                }
+                assert_eq!(narrow, out[..2]);
+            }
+        }
+    }
+
+    #[test]
+    fn q4_parallel_panels_match_isolated_inputs() {
+        let cols = 768;
+        for rows in [67, 68] {
+            let count = rows * (cols / 32);
+            let blocks: Vec<[u8; 16]> = (0..count)
+                .map(|i| std::array::from_fn(|j| (i * 13 + j * 51) as u8))
+                .collect();
+            let scales: Vec<_> = (0..count)
+                .map(|i| [0x3401, 0x8100, 0x3c00, 0xb608, 0][i % 5])
+                .collect();
+            let m = Matrix {
+                rows,
+                cols,
+                data: Weights::Q4(&blocks, &scales),
+            };
+            let x: Vec<_> = (0..cols * 19).map(|i| (i as f32 * 0.13).sin()).collect();
+            let expected: Vec<_> = x
+                .chunks_exact(cols)
+                .flat_map(|input| m.project(input))
+                .collect();
+            for batch in [2, 4, 5, 6, 8, 17, 19] {
+                assert_eq!(m.project(&x[..cols * batch]), expected[..rows * batch]);
+            }
+        }
+    }
+
     #[test]
     fn rows_and_tails() {
         for cols in [1, 3, 7, 8, 9, 15, 17, 31, 32, 63, 64, 127, 769, 833, 2560] {

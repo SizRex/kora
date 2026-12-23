@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 pub struct Model<'a> {
     pub c: &'a Config,
     pub emb: Matrix<'a>,
+    pub(crate) stream_cache: Option<Cache>,
     rope: Rope,
     blocks: Vec<Block<'a>>,
     final_norm: Vec<f32>,
@@ -38,6 +39,7 @@ impl<'a> Model<'a> {
         Self {
             c,
             emb: image.matrix("emb.weight"),
+            stream_cache: None,
             rope: Rope::new(c),
             blocks: (0..c.layers).map(|i| Block::new(image, Some(i))).collect(),
             final_norm: image.vec("final.weight"),

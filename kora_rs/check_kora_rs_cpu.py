@@ -1,4 +1,4 @@
-"""Offline release audit. Only local synthetic inputs. No server, GPU, weights or corpus required."""
+"""Offline CPU audit with synthetic weights and a short-lived loopback HTTP server."""
 
 from __future__ import annotations
 
@@ -16,13 +16,15 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 sys.dont_write_bytecode = True
 os.environ.update(CUDA_VISIBLE_DEVICES="-1", TOKENIZERS_PARALLELISM="false", PYTHONUTF8="1")
 ROOT = Path(__file__).resolve().parent
-BIN = ROOT / "target/release" / ("kora-rs.exe" if os.name == "nt" else "kora-rs")
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+BIN = TARGET / "release" / ("kora-rs.exe" if os.name == "nt" else "kora-rs")
 import torch  # noqa: E402 -- establish CPU-only environment before torch
-from export_kora_bin import PREFIX, align, export, sha  # noqa: E402
+from export_kora_bin import PREFIX, align, encoded, export, sha, storage_size  # noqa: E402
 import check_cuda_cpu as cuda_check  # noqa: E402
 
 
@@ -134,6 +136,59 @@ def save_source(home, model, tok_path, mode):
     return path
 
 
+def inspect_q4(mm, off, desc, src, dest):
+    """Independently unpack both planes, including row tails, into the PyTorch oracle."""
+    rows, cols = src.shape
+    groups = (cols + 31) // 32
+    count = rows * groups
+    scales_at = off + align(count * 16)
+    check(desc["size"] == scales_at - off + 2 * count and scales_at % 64 == 0, "Q4_0 layout")
+    packed = torch.frombuffer(mm, dtype=torch.uint8, count=count * 16, offset=off)
+    packed = packed.view(rows, groups, 16)
+    scales = torch.frombuffer(mm, dtype=torch.float16, count=count, offset=scales_at).view(rows, groups)
+    chunk = max(1, (1 << 20) // (groups * 32))
+    for j in range(0, rows, chunk):
+        span = slice(j, j + chunk)
+        x = src[span].float()
+        padded = torch.zeros((len(x), groups * 32))
+        padded[:, :cols] = x
+        padded = padded.view(-1, groups, 32)
+        # Compare with the source, not a second invocation of the exporter.
+        neg, pos = -padded.amin(-1), padded.amax(-1)
+        expected = torch.where(neg >= pos, neg / 8, -pos / 8).half()
+        check(torch.equal(scales[span], expected), "Q4_0 scale")
+        s = scales[span].float().unsqueeze(-1)
+        p = packed[span]
+        q = torch.cat((p % 16, p // 16), dim=-1).float() - 8
+        want = torch.round(padded / torch.where(s == 0, 1, s)).clamp(-8, 7)
+        check(torch.equal(q, want), "Q4_0 nibble order, rounding or padding")
+        if dest is not None:
+            dest[span].copy_((q * s).flatten(1)[:, :cols])
+    return count
+
+
+def check_q4_edges():
+    x = torch.zeros(5, 33)
+    x[0, :32] = torch.arange(-8, 8).repeat(2)
+    x[1, 0], x[1, 16], x[1, 32] = 8, -8, 1
+    x[2, 0], x[2, 1] = 8 * 2.0**-24, 2.0**-24
+    x[3, 0] = 65504 * 8
+    raw = bytearray(b"".join(encoded(x, "q4_0")))
+    check(len(raw) == storage_size(x, "q4_0"), "Q4_0 odd-width size")
+    check(raw[:16] == bytes(i * 17 for i in range(16)), "Q4_0 signed range")
+    restored = torch.empty_like(x)
+    inspect_q4(raw, 0, {"size": len(raw)}, x, restored)
+    check(torch.equal(restored[0], x[0]) and torch.equal(restored[2:], x[2:]), "Q4_0 extrema")
+    check(restored[1].tolist()[::16] == [7, -8, 1], "Q4_0 signed tie or partial group")
+    for value in (float("nan"), float("inf"), 65536 * 8):
+        try:
+            list(encoded(torch.full((1, 32), float(value)), "q4_0"))
+        except ValueError:
+            continue
+        raise AssertionError("invalid Q4_0 source accepted")
+    return dict(zero=True, odd_width=True, extrema=True, subnormal=True, overflow_rejected=True)
+
+
 def inspect_bin(path, obj, reload_to=None):
     # Independent layout + quantization check against the actual source state_dict.
     import mmap
@@ -151,7 +206,7 @@ def inspect_bin(path, obj, reload_to=None):
         base = align(off + nt)
         expected = {**obj["model"], "frequency": obj["frequency"]}
         check(set(head["tensors"]) == set(expected), "all tensor names")
-        checked, qrows, fp32_buffers = 0, 0, 0
+        checked, qrows, fp32_buffers, q4_groups = 0, 0, 0, 0
         for name, desc in head["tensors"].items():
             src = expected[name]
             off = base + desc["offset"]
@@ -161,7 +216,12 @@ def inspect_bin(path, obj, reload_to=None):
             if routing:
                 check(dtype == "f32", "routing buffer cast")
                 fp32_buffers += 1
-            if dtype == "q8":
+            if head["mode"] == "q4_0" and src.ndim == 2 and not routing:
+                check(dtype == "q4_0", f"unquantized matrix {name}")
+            if dtype == "q4_0":
+                dest = None if reload_to is None else reload_to[name]
+                q4_groups += inspect_q4(mm, off, desc, src, dest)
+            elif dtype == "q8":
                 qrows += src.shape[0]
                 q = torch.frombuffer(mm, dtype=torch.int8, count=src.numel(), offset=off).reshape(src.shape)
                 scales = torch.frombuffer(
@@ -193,6 +253,7 @@ def inspect_bin(path, obj, reload_to=None):
         payload_sha256=checksum.hex(),
         checked_tensors=checked,
         q8_rows=qrows,
+        q4_groups=q4_groups,
         fp32_routing_buffers=fp32_buffers,
     )
 
@@ -707,7 +768,139 @@ def variant_suite(home):
     return reports
 
 
-def small_suite(home):
+def quantization_error(bf16, quantized):
+    def max_abs(field):
+        return float((torch.tensor(bf16[field]) - torch.tensor(quantized[field])).abs().max())
+
+    check(len(bf16["ids"]) == len(quantized["ids"]), "different decode lengths")
+    return dict(
+        reference="PyTorch FP32 compute on BF16 weights and independently dequantized weights",
+        lm_max_abs_diff_vs_bf16=max_abs("lm_logits"),
+        max_abs_diff_vs_bf16=max_abs("logits"),
+        equal_ids_vs_bf16=sum(x == y for x, y in zip(bf16["ids"], quantized["ids"])),
+        total=len(bf16["ids"]),
+    )
+
+
+def serve_smoke(path, home, tok, cfg, device="cpu", bayes=False):
+    """Compare actual loopback responses, including the streaming path, with batch-gen."""
+    import http.client
+    from concurrent.futures import ThreadPoolExecutor
+
+    binary = BIN if device == "cpu" else cuda_check.SIM
+    opts = ["--model", path, "--device", device, "--spec", "--threads", "4"]
+    if bayes:
+        opts.append("--bayes-guard")
+    server = subprocess.Popen(
+        [binary, "serve", *opts, "--host", "127.0.0.1", "--port", "0", "--model-name", "audit"],
+        cwd=ROOT, stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    )
+    try:
+        # Keep startup bounded even when a test binary fails to bind or load.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                line = pool.submit(server.stdout.readline).result(timeout=60).strip()
+            except TimeoutError:
+                server.kill()
+                raise
+        check(line.startswith("Listening on http://127.0.0.1:"), f"serve startup: {line}")
+        port = int(line.rsplit(":", 1)[1])
+
+        def request(endpoint, body=None, status=200, method=None, length=None):
+            client = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            try:
+                payload = None if body is None else json.dumps(body).encode()
+                headers = {"Content-Type": "application/json"}
+                if length is not None:
+                    headers["Content-Length"] = str(length)
+                client.request(method or ("POST" if body is not None else "GET"), endpoint, payload, headers)
+                response = client.getresponse()
+                check(response.status == status and response.getheader("Access-Control-Allow-Origin") == "*",
+                      f"HTTP status or CORS: {endpoint}, {response.status}")
+                if status == 204:
+                    check(not response.read(), "nonempty preflight")
+                    return
+                if body and body.get("stream") and status == 200:
+                    check(response.getheader("Content-Type").startswith("text/event-stream"), "SSE type")
+                    events = []
+                    while True:
+                        frame = response.readline()
+                        check(frame.startswith(b"data: ") and response.readline() == b"\n", "SSE framing")
+                        if frame == b"data: [DONE]\n":
+                            check(not response.read(), "trailing bytes after DONE")
+                            return events
+                        events.append(json.loads(frame[6:]))
+                raw = response.read()
+                check(len(raw) == int(response.getheader("Content-Length")), "HTTP body length")
+                doc = json.loads(raw)
+                if status >= 400:
+                    check(doc["error"]["message"], "missing error details")
+                return doc
+            finally:
+                client.close()
+
+        chat_url, raw_url = "/v1/chat/completions", "/v1/completions"
+        health = request("/health")
+        check(health == dict(model="audit", status="ok", device=device, storage="q4_0"), "health")
+        check(request("/v1/models")["data"][0]["id"] == "audit", "models")
+        request(raw_url, status=204, method="OPTIONS")
+        request("/missing", status=404)
+        request(raw_url, {"prompt": "<|end|>"}, 400)
+        request(raw_url, {}, 413, length=(1 << 20) + 1)
+        if bayes:
+            request(raw_url, {"prompt": "verify", "temperature": 0.1}, 400)
+        messages = [dict(role="system", content="Reply."), dict(role="user", content="abc"),
+                    dict(role="assistant", content="def"), dict(role="user", content="Write code")]
+        chat_ids = data.chat_record(tok, messages, cfg.context, True)
+        raw_ids = [0] + data.plain(tok, "Write code")
+        sampling = {} if bayes else dict(temperature=1.2, top_p=0.95, seed=42)
+        cases = [
+            (chat_url, dict(messages=messages, **sampling), chat_ids),
+            (raw_url, dict(prompt="Write code"), raw_ids),
+        ]
+        rows = [dict(ids=ids, max_tokens=16, **(sampling if url == chat_url else {}))
+                for url, _, ids in cases]
+        inp, out = home / "http-input.jsonl", home / "http-output.jsonl"
+        inp.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf8")
+        run([binary, "batch-gen", *opts, "--in", inp, "--out", out,
+             "--batch", "1", "--max-user-copy-run", "24"])
+        baseline = [json.loads(row) for row in out.read_text(encoding="utf8").splitlines()]
+        results = {}
+        for (url, body, ids), expected in zip(cases, baseline, strict=True):
+            body.update(model="audit", max_tokens=16)
+            full = request(url, body)
+            streamed = request(url, {**body, "stream": True, "stream_options": {"include_usage": True}})
+            check(streamed[-1]["choices"] == [] and streamed[-1]["usage"] == full["usage"], "stream usage")
+            single = full["choices"][0]
+            choices = [e["choices"][0] for e in streamed[:-1]]
+            if url == chat_url:
+                check(choices[0]["delta"]["role"] == "assistant", "SSE role")
+                text = single["message"]["content"]
+                parts = [c["delta"].get("content", "") for c in choices]
+            else:
+                text = single["text"]
+                parts = [c["text"] for c in choices]
+            check("".join(parts) == text == expected["text"], "SSE, JSON or batch-gen mismatch")
+            n = len(expected["ids"])
+            check(full["usage"] == dict(prompt_tokens=len(ids), completion_tokens=n, total_tokens=len(ids) + n),
+                  "wrong token usage")
+            check(single["finish_reason"] == choices[-1]["finish_reason"], "SSE finish reason")
+            check(full["timings"]["tok_s"] > 0, "missing HTTP metrics")
+            results[url] = dict(sse_exact=True, batch_exact=True, usage=full["usage"],
+                                content_events=sum(bool(part) for part in parts), utf8_bytes=len(text.encode()))
+        check(any(r["content_events"] > 1 for r in results.values()), "empty SSE coverage")
+        return dict(health=health, completions=results, errors=[400, 404, 413], preflight=True, bayes=bayes)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.wait()
+        server.stdout.close()
+
+
+def small_suite(home, check_adapter=False):
     cfg = small_config()
     tok, tok_path = tokenizer(home, cfg.vocab)
     m = make_model(cfg, 2251)
@@ -715,7 +908,7 @@ def small_suite(home):
     fp = save_source(home, m, tok_path, "fp32")
     reports = {}
     refs = {}
-    for mode in ("fp32", "bf16", "q8"):
+    for mode in ("fp32", "bf16", "q8", "q4_0"):
         progress("Small synthetic model / " + mode)
         path, layout = make_image(home, fp if mode == "fp32" else src, tok_path, mode, m)
         ref = make_reference(m, tok, PROMPT, guards=True, rollback=True)
@@ -726,8 +919,8 @@ def small_suite(home):
             f"MTP Δ {result['mtp_max_abs_diff']:.3g}; all 32 decode IDs match"
         )
         reports[mode] = dict(layout=layout, verify=result, cuda_sim=cuda_check.verify_sim(run, path, home))
-        if mode == "q8":
-            out = home / "q8-cli.bin"
+        if mode in ("q8", "q4_0"):
+            out = home / f"{mode}-cli.bin"
             run(
                 [
                     sys.executable,
@@ -737,16 +930,24 @@ def small_suite(home):
                     src,
                     "--tokenizer",
                     tok_path,
-                    "--q8",
+                    "--q4" if mode == "q4_0" else "--q8",
                     "--out",
                     out,
                 ]
             )
-            check(path.read_bytes() == out.read_bytes(), "CLI and in-process Q8 export differ")
+            check(path.read_bytes() == out.read_bytes(), f"CLI and in-process {mode} exports differ")
             reports[mode]["export_cli_identical"] = True
-        if mode == "bf16":
+        if mode in ("bf16", "q4_0"):
             reports[mode]["scalar"] = verify(path, home, ref, scalar=True)
             reports[mode]["avx2_or_scalar"] = verify(path, home, ref, no_wide=True)
+        if mode == "q4_0":
+            reports[mode]["batch"] = batch_checks(path, home, tok, m)
+            reports[mode]["quantization"] = quantization_error(refs["bf16"], ref)
+            reports[mode]["edges"] = check_q4_edges()
+            reports[mode]["serve"] = serve_smoke(path, home, tok, cfg)
+            reports[mode]["serve_cuda_sim"] = serve_smoke(path, home, tok, cfg, "cuda-sim")
+            reports[mode]["serve_bayes"] = serve_smoke(path, home, tok, cfg, bayes=True)
+        if mode == "bf16":
             natural = make_reference(m, tok, NATURAL, n=16)
             with torch.inference_mode():
                 generated, counts = km.generate(m, NATURAL, 16, spec=True)
@@ -762,7 +963,8 @@ def small_suite(home):
             )
             reports[mode]["batch"] = batch_checks(path, home, tok, m)
             reports[mode]["negative_tests"] = negative_tests(home, path, src, tok_path)
-            reports[mode]["benchmark_adapter"] = future_script_checks(path, home)
+            if check_adapter:
+                reports[mode]["benchmark_adapter"] = future_script_checks(path, home)
             result_chat = invoke(
                 path,
                 "chat",
@@ -779,13 +981,7 @@ def small_suite(home):
             chat_loop = invoke(path, "chat", "--max-tokens", 4, stdin="hello\n/reset\nhello\n/quit\n")
             check(len(chat_loop.stdout.split("Kora > ")) == 3, "interactive chat reset")
             reports[mode]["chat"] = {"one_shot": True, "interactive_reset": True}
-    reports["quantization"] = dict(
-        max_abs_diff_vs_bf16=float(
-            (torch.tensor(refs["bf16"]["logits"]) - torch.tensor(refs["q8"]["logits"])).abs().max()
-        ),
-        equal_ids_vs_bf16=sum(x == y for x, y in zip(refs["bf16"]["ids"], refs["q8"]["ids"])),
-        total=32,
-    )
+    reports["quantization"] = quantization_error(refs["bf16"], refs["q8"])
     return reports
 
 
@@ -861,7 +1057,7 @@ def full_suite(home, args):
     check(total == 189108388, "unexpected full model parameter count")
     source = save_source(home, m, tok_path, "bf16")
     reports = dict(parameters=total, config=dataclasses.asdict(cfg))
-    for mode in ("bf16", "q8"):
+    for mode in ("bf16", "q8", "q4_0"):
         progress("Full Kora / " + mode + " / export and independent readback")
         path, layout = make_image(home, source, tok_path, mode, m)
         ref = make_reference(m, tok, PROMPT, n=32)
@@ -886,7 +1082,7 @@ def full_suite(home, args):
             bench["bit_exact"] and bench["greedy"]["tok_s"] > 0 and bench["spec"]["tok_s"] > 0, "benchmark"
         )
         progress(f"  {bench['greedy']['tok_s']:.2f} greedy tok/s, {bench['spec']['tok_s']:.2f} spec tok/s")
-        progress("  running batch=32 on 384-token continuations")
+        progress(f"  running batch=32 on 384-token continuations, {args.repeat} repeats")
         bulk = json.loads(
             invoke(
                 path,
@@ -895,13 +1091,15 @@ def full_suite(home, args):
                 "cpu",
                 "--max-tokens",
                 384,
+                "--repeat",
+                args.repeat,
                 "--batch",
                 32,
                 "--threads",
                 args.threads,
             ).stdout
         )
-        check(bulk["greedy"]["tokens"] == 32 * 384 and bulk["tok_s"] > 0, "batch throughput")
+        check(bulk["greedy"]["tokens"] == 32 * 384 * args.repeat and bulk["tok_s"] > 0, "batch throughput")
         progress(f"  {bulk['tok_s']:.2f} aggregate greedy tok/s over {bulk['greedy']['tokens']} tokens")
         progress("  comparing four full-size lanes, eager CPU and CUDA-source CPU simulation")
         grouped = full_batch_check(path, home, m, args)
@@ -912,7 +1110,16 @@ def full_suite(home, args):
             layout=layout, verify=result, benchmark=bench, batch32=bulk, batch=grouped, cuda_sim=sim
         )
         if mode == "bf16":
+            bf16_ref = ref
             reports["pytorch_cpu_bf16_weights_fp32_compute"] = python_speed(m, args)
+        else:
+            reports[mode]["quantization"] = quantization_error(bf16_ref, ref)
+        if mode == "q4_0":
+            reports[mode]["serve"] = serve_smoke(path, home, tok, cfg)
+            reports[mode]["scalar"] = verify(path, home, ref, scalar=True)
+            reports[mode]["avx2_or_scalar"] = verify(path, home, ref, no_wide=True)
+            check(layout["q4_groups"] > 0 and result["lm_max_abs_diff"] <= 0.02, "Q4_0 coverage")
+            progress(f"  Q4_0 vs BF16 {reports[mode]['quantization']}")
         path.unlink()
     return reports
 
@@ -920,8 +1127,12 @@ def full_suite(home, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kora-dir", type=Path, default=ROOT.parent / "kora_150m")
-    parser.add_argument("--bayes-dir", type=Path, default=ROOT.parent / "colab_v6_kora_v2")
-    parser.add_argument("--quick", action="store_true", help="only the small model, no official audit.json")
+    bayes = ROOT.parent / "kora_v2"
+    parser.add_argument("--bayes-dir", type=Path,
+                        default=bayes if bayes.is_dir() else ROOT.parent / "colab_v6_kora_v2")
+    parser.add_argument("--quick", action="store_true", help="only the small model, no default report")
+    parser.add_argument("--check-benchmark-adapter", action="store_true",
+                        help="also check the optional benchmark runner against synthetic fixtures")
     parser.add_argument("--threads", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--tokens", type=int, default=64)
     parser.add_argument("--repeat", type=int, default=3)
@@ -942,12 +1153,16 @@ def main():
     torch.set_num_threads(min(6, args.threads))
     torch.set_num_interop_threads(1)
     progress("Building and testing the native CPU release")
-    run(["cargo", "build", "--release", "--locked"])
-    tests = run(["cargo", "test", "--release", "--locked"])
+    flags = ["--release", "--locked", "--target-dir", TARGET]
+    run(["cargo", "build", *flags])
+    tests = run(["cargo", "test", *flags])
+    run(["cargo", "clippy", *flags, "--all-targets", "--", "-D", "warnings"])
     summary = [s for s in tests.stdout.splitlines() if s.startswith("test result:")]
     check(summary and all("ok" in line for line in summary), "Rust tests")
     report = dict(
         phase="cpu-local",
+        step=10,
+        clippy_warnings_denied=True,
         synthetic=True,
         cloud_cu=0,
         gpu_executed=False,
@@ -964,6 +1179,7 @@ def main():
         },
     )
     report["cpu_binary_sha256"] = sha(BIN.read_bytes())
+    report["cpu_binary_bytes"] = BIN.stat().st_size
     machine = platform.machine().lower().replace("amd64", "x86_64")
     report["binary_platform"] = f"{platform.system().lower()}-{machine}"
     tracked = [
@@ -976,12 +1192,18 @@ def main():
             "export_kora_bin.py",
             "check_cuda_cpu.py",
             "run_kora_rs_colab.py",
-            "pack_kora_rs.py",
         )
     ]
-    for pattern in ("src/*.rs", "cuda/*.cu", "cuda/*.cuh", "cuda/*.h", "tests/*.cpp"):
+    if (ROOT / "pack_kora_rs.py").is_file():
+        tracked.append(ROOT / "pack_kora_rs.py")
+    for pattern in ("src/**/*.rs", "cuda/*.cu", "cuda/*.cuh", "cuda/*.h", "tests/*.cpp", "tests/*.rs"):
         tracked.extend(sorted(ROOT.glob(pattern)))
     report["source_sha256"] = {p.relative_to(ROOT).as_posix(): sha(p.read_bytes()) for p in tracked}
+    text_files = [*tracked, ROOT / "README.md"]
+    cyrillic = sum("CYRILLIC" in unicodedata.name(c, "") for p in text_files
+                   for c in p.read_text(encoding="utf-8"))
+    check(cyrillic == 0, "unexpected Cyrillic characters in release files")
+    report["text_check"] = dict(files=len(text_files), cyrillic_characters=cyrillic)
     if sys.platform == "win32":
         import winreg
 
@@ -991,7 +1213,7 @@ def main():
             report["cpu"] = winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
     if args.linux_report:
         linux = json.loads(args.linux_report.read_text(encoding="utf8"))
-        linux_bin = ROOT / "target" / linux["target"] / "release/kora-rs"
+        linux_bin = TARGET / linux["target"] / "release/kora-rs"
         check(
             linux["target"] == "x86_64-unknown-linux-musl"
             and sha(linux_bin.read_bytes()) == linux["binary_sha256"],
@@ -1003,9 +1225,9 @@ def main():
     report["cuda"] = cuda_check.build(run, args.cuda_home, args.require_nvcc)
     progress("Checking CPU memory access with sanitizers")
     report["cuda"]["sanitizer"] = cuda_check.sanitizer(run)
-    with tempfile.TemporaryDirectory(prefix="kora-rs-audit-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kora-rs-audit-", dir=TARGET) as tmp:
         home = Path(tmp)
-        report["small"] = small_suite(home)
+        report["small"] = small_suite(home, args.check_benchmark_adapter)
         progress("Configuration variants, BOS generation, semantic near-tie")
         report["variants"] = variant_suite(home)
         if not args.quick:
@@ -1018,7 +1240,7 @@ def main():
     report["quick"] = args.quick
     report["elapsed_s"] = time.monotonic() - start
     if not args.quick or args.report:
-        dump(args.report or ROOT / "audit.json", report)
+        dump(args.report or TARGET.parent / "audit_step10.json", report)
     progress(f"PASS (CPU, {'small' if args.quick else 'full'}), {report['elapsed_s']:.2f} s")
 
 

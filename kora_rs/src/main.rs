@@ -1,8 +1,11 @@
+mod serve;
+
 use anyhow::{Context, Result, bail, ensure};
 use kora_rs::format::Image;
-use kora_rs::generate::{BatchResult, Engine, Options, Request};
+use kora_rs::generate::{BatchResult, Engine, Options, Request, StreamingEngine};
 use kora_rs::math::use_simd;
 use kora_rs::model::Model;
+use kora_rs::sampling::{Sampling, mix64};
 use kora_rs::tokenizer::{
     ASSISTANT, BOS, STOPS, SYSTEM, Tokenizer, USER, format_answer, safe_terminal,
 };
@@ -15,15 +18,20 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const HELP: &str = r#"kora-rs — KORA1 greedy inference
+const HELP: &str = r#"kora-rs — KORA1 inference
 
   kora-rs chat --model kora.bin [--prompt TEXT] [--system TEXT] [--base] [--hide-think]
   kora-rs bench --model kora.bin [--batch 1] [--max-tokens 64] [--repeat 1] [--spec]
   kora-rs batch-gen --model kora.bin --in prompts.jsonl --out answers.jsonl --batch 32 --max-tokens 384
   kora-rs verify --model kora.bin --ref ref.json
+  kora-rs serve --model kora.bin [--host 127.0.0.1] [--port 8080] [--model-name kora-150m]
+                [--hide-think] [--max-user-copy-run 24] [--device cpu|cuda] [--cuda-graph]
+                [--threads N] [--spec] [--bayes-guard]
 
 Generation: --device cpu|cuda  --threads N  --spec  --bayes-guard  --cuda-graph
             --max-user-copy-run 24 (0 disables)  --max-tokens N
+Sampling (batch-gen): --temperature 0 --top-p 1 --seed 0 --n-samples 1
+                      Optional row fields: "temperature", "top_p", "seed".
 Batch input: {"id":"...","prompt":"..."} or {"id":42,"ids":[0,10,11],"stops":[]}
              --prompts is an alias for --in. --chat formats text as a user message.
 Chat: /reset clears history, /quit exits. --stats prints counters on stderr.
@@ -49,6 +57,9 @@ impl Args {
                 "--spec" | "--bayes-guard" | "--cuda-graph" | "--hide-think" | "--base"
                 | "--stats" | "--chat" | "--no-stops" | "--help" => String::new(),
                 "--model"
+                | "--host"
+                | "--port"
+                | "--model-name"
                 | "--ref"
                 | "--in"
                 | "--out"
@@ -59,6 +70,10 @@ impl Args {
                 | "--repeat"
                 | "--prompt"
                 | "--system"
+                | "--temperature"
+                | "--top-p"
+                | "--seed"
+                | "--n-samples"
                 | "--max-user-copy-run" => args
                     .next()
                     .with_context(|| format!("missing value for {name}"))?,
@@ -174,6 +189,7 @@ fn chat(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) -> Re
                 prompt: prefix,
                 max_tokens: count,
                 stops: STOPS.to_vec(),
+                sampling: Sampling::default(),
                 echo_limit: if args.has("--base") { 0 } else { limit },
             };
             let result = engine.generate(tok, &[req], args.options())?;
@@ -218,6 +234,9 @@ struct Input {
     max_tokens: Option<usize>,
     stops: Option<Vec<u32>>,
     chat: Option<bool>,
+    seed: Option<u64>,
+    temperature: Option<f32>,
+    top_p: Option<f32>,
 }
 fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) -> Result<()> {
     let input = Path::new(args.req("--in")?);
@@ -232,6 +251,30 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
     }
     let count = args.num("--max-tokens", 384.min(ctx / 2))?;
     let batch = args.batch(32)?;
+    let samples = args.num("--n-samples", 1)?;
+    ensure!(
+        (1..=1024).contains(&samples),
+        "--n-samples must be in 1..1024"
+    );
+    let defaults = Sampling {
+        temperature: args
+            .get("--temperature")
+            .unwrap_or("0")
+            .parse()
+            .context("invalid temperature")?,
+        top_p: args
+            .get("--top-p")
+            .unwrap_or("1")
+            .parse()
+            .context("invalid top-p")?,
+        seed: args
+            .get("--seed")
+            .unwrap_or("0")
+            .parse()
+            .context("invalid seed")?,
+    };
+    defaults.validate()?;
+    let mut pending = std::collections::VecDeque::new();
     let mut lines = BufReader::new(File::open(input)?).lines().enumerate();
     let temp = PathBuf::from(format!(
         "{}.{}.partial",
@@ -247,7 +290,13 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
         loop {
             let mut requests = Vec::new();
             let mut keys = Vec::new();
-            for (i, line) in lines.by_ref() {
+            while requests.len() < batch {
+                if let Some((request, key)) = pending.pop_front() {
+                    requests.push(request);
+                    keys.push(key);
+                    continue;
+                }
+                let Some((i, line)) = lines.next() else { break };
                 let line = line?;
                 if line.trim().is_empty() {
                     continue;
@@ -261,25 +310,33 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
                     _ => bail!("line {}: supply exactly one of prompt or ids", i + 1),
                 };
                 let limit = args.num("--max-user-copy-run", if chat { 24 } else { 0 })?;
-                requests.push(Request {
-                    prompt: prefix,
-                    max_tokens: r.max_tokens.unwrap_or(count),
-                    stops: r.stops.unwrap_or_else(|| {
-                        if args.has("--no-stops") {
-                            vec![]
-                        } else {
-                            STOPS.to_vec()
-                        }
-                    }),
-                    echo_limit: limit,
-                });
-                keys.push((
+                let id =
                     r.id.or_else(|| r.task_id.clone())
-                        .unwrap_or_else(|| json!(i)),
-                    r.task_id,
-                ));
-                if requests.len() == batch {
-                    break;
+                        .unwrap_or_else(|| json!(i));
+                let stops = r.stops.unwrap_or_else(|| {
+                    if args.has("--no-stops") {
+                        vec![]
+                    } else {
+                        STOPS.to_vec()
+                    }
+                });
+                let base = r
+                    .seed
+                    .unwrap_or_else(|| defaults.seed.wrapping_add(mix64((i as u64) << 10)));
+                for sample in 0..samples {
+                    let sampling = Sampling {
+                        seed: base.wrapping_add(mix64(sample as u64)),
+                        temperature: r.temperature.unwrap_or(defaults.temperature),
+                        top_p: r.top_p.unwrap_or(defaults.top_p),
+                    };
+                    let request = Request {
+                        prompt: prefix.clone(),
+                        max_tokens: r.max_tokens.unwrap_or(count),
+                        stops: stops.clone(),
+                        echo_limit: limit,
+                        sampling,
+                    };
+                    pending.push_back((request, (id.clone(), r.task_id.clone(), sample)));
                 }
             }
             if requests.is_empty() {
@@ -294,7 +351,7 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
             );
             prefill += generated.prefill_s;
             decode += generated.decode_s;
-            for (((id, task_id), req), answer) in
+            for (((id, task_id, sample), req), answer) in
                 keys.into_iter().zip(&requests).zip(generated.answers)
             {
                 let end = answer
@@ -307,6 +364,12 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
                 accepted += answer.stats.accepted;
                 offered += answer.stats.offered;
                 let mut out = json!({"id":id,"ids":answer.ids,"text":text,"completion":text,"stats":answer.stats});
+                if samples > 1 {
+                    out["sample"] = json!(sample);
+                }
+                if samples > 1 || req.sampling.temperature > 0. {
+                    out["seed"] = json!(req.sampling.seed);
+                }
                 if let Some(task) = task_id {
                     out["task_id"] = task;
                 }
@@ -362,6 +425,7 @@ fn bench(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, image: &Image) -
             max_tokens: count,
             stops: vec![],
             echo_limit: 0,
+            sampling: Sampling::default(),
         });
     }
     let opt = args.options();
@@ -424,9 +488,23 @@ fn run() -> Result<()> {
     ensure!(
         matches!(
             args.command.as_str(),
-            "chat" | "bench" | "batch-gen" | "verify"
+            "chat" | "bench" | "batch-gen" | "verify" | "serve"
         ),
         "unknown subcommand"
+    );
+    ensure!(
+        args.command == "serve"
+            || !["--host", "--port", "--model-name"]
+                .iter()
+                .any(|key| args.has(key)),
+        "server flags require serve"
+    );
+    ensure!(
+        args.command == "batch-gen"
+            || !["--temperature", "--top-p", "--seed", "--n-samples"]
+                .iter()
+                .any(|key| args.has(key)),
+        "sampling flags require batch-gen"
     );
     let threads = args.num(
         "--threads",
@@ -468,7 +546,7 @@ fn run() -> Result<()> {
         println!("{result}");
         return Ok(());
     }
-    let mut engine: Box<dyn Engine + '_> = match args.device() {
+    let mut engine: Box<dyn StreamingEngine + '_> = match args.device() {
         "cpu" => Box::new(Model::new(&image)),
         #[cfg(feature = "cuda")]
         "cuda" => Box::new(kora_rs::cuda::Cuda::new(&image, &tok)?),
@@ -479,6 +557,7 @@ fn run() -> Result<()> {
         _ => bail!("--device must be cpu or cuda"),
     };
     match args.command.as_str() {
+        "serve" => serve::run(&args, &mut *engine, &tok, &image),
         "chat" => chat(&args, &mut *engine, &tok, ctx),
         "bench" => bench(&args, &mut *engine, &tok, &image),
         "batch-gen" => batch_gen(&args, &mut *engine, &tok, ctx),

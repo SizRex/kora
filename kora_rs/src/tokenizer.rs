@@ -261,10 +261,15 @@ impl Tokenizer {
         Ok(out)
     }
 
+    /// One BPE token can end inside a UTF-8 code point.
+    pub fn token_bytes(&self, id: u32) -> &[u8] {
+        &self.decode[id as usize]
+    }
+
     pub fn text(&self, ids: &[u32]) -> String {
         let mut bytes = Vec::with_capacity(ids.len() * 3);
         for &id in ids {
-            bytes.extend_from_slice(&self.decode[id as usize]);
+            bytes.extend_from_slice(self.token_bytes(id));
         }
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -277,11 +282,24 @@ impl Tokenizer {
         )
     }
     pub fn chat(&self, history: &[(u32, String)]) -> Result<Vec<u32>> {
+        self.chat_tokens(history, true)
+    }
+
+    /// HTTP clients control all roles, including prior assistant turns.
+    pub fn untrusted_chat(&self, history: &[(u32, String)]) -> Result<Vec<u32>> {
+        self.chat_tokens(history, false)
+    }
+
+    fn chat_tokens(
+        &self,
+        history: &[(u32, String)],
+        allow_assistant_think: bool,
+    ) -> Result<Vec<u32>> {
         let mut out = vec![BOS];
         for (role, text) in history {
             ensure!(matches!(*role, SYSTEM | USER | ASSISTANT), "invalid role");
             out.push(*role);
-            out.extend(self.plain(text, *role == ASSISTANT)?);
+            out.extend(self.plain(text, allow_assistant_think && *role == ASSISTANT)?);
             out.push(END);
         }
         out.push(ASSISTANT);
@@ -332,18 +350,7 @@ mod tests {
         assert_eq!(
             p,
             [
-                "It",
-                "'s",
-                " ",
-                " a",
-                " ",
-                "2",
-                "4",
-                " ",
-                "½",
-                "\n\n ",
-                " café",
-                "?!"
+                "It", "'s", " ", " a", " ", "2", "4", " ", "½", "\n\n ", " café", "?!"
             ]
         );
     }

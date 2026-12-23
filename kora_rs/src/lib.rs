@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod arch;
 mod block;
 pub mod cache;
 #[cfg(any(feature = "cuda", feature = "cuda-sim"))]
@@ -9,5 +11,6 @@ pub mod math;
 mod memory;
 pub mod model;
 pub mod pointer;
+pub mod sampling;
 pub mod tokenizer;
 pub mod verify;

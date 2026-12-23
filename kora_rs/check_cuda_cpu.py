@@ -14,7 +14,8 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 EXE = "kora-rs.exe" if os.name == "nt" else "kora-rs"
-SIM = ROOT / "target/sim/release" / EXE
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+SIM = TARGET / "sim/release" / EXE
 
 
 def check(ok, msg):
@@ -83,7 +84,10 @@ def static_audit():
         )
         exports[name] = arity
     check(
-        set(exports) == {"kr_error", "kr_create", "kr_upload", "kr_fences", "kr_generate", "kr_destroy"},
+        set(exports) == {
+            "kr_error", "kr_create", "kr_upload", "kr_fences", "kr_generate", "kr_destroy",
+            "kr_stream_start", "kr_stream_step",
+        },
         "FFI",
     )
     step = host[host.index("    void decode()") : host.index("    void capture()")]
@@ -132,11 +136,11 @@ def static_audit():
 
 def build(run, cuda_home=None, require_nvcc=False):
     audit = static_audit()
-    base = ["--release", "--locked", "--features", "cuda-sim", "--target-dir", "target/sim"]
+    base = ["--release", "--locked", "--features", "cuda-sim", "--target-dir", TARGET / "sim"]
     run(["cargo", "build", *base])
     tests = run(["cargo", "test", *base])
     audit["sim_tests"] = [s for s in tests.stdout.splitlines() if s.startswith("test result:")]
-    local = ROOT / "target/cuda-toolchain"
+    local = TARGET / "cuda-toolchain"
     found = shutil.which("nvcc")
     home = Path(
         cuda_home
@@ -155,35 +159,33 @@ def build(run, cuda_home=None, require_nvcc=False):
         env = dict(
             CUDA_HOME=str(home.resolve()),
             CUDA_PATH=str(home.resolve()),
-            KORA_CUDA_ARCH="80",
+            NVCC=str(nvcc.resolve()),
             PATH=str(home.resolve() / "bin") + os.pathsep + os.environ.get("PATH", ""),
         )
         audit["compiler"] = run([nvcc, "--version"], env=env).stdout.strip().splitlines()[-2]
-        t0 = time.monotonic()
-        run(
-            [
-                "cargo",
-                "build",
-                "--release",
-                "--locked",
-                "--features",
-                "cuda",
-                "--target-dir",
-                "target/nvcc",
-            ],
-            env=env,
-        )
-        audit["incremental_build_s"] = time.monotonic() - t0
-        exe = (ROOT / "target/nvcc/release" / EXE).read_bytes()
-        symbols = [k for k in audit["kernel_arity"] if k.encode() in exe]
-        check(len(symbols) == len(audit["kernel_arity"]), "missing compiled CUDA kernel names")
-        check(b"cublas" in exe and b"cudart" in exe, "CUDA linkage")
-        audit.update(
-            nvcc_compiled=True,
-            target="sm_80 + compute_80 PTX",
-            linked_kernel_names=symbols,
-            cuda_binary_sha256=hashlib.sha256(exe).hexdigest(),
-        )
+        codes = set(run([nvcc, "--list-gpu-code"], env=env).stdout.split())
+        audit["builds"] = []
+        for sm in ("80", "120"):
+            if f"sm_{sm}" not in codes:
+                continue
+            t0 = time.monotonic()
+            # An explicit target keeps compilation independent of any GPU probe.
+            dst = TARGET / ("nvcc" if sm == "80" else f"nvcc-{sm}")
+            run(["cargo", "build", "--release", "--locked", "--features", "cuda", "--target-dir", dst],
+                env={**env, "KORA_CUDA_ARCH": sm})
+            seconds = time.monotonic() - t0
+            exe = (dst / "release" / EXE).read_bytes()
+            symbols = [k for k in audit["kernel_arity"] if k.encode() in exe]
+            check(len(symbols) == len(audit["kernel_arity"]), "missing compiled CUDA kernel names")
+            check(b"cublas" in exe and b"cudart" in exe, "CUDA linkage")
+            audit["builds"].append(dict(
+                target=f"sm_{sm} + compute_{sm} PTX",
+                linked_kernel_names=symbols,
+                cuda_binary_sha256=hashlib.sha256(exe).hexdigest(),
+                incremental_build_s=seconds,
+            ))
+        check(audit["builds"], "nvcc supports neither SM 80 nor SM 120")
+        audit.update(nvcc_compiled=True, **audit["builds"][0])
     elif require_nvcc:
         raise RuntimeError("nvcc is required by --require-nvcc")
     return audit
@@ -259,7 +261,7 @@ def compare_batches(run, binary, path, home, natural, regular):
 
 
 def sanitizer(run):
-    dst = ROOT / "target/asan"
+    dst = TARGET / "asan"
     dst.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
         install = (
@@ -290,13 +292,13 @@ def sanitizer(run):
         script.write_text(
             '@echo off\ncall "%KR_VCVARS%" >nul || exit /b 1\n'
             "cl.exe /nologo /std:c++17 /O2 /MD /EHsc /Z7 /fsanitize=address "
-            "/Fotarget\\asan\\audit.obj /Fetarget\\asan\\audit.exe tests\\asan_cpu.cpp "
-            "/link /DEBUG /PDB:target\\asan\\audit.pdb || exit /b 1\n"
-            "target\\asan\\audit.exe\n",
+            '/Fo"%~dp0audit.obj" /Fe"%~dp0audit.exe" tests\\asan_cpu.cpp '
+            '/link /DEBUG /PDB:"%~dp0audit.pdb" || exit /b 1\n'
+            '"%~dp0audit.exe"\n',
             encoding="ascii",
         )
         p = run(
-            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", r"target\asan\check.cmd"],
+            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", script],
             env=dict(KR_VCVARS=str(vcvars), PATH=str(install) + os.pathsep + os.environ.get("PATH", "")),
         )
         tool = "MSVC AddressSanitizer"
@@ -320,4 +322,5 @@ def sanitizer(run):
         p = run([dst / "audit"], env=dict(UBSAN_OPTIONS="halt_on_error=1"))
         tool = "AddressSanitizer and UndefinedBehaviorSanitizer"
     check("ASAN CPU checks 444" in p.stdout, "sanitizer harness did not finish")
-    return dict(ran=True, tool=tool, request_checks=444, device="cpu", errors=0)
+    check("ASAN stream checks 28" in p.stdout, "streaming sanitizer harness did not finish")
+    return dict(ran=True, tool=tool, request_checks=444, streaming_checks=28, device="cpu", errors=0)

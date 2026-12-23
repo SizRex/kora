@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cfloat>
 #include <cstddef>
+#include <cstring>
 
 // Every loop over a CTA uses blockDim.x. The test target substitutes one
 // logical worker, including for reductions, without calling the CUDA runtime.
@@ -490,6 +491,8 @@ DEVICE float echo_weight(Work w,Row row,State& st) {
     return 1.f;
 }
 
+#include "kora_sampling.cuh"
+
 // Each CTA owns a single request. A teacher token is known during prefill.
 // During decode, observation of the chosen successor can be made immediately:
 // a rejected proposal never becomes the successor and cannot update evidence.
@@ -497,9 +500,12 @@ DEVICE int choose(Work w,State& st,int r,int prefill,int pointer) {
     const Row row=w.rows[r];
     const int b=row.lane,t=w.s.t,v=w.s.v;
     const int* ids=w.ids+b*t;
-    const float* lm=w.lm+r*v;
+    float* lm=w.lm+r*v;
+    const KrRequest& req=w.req[b];
+    int pos=row.pos+1-req.len;
+    const bool sampling=req.temperature>0.f && pos>=0;
     const bool bayes=(w.s.flags&BAYES)!=0;
-    if (!pointer) return max_index(lm,v);
+    if (!pointer) return sampling?sample_k(lm,v,req,pos,false):max_index(lm,v);
     float* mixed=w.base+r*v;
     const float* alpha=w.score+r*t;
     float g=w.gate[r];
@@ -515,7 +521,7 @@ DEVICE int choose(Work w,State& st,int r,int prefill,int pointer) {
     // Stable source order also when many sources share the same token.
     if (!tid()) for (int j=first_source(row);j<=row.pos;++j) mixed[ids[j]]+=lambda*alpha[j];
     SYNC();
-    int next=max_index(mixed,v);
+    int next=sampling?sample_k(mixed,v,req,pos,true):max_index(mixed,v);
     if (!tid() && bayes) {
         int target=(prefill && row.pos+1<w.req[b].len)?ids[row.pos+1]:next;
         float raw=lm[target],orig=raw*(1.f-g);

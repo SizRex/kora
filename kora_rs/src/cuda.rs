@@ -1,12 +1,15 @@
 //! Synchronous ownership boundary for the resident CUDA backend. The only
-//! per-request host data are token IDs, stop masks, flags, final IDs and counters.
+//! per-request host data are token IDs, stop masks, flags and counters.
 use crate::format::Image;
-use crate::generate::{Answer, BatchResult, Engine, Options, Request, Stats, validate};
+use crate::generate::{
+    Answer, BatchResult, Engine, Options, Request, Stats, StreamingEngine, TokenSink, validate,
+};
 use crate::math::l2;
 use crate::tokenizer::Tokenizer;
 use anyhow::{Result, bail, ensure};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr::NonNull;
+use std::time::Instant;
 
 #[repr(C)]
 struct Config {
@@ -39,6 +42,10 @@ struct Input {
     len: i32,
     max_tokens: i32,
     echo_limit: i32,
+    temperature: f32,
+    seed: u64,
+    top_p: f32,
+    reserved: u32,
 }
 #[repr(C)]
 #[derive(Clone, Default)]
@@ -56,7 +63,7 @@ struct Times {
 }
 const _: () = assert!(
     size_of::<Config>() == 86 * 4
-        && size_of::<Input>() == 12
+        && size_of::<Input>() == 32
         && size_of::<Output>() == 16
         && size_of::<Times>() == 16
 );
@@ -76,6 +83,20 @@ unsafe extern "C" {
         ids: *mut i32,
         results: *mut Output,
         times: *mut Times,
+    ) -> i32;
+    fn kr_stream_start(
+        ctx: *mut c_void,
+        flags: i32,
+        request: *const Input,
+        prompt: *const i32,
+        stops: *const u8,
+    ) -> i32;
+    fn kr_stream_step(
+        ctx: *mut c_void,
+        offset: i32,
+        capacity: i32,
+        ids: *mut i32,
+        result: *mut Output,
     ) -> i32;
     fn kr_destroy(ctx: *mut c_void);
 }
@@ -169,6 +190,8 @@ impl<'a> Cuda<'a> {
             if name == "frequency" {
                 continue;
             }
+            // Matrix::read expands Q4_0 and Q8 into the same FP32 upload
+            // buffer as BF16, one tensor at a time. Device GEMMs are unchanged.
             let mut data = image.vec(name);
             if name.ends_with(".k1") || name.ends_with(".k2") {
                 for key in data.chunks_exact_mut(c.sem_key) {
@@ -197,6 +220,29 @@ impl Engine for Cuda<'_> {
         requests: &[Request],
         opt: Options,
     ) -> Result<BatchResult> {
+        self.run_cuda(requests, opt, None)
+    }
+}
+
+impl StreamingEngine for Cuda<'_> {
+    fn generate_stream(
+        &mut self,
+        _: &Tokenizer,
+        request: &Request,
+        opt: Options,
+        emit: &mut TokenSink<'_>,
+    ) -> Result<BatchResult> {
+        self.run_cuda(std::slice::from_ref(request), opt, Some(emit))
+    }
+}
+
+impl Cuda<'_> {
+    fn run_cuda(
+        &mut self,
+        requests: &[Request],
+        opt: Options,
+        emit: Option<&mut TokenSink<'_>>,
+    ) -> Result<BatchResult> {
         let c = self.config;
         validate(c, requests, opt)?;
         let b = requests.len();
@@ -208,6 +254,10 @@ impl Engine for Cuda<'_> {
                 len: r.prompt.len() as i32,
                 max_tokens: r.max_tokens as i32,
                 echo_limit: r.echo_limit.min(c.context + 1) as i32,
+                temperature: r.sampling.temperature,
+                top_p: r.sampling.top_p,
+                seed: r.sampling.seed,
+                reserved: 0,
             });
             for (j, &v) in r.prompt.iter().enumerate() {
                 prompts[i * c.context + j] = v as i32;
@@ -220,22 +270,75 @@ impl Engine for Cuda<'_> {
         let mut results = vec![Output::default(); b];
         let mut times = Times::default();
         let flags = (opt.spec as i32) | ((opt.graph as i32) << 1) | ((opt.bayes as i32) << 2);
-        // SAFETY: inputs and results have B entries, ID buffers are B*T, stops
-        // is B*V. The native call synchronizes before returning and stores no
-        // pointer into a Rust allocation, including during graph replay.
-        status(unsafe {
-            kr_generate(
-                self.ctx.as_ptr(),
-                b as i32,
-                flags,
-                inputs.as_ptr(),
-                prompts.as_ptr(),
-                stops.as_ptr(),
-                ids.as_mut_ptr(),
-                results.as_mut_ptr(),
-                &mut times,
-            )
-        })?;
+        if let Some(sink) = emit {
+            ensure!(b == 1, "streaming requires a single lane");
+            let req = &requests[0];
+            let start = Instant::now();
+            // SAFETY: one validated request, a full context and a vocabulary
+            // mask. The native prefill copies the inputs before returning.
+            status(unsafe {
+                kr_stream_start(
+                    self.ctx.as_ptr(),
+                    flags,
+                    inputs.as_ptr(),
+                    prompts.as_ptr(),
+                    stops.as_ptr(),
+                )
+            })?;
+            times.prefill_s = start.elapsed().as_secs_f64();
+            let start = Instant::now();
+            let r = &mut results[0];
+            let mut sent = 0;
+            'decode: while sent < req.max_tokens {
+                let offset = req.prompt.len() + sent;
+                let capacity = (req.max_tokens - sent).min(2);
+                let window = &mut ids[offset..offset + capacity];
+                // SAFETY: the synchronous step writes at most two IDs to the
+                // checked slice, and a single cumulative result. No callbacks
+                // or Rust references cross an asynchronous CUDA boundary.
+                status(unsafe {
+                    kr_stream_step(
+                        self.ctx.as_ptr(),
+                        offset as i32,
+                        capacity as i32,
+                        window.as_mut_ptr(),
+                        r,
+                    )
+                })?;
+                let count = r.count as usize;
+                ensure!(
+                    count > sent && count <= sent + capacity,
+                    "invalid CUDA stream count"
+                );
+                for &id in &window[..count - sent] {
+                    ensure!((0..c.vocab as i32).contains(&id), "invalid CUDA token");
+                    sent += 1;
+                    if !sink(id as u32)? || req.stops.contains(&(id as u32)) {
+                        r.accepted -= (count - sent) as i32;
+                        r.count = sent as i32;
+                        break 'decode;
+                    }
+                }
+            }
+            times.decode_s = start.elapsed().as_secs_f64();
+        } else {
+            // SAFETY: inputs and results have B entries, ID buffers are B*T, stops
+            // is B*V. The native call synchronizes before returning and stores no
+            // pointer into a Rust allocation, including during graph replay.
+            status(unsafe {
+                kr_generate(
+                    self.ctx.as_ptr(),
+                    b as i32,
+                    flags,
+                    inputs.as_ptr(),
+                    prompts.as_ptr(),
+                    stops.as_ptr(),
+                    ids.as_mut_ptr(),
+                    results.as_mut_ptr(),
+                    &mut times,
+                )
+            })?;
+        }
         let mut answers = Vec::with_capacity(b);
         for (i, r) in results.into_iter().enumerate() {
             ensure!(
@@ -309,6 +412,102 @@ impl Cuda<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "cuda-sim")]
+    #[test]
+    fn exact_nucleus_against_sorted_cpu() {
+        use crate::sampling::{Sampling, mix64};
+        unsafe extern "C" {
+            fn kr_test_sample(values: *mut f32, n: i32, req: Input, pos: i32, probs: i32) -> i32;
+        }
+        for n in [9usize, 127, 512, 32768] {
+            for probs in [false, true] {
+                for (i, p) in [0.00001, 0.1, 0.5, 0.95, 1.0].into_iter().enumerate() {
+                    let s = Sampling {
+                        seed: mix64(n as u64 + i as u64),
+                        temperature: [0.03, 0.5, 1., 0.8, 2.][i],
+                        top_p: p,
+                    };
+                    let r = Input {
+                        len: 1,
+                        max_tokens: 32,
+                        echo_limit: 0,
+                        seed: s.seed,
+                        temperature: s.temperature,
+                        top_p: s.top_p,
+                        reserved: 0,
+                    };
+                    // Many ties, long zero runs and a ragged vocabulary.
+                    let mut v: Vec<f32> = (0..n)
+                        .map(|t| {
+                            if i == 2 {
+                                return 1.;
+                            }
+                            let x = (mix64(t as u64) % 41) as f32;
+                            if probs { x / 41. } else { x - 16. }
+                        })
+                        .collect();
+                    let expected = s.draw(&v, probs, i);
+                    // SAFETY: the single-worker simulator uses exactly n float slots synchronously.
+                    let actual = unsafe {
+                        kr_test_sample(v.as_mut_ptr(), n as i32, r, i as i32, probs as i32)
+                    };
+                    assert_eq!(expected, actual as u32, "vocab={n}, p={p}, probs={probs}");
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "cuda-sim")]
+    #[test]
+    fn concurrent_nucleus_matches_serial_for_all_128_workers() {
+        use crate::sampling::{Sampling, mix64};
+        unsafe extern "C" {
+            fn kr_test_sample_cta(
+                values: *mut f32,
+                n: i32,
+                req: Input,
+                pos: i32,
+                probs: i32,
+            ) -> i32;
+        }
+        for (n, p, probs, flat) in [
+            (9, 0.5, true, true),
+            (257, 0.99, false, false),
+            (32768, 0.95, true, false),
+            (32768, 0.55, true, true),
+            (32768, 1., false, false),
+        ] {
+            let mut values: Vec<_> = (0..n)
+                .map(|i| {
+                    if flat {
+                        1.
+                    } else {
+                        (mix64(i as u64) % 301) as f32 / 302.
+                    }
+                })
+                .collect();
+            let sampling = Sampling {
+                temperature: 0.8,
+                top_p: p,
+                seed: mix64(n as u64),
+            };
+            let req = Input {
+                len: 1,
+                max_tokens: 18,
+                echo_limit: 0,
+                temperature: 0.8,
+                seed: sampling.seed,
+                top_p: p,
+                reserved: 0,
+            };
+            let expected = sampling.draw(&values, probs, 8);
+            // SAFETY: the harness joins every worker before returning and never owns the vector.
+            let actual =
+                unsafe { kr_test_sample_cta(values.as_mut_ptr(), n, req, 8, probs as i32) };
+            assert_eq!(actual, expected as i32);
+        }
+    }
+
     #[test]
     fn fence_transition_across_boundaries() {
         let mut state = 0;

@@ -1,14 +1,14 @@
 # kora-rs
 
-Native Rust + AVX2/AVX-512 + CUDA inference and batched evaluation engine for `kora-150m-v1`. A single self-contained `KORA1` binary image bundles weights, model config, and the byte-level BPE tokenizer — zero Python or PyTorch runtime dependencies for CPU or CUDA inference.
+Run `kora-150m-v1` locally through the Rust CLI or an OpenAI-compatible HTTP server. A single memory-mapped `KORA1` image bundles the weights, model configuration and byte-level BPE tokenizer. CPU and CUDA inference run without Python or PyTorch.
 
 ---
 
 ## Verified Performance (`Kora-150M`, 189,108,388 Parameters)
 
-### Live NVIDIA A100-80GB (`Kora-150M-Instruct`, Real Trained Weights, BF16)
+### Earlier live NVIDIA A100-80GB run (`Kora-150M-Instruct`, Real Trained Weights, BF16)
 
-Compiled via `nvcc` (SM 80) in `18.3s`. **100% bit-exact parity** across all paths (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw report: [`../benchmarks/kora_rs_a100_bench.json`](../benchmarks/kora_rs_a100_bench.json).
+Compiled via `nvcc` (SM 80) in `18.3s`. **100% bit-exact parity** across all paths (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). See the [original benchmark report](../benchmarks/kora_rs_a100_bench.json).
 
 | Mode (A100-80GB, `BF16`) | Batch | Greedy (tok/s) | MTP Spec (`96.9%` acc) | Speedup vs PyTorch Eager |
 |---|---:|---:|---:|---:|
@@ -18,35 +18,52 @@ Compiled via `nvcc` (SM 80) in `18.3s`. **100% bit-exact parity** across all pat
 | `kora-rs` CUDA + CUDA Graph | 16 | 4,883.5 | 7,336.1 *(6,528.5 incl. prefill)* | **164×** |
 | **`kora-rs` CUDA + CUDA Graph** | **32** | **9,073.8** | **11,313.5** *(9,505.6 incl. prefill)* | **253×** |
 
-### Pure CPU (AMD Ryzen 7 9800X3D, 8 Threads, AVX-512, Synthetic 189M Weights)
+### CPU on AMD Ryzen 7 9800X3D
 
-| Storage | Greedy, Batch 1 | Greedy, Batch 32 | Batch 32×384 Wall Time |
+The Step 10 audit used eight threads, AVX-512, Windows x86-64 and **synthetic** Kora-150M weights with 189,108,388 parameters. Rates are aggregate decode tokens per second over three measured runs after warmup. Each lane started with eight prompt tokens. Batch 1 generated 64 tokens per run. Batch 32 generated 384 per lane, for 36,864 output tokens per format across the three runs.
+
+| Storage | KORA1 bytes | MiB | Greedy, batch 1 | MTP, batch 1 | Greedy, batch 32 | Mean time, batch 32 incl. prefill |
+|---|---:|---:|---:|---:|---:|---:|
+| BF16 | 379,289,408 | 361.72 | 180.44 | 136.09 | 867.99 | 14.35 s |
+| Q8 | 192,788,736 | 183.86 | 351.19 | 228.18 | 946.58 | 13.17 s |
+| **Q4_0** | **107,560,576** | **102.58** | **518.99** | **297.50** | **1,113.92** | **11.19 s** |
+
+The synthetic draft head accepted no proposals in these speed runs. Greedy and speculative outputs matched exactly. Acceptance and throughput on trained checkpoints can differ.
+
+#### Numerical checks
+
+For each format, PyTorch computed in FP32 on the weights independently decoded from the image. The verifier compared every vocabulary score at 20 prompt positions, then compared 32 greedy output IDs.
+
+| Storage | Max absolute LM logit error | Max absolute mixed log-probability error | Matching IDs |
 |---|---:|---:|---:|
-| BF16 | **127.9 tok/s** | **779.2 tok/s** | 15.97 s |
-| **Q8** | **211.2 tok/s** | **810.3 tok/s** | 15.37 s |
+| BF16 | 3.37e-6 | 3.81e-6 | 32/32 |
+| Q8 | 3.11e-6 | 3.81e-6 | 32/32 |
+| Q4_0 | 3.11e-6 | 2.86e-6 | 32/32 |
 
-- **PyTorch CPU parity:** `32/32` generated token IDs match PyTorch; max logit error `1.19e-6` (FP32) and `≤ 3.82e-6` (full-size 189M BF16 / dequantized Q8).
-- **MTP rollback:** 21/21 alternating accept/reject (including rejected BOS) state checks are bit-identical to sequential Rust and `≤ 2.51e-6` vs PyTorch.
-- **Online Bayesian `ConfidenceGuard`:** `≤ 2.28e-13` bits error in FP64 evaluation (`0` bits with 16-byte state) and `≤ 5.97e-8` max streaming FP32 gate diff.
-- **Test coverage:** `13/13` Rust unit tests (`0` `clippy -D warnings`), Linux musl cross-verification in QEMU TCG (byte-identical JSONL vs Windows), 25 CUDA kernels + 6 ABI functions compiled via `nvcc` SM 80 + 444 AddressSanitizer CPU-sim checks.
+**Quantization changes the model.** Comparing Q4_0 directly with the original BF16 weights in PyTorch gave a maximum absolute LM logit difference of **1.19003** and a maximum mixed log-probability difference of **1.19490**. On this single synthetic prompt, the repeating sequence shifted at the first token and **0/32** positions matched BF16. Q8 gave 0.17980, 0.18596 and 32/32 respectively. This experiment measures numerical fidelity on synthetic data. Quality on trained weights needs a separate evaluation.
+
+The release passed 27 CPU tests on Windows and Linux musl, 31 Windows `cuda-sim` tests, Clippy with warnings denied, and 444 batch plus 28 streaming AddressSanitizer checks. An isolated Linux QEMU TCG run matched Windows batch JSONL byte for byte for all three formats. CUDA 12.8 compiled and linked all 25 kernels for SM 80 and SM 120 with PTX. Step 10 used CPU simulation for CUDA execution. Live GPU behavior remains unverified.
 
 ---
 
 ## Building
 
-Requires Rust `1.89+` (tested with `rustc 1.98.1` and `1.100.1`). Dependencies are locked in [`Cargo.lock`](Cargo.lock).
+Requires Rust `1.89+`. The Step 10 CPU builds used `rustc 1.98.1`. Dependencies are locked in [`Cargo.lock`](Cargo.lock).
 
 ```bash
-# CPU build (auto-detects AVX-512F/BW/DQ and AVX2/FMA at runtime; scalar fallback included)
+# CPU build with runtime SIMD detection and a scalar fallback
 cargo build --release --locked
 cargo test --release --locked
+cargo test --release --locked --features cuda-sim
 cargo clippy --release --locked --all-targets -- -D warnings
 
-# CUDA build (NVIDIA SM 80 / A100)
-KORA_CUDA_ARCH=80 cargo build --release --locked --features cuda
+# A100, Ada, Hopper or Blackwell
+KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 ```
 
-Runtime environment flags: `KORA_SCALAR=1` or `KORA_DISABLE_AVX512=1` force lower SIMD paths for verification; `--threads N` sets the Rayon pool size (default `8`).
+The CUDA build queries GPU compute capabilities with `nvidia-smi` and portable targets with `nvcc --list-gpu-code`. It selects the lowest detected GPU capability on mixed hosts, then the highest supported SM at or below it. A toolkit that predates the GPU emits forward-compatible PTX alongside the older cubin. With no GPU query it uses the highest listed portable architecture. Without either probe it defaults to SM 80. Override with `KORA_CUDA_ARCH=80`, `89`, `90` or `120` (or `--cuda-arch` in the cloud runner). Set an explicit target when reusing the Cargo build cache on a different GPU. CPU and cuda-sim builds never query a GPU.
+
+Set `KORA_SCALAR=1` to use the scalar path or `KORA_DISABLE_AVX512=1` to test narrower SIMD. The `--threads N` option sets the Rayon pool size. The default is the number of available processors capped at eight.
 
 ---
 
@@ -55,6 +72,7 @@ Runtime environment flags: `KORA_SCALAR=1` or `KORA_DISABLE_AVX512=1` force lowe
 ```bash
 python -B export_kora_bin.py --weights model_bf16.pt --tokenizer tokenizer.json --out kora.bin
 python -B export_kora_bin.py --weights model_bf16.pt --tokenizer tokenizer.json --out kora-q8.bin --q8
+python -B export_kora_bin.py --weights model_bf16.pt --tokenizer tokenizer.json --out kora-q4.bin --q4
 ```
 
 ### `KORA1` Binary Layout (Little-Endian, Memory-Mapped)
@@ -69,11 +87,62 @@ python -B export_kora_bin.py --weights model_bf16.pt --tokenizer tokenizer.json 
 | `32..64` | SHA-256 digest of all bytes from offset `64` to EOF |
 | `64..` | 64-byte aligned JSON catalog, tokenizer bytes, and lexicographically ordered tensors |
 
-In `--q8` mode, every 2D weight matrix stores row-wise symmetric int8 (`[-127, 127]`, 64-byte padded) with FP32 per-row scales (`max(|row|) / 127`); semantic reader biases (`b1, b2, ema1, ema2`) remain FP32.
+In `--q8` mode, every 2D weight matrix stores row-wise symmetric int8 (`[-127, 127]`, 64-byte padded) with FP32 per-row scales (`max(|row|) / 127`). Semantic reader biases (`b1, b2, ema1, ema2`) remain FP32.
+
+In `--q4` mode, the catalog reports `mode: "q4_0"`. Every 2D matrix except the FP32 routing buffers uses `dtype: "q4_0"`. The version, prefix, hashes and BF16/Q8 layouts are unchanged. Other floating tensors use BF16, and the optional frequency vector uses int64.
+
+Each row starts a fresh group of 32 columns. Zero-pad only the last partial group. For each group, take the signed value of greatest magnitude, preferring the negative value on ties. Store that value divided by `-8` as an IEEE FP16 scale. Round each weight divided by the stored scale to the nearest integer, breaking ties toward even. Clamp to `[-8, 7]`, then add 8. Zero scales encode an all-zero group.
+
+For `G = rows * ceil(cols / 32)`, the data plane holds `16 * G` bytes. Within each block, byte `i` carries column `i` in the low nibble and column `i + 16` in the high nibble. The FP16 scale plane starts at the next 64-byte boundary and contains `G` little-endian scales in the same order. Total tensor bytes are `align64(16 * G) + 2 * G`. Reconstruction uses `(nibble - 8) * scale`.
+
+CPU kernels unpack in registers and accumulate in FP32. Q4 uses AVX2/FMA with F16C, or AVX-512F/BW/DQ/VL, with scalar handling for tails and unsupported processors. CUDA expands each matrix to FP32 during upload. Q4 reduces file size but keeps the same device weight footprint as the other storage modes.
 
 ---
 
 ## CLI Commands
+
+### `serve` — local OpenAI-compatible API
+
+```bash
+kora-rs serve --model kora-q4.bin --threads 8 --spec --hide-think \
+  --host 127.0.0.1 --port 8080 --model-name kora-150m --max-user-copy-run 24
+```
+
+The example shows the default address, model name and chat copy limit. Omit `--spec` for checkpoints without MTP. Use `--device cuda --cuda-graph` with a CUDA build. `--bayes-guard` requires CopyDoc and greedy decoding. A port of `0` selects a free port and prints its URL on stdout.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/health` | Readiness, model, device and storage |
+| GET | `/v1/models` | OpenAI model list containing the loaded model |
+| POST | `/v1/chat/completions` | Assistant message or streamed chat deltas |
+| POST | `/v1/completions` | Text continuation or streamed text chunks |
+| OPTIONS | Any path | CORS preflight |
+
+```bash
+curl -s http://127.0.0.1:8080/health
+
+curl -s http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kora-150m","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"What is a prime number?"}],"max_tokens":64}'
+
+curl -N http://127.0.0.1:8080/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kora-150m","messages":[{"role":"user","content":"Write a haiku."}],"temperature":0.8,"top_p":0.95,"seed":42,"stream":true,"stream_options":{"include_usage":true}}'
+
+curl -N http://127.0.0.1:8080/v1/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kora-150m","prompt":"def square(x):\n","max_tokens":32,"stop":["\n\n","\ndef "],"stream":true}'
+```
+
+For an OpenAI client, use `http://127.0.0.1:8080/v1` as the base URL. A local check with OpenAI Python 2.8.1 verified the model list and both completion endpoints. For each endpoint, the streamed and non-streamed responses matched in text, token counts and finish reason. Clients that require an API key can use a placeholder. The server has no authentication or TLS and allows cross-origin requests. Keep the listener on loopback or use a trusted gateway with access controls.
+
+- Send a nonempty array of text messages with roles `system`, `user` and `assistant`. The tokenizer adds BOS, each role, its content and END, followed by ASSISTANT. Raw requests prepend only BOS to a single string prompt. Client text cannot contain reserved markers, including thought tags.
+- The API returns one choice. `max_tokens` defaults to 160 and is capped at the remaining context. A prompt that fills the context returns HTTP 400. `temperature` defaults to 0, `top_p` to 1 and `seed` to 0. Positive temperatures use the same seeded sampler as `batch-gen`.
+- `stop` accepts a string or up to four nonempty strings. A matched string is excluded, even across token boundaries. `--hide-think` suppresses tagged thought spans. The server preserves other whitespace and buffers incomplete UTF-8 characters.
+- With `stream: true`, each committed text fragment is sent as an SSE `data: {...}` event followed by a blank line. The final choice has `finish_reason` set to `stop` or `length`, followed by `data: [DONE]`. Set `stream_options.include_usage` to true for a separate final usage event with empty choices. Otherwise the final choice event carries usage.
+- `usage` counts the actual prompt and committed output IDs, including hidden text and the token that triggered a stop. Rejected drafts and any second token discarded after an earlier stop are excluded. `timings` includes `tok_s`, `prefill_ms`, `decode_ms` and `mtp_acceptance`. Streaming decode time includes writes to the client. Set `timings: false` to omit the metrics.
+
+The HTTP/1.1 listener uses the Rust standard library, four socket readers and a mutex-protected FIFO with eight waiting slots. One inference thread reuses the loaded model and KV allocations, resetting all sequence state between requests. A full queue returns HTTP 503. Each connection handles one request. POST requires a decimal `Content-Length`. Headers are limited to 16 KiB, bodies to 1 MiB and request reads to 15 seconds. Chunked request bodies are unsupported.
 
 ### `chat`
 
@@ -82,7 +151,7 @@ kora-rs chat --model kora-q8.bin --hide-think --max-user-copy-run 24
 kora-rs chat --model kora.bin --device cuda --cuda-graph --spec --prompt "Explain Euclid's algorithm." --stats
 ```
 
-Interactive commands: `/reset`, `/quit`. Supports `--system`, `--base` (raw completion without chat markers), `--spec` (bit-exact MTP `k=1` speculative decoding), `--bayes-guard` (16-byte online Bayesian CopyDoc guard), `--hide-think`, and `--max-user-copy-run N` (echo guard outside fenced code blocks).
+Use `/reset` to clear the conversation and `/quit` to exit. Chat supports `--system`, `--base` (raw completion without chat markers), `--spec` (bit-exact MTP `k=1` speculative decoding), `--bayes-guard` (16-byte online Bayesian CopyDoc guard), `--hide-think`, and `--max-user-copy-run N` (echo guard outside fenced code blocks).
 
 ### `batch-gen`
 
@@ -92,6 +161,18 @@ kora-rs batch-gen --model kora.bin --device cuda --cuda-graph --spec \
 ```
 
 Accepts JSONL rows with `"prompt"` (or pre-tokenized `"ids"`/`"prompt_ids"`), optional `"chat": true`, `"max_tokens"`, and `"stops"` (defaults to control IDs `0..5`). Matrices are batched jointly (`batch 1..64`) while KV, CopyDoc history, Witness alignments, and guards remain strictly isolated per sequence.
+
+#### Seeded sampling
+
+```bash
+kora-rs batch-gen --model kora.bin --device cuda --cuda-graph --batch 32 \
+  --in prompts.jsonl --out answers.jsonl --max-tokens 256 \
+  --temperature 0.8 --top-p 0.95 --seed 42 --n-samples 8
+```
+
+Temperature defaults to zero and uses the original greedy path, including with `--spec`. Positive values rescale the final LM/CopyDoc mixture before nucleus truncation. Rows can override `seed`, `temperature` and `top_p`. The output is prompt-major with a zero-based `sample` for repeated rows and the effective `seed` for replay. Row seeds override line-number derivation. Set them explicitly for stability across input reorderings. The sampler uses one SplitMix64 draw per response position. A rejected draft consumes no draw. Bayesian adaptation is greedy-only.
+
+CUDA runs weighted radix selection in the graph and keeps all vocabulary scores on device. Nucleus selection includes the crossing token, breaks equal weights by smaller token ID and samples the retained mass in ascending ID order. Weights below 2^-46 relative to the maximum round down to zero. CPU and cuda-sim use the same RNG and integer sums. Different floating-point reductions, semantic routing near ties, or draws near a CDF boundary can change a token across hardware. Live sampling throughput needs a separate benchmark.
 
 ### `bench`
 
@@ -107,6 +188,10 @@ Outputs structured JSON with steady-state decode `tok_s`, `including_prefill_tok
 kora-rs verify --model kora.bin --ref ref.json
 python -B check_kora_rs_cpu.py --threads 8 --tokens 64 --repeat 3
 ```
+
+The offline audit needs CPU PyTorch, NumPy, the tokenizer dependencies and the adjacent `kora_150m` and `kora_v2` Python sources. It creates synthetic checkpoints, validates tensor placement, scales and nibbles, and tests scalar, AVX2 and AVX-512 dispatch where supported. It checks MTP rollback, Bayesian and echo guards, seeded generation, the CUDA-source simulator and the loopback HTTP endpoints. The server tests compare JSON and SSE with `batch-gen`, exercise cancellation and concurrent requests, and check errors and context limits.
+
+Set `CARGO_TARGET_DIR` to an external build directory to keep the checkout clean. The default report is `audit_step10.json` in the parent of that directory. Use `--report PATH` to override it, or `--quick` for the small suite. With a local CUDA toolkit the audit builds supported SM 80 and SM 120 targets without launching the CUDA binary. `--require-nvcc` makes compilation mandatory. A previously verified musl report can be attached with `--linux-report PATH` after the binary hash is checked.
 
 ### Cloud Evaluation Script (`run_kora_rs_colab.py`)
 

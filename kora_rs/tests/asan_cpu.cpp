@@ -51,7 +51,7 @@ int main() {
     fill(context(ctx));
     std::vector<uint8_t> fences(s.vocab*5);
     require(!kr_fences(ctx,fences.data(),fences.size()),"fences");
-    size_t checked=0;
+    size_t checked=0,streamed=0;
     for (int b:{1,4,64,7,2,32,1}) {
         std::vector<KrRequest> requests(b);
         std::vector<KrResult> results(b);
@@ -59,12 +59,17 @@ int main() {
         std::vector<uint8_t> stops(b*s.vocab);
         for (int i=0;i<b;++i) {
             int len=i%7==0?s.context-2:1+(i*19%57);
-            requests[i]={len,i%7==0?2:6,3};
+            requests[i]={len,i%7==0?2:6,3,0.f,0,1.f,0};
             for (int j=0;j<len;++j) input[i*s.context+j]=(i+j)%11==0?0:8+(i+j*5)%(s.vocab-8);
             if (i%5==1) std::fill_n(stops.begin()+i*s.vocab,s.vocab,uint8_t(1));
         }
         KrTimes times{};
         for (int flags:{0,BAYES}) {
+            for (int i=0;i<b;++i) {
+                requests[i].temperature=(!flags && i%3==0)?.8f:0.f;
+                requests[i].seed=uint64_t(i)*0x9e3779b97f4a7c15ULL;
+                requests[i].top_p=i%2==0?.95f:1.f;
+            }
             for (int spec:{0,SPEC}) {
                 int status=kr_generate(ctx,b,flags|spec,requests.data(),input.data(),stops.data(),
                                        real.data(),results.data(),&times);
@@ -80,12 +85,39 @@ int main() {
                     ++checked;
                 }
                 if (!spec) serial=real;
+
+                // Compare live commits with one lane of the preceding batch,
+                // including a short context tail and a first-token stop.
+                const int lane=std::min(b-1,2);
+                const auto& request=requests[lane];
+                require(!kr_stream_start(ctx,flags|spec,&request,input.data()+lane*s.context,
+                                         stops.data()+lane*s.vocab),kr_error());
+                KrResult progress{};
+                int sent=0;
+                while (sent<results[lane].count) {
+                    const int cap=std::min(2,request.max_tokens-sent);
+                    int window[2]={-1,-1};
+                    require(!kr_stream_step(ctx,request.len+sent,cap,window,&progress),kr_error());
+                    require(progress.count>sent && progress.count<=sent+cap,"stream window");
+                    for (int j=0;j<progress.count-sent;++j) {
+                        require(window[j]==real[lane*s.context+request.len+sent+j],"stream token");
+                    }
+                    sent=progress.count;
+                }
+                require(sent==results[lane].count && progress.accepted==results[lane].accepted &&
+                        progress.offered==results[lane].offered &&
+                        progress.main_calls==results[lane].main_calls,"stream counters");
+                ++streamed;
             }
         }
+        requests[0].top_p=0.f;
+        require(kr_generate(ctx,b,0,requests.data(),input.data(),stops.data(),real.data(),results.data(),&times)!=0,
+                "accepted invalid top-p");
+        requests[0].top_p=1.f;
         requests[0].len=s.context;
         require(kr_generate(ctx,b,0,requests.data(),input.data(),stops.data(),real.data(),results.data(),&times)!=0,
                 "accepted invalid length");
     }
     kr_destroy(ctx);
-    std::cout<<"ASAN CPU checks "<<checked<<"\n";
+    std::cout<<"ASAN CPU checks "<<checked<<"\n"<<"ASAN stream checks "<<streamed<<"\n";
 }

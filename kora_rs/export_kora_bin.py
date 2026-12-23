@@ -50,11 +50,48 @@ def storage(name, tensor, mode):
         raise ValueError(f"{name}: expected floating point weights")
     if mode == "fp32" or (name.startswith("semantic.") and name.rsplit(".", 1)[-1] in ROUTING):
         return "f32"
-    return "q8" if mode == "q8" and tensor.ndim == 2 else "bf16"
+    return mode if mode in ("q8", "q4_0") and tensor.ndim == 2 else "bf16"
 
 
 def raw(tensor):
     return memoryview(tensor.detach().contiguous().reshape(-1).view(torch.uint8).numpy())
+
+
+def q4_blocks(tensor):
+    """Pack independent rows in blocks of 32. Keep the FP16 scale plane aligned."""
+    rows, cols = tensor.shape
+    blocks = (cols + 31) // 32
+    scales = torch.empty((rows, blocks), dtype=torch.float16)
+    start = 0
+    for part in tensor.split(max(1, (1 << 20) // (32 * blocks))):
+        x = part.float()
+        if cols % 32:
+            x = torch.nn.functional.pad(x, (0, 32 * blocks - cols))
+        x = x.reshape(len(part), blocks, 32)
+        # Map the signed extremum to -8 (prefer the negative one on a tie).
+        # Round with the same scale a reader will actually use.
+        lo, hi = torch.aminmax(x, dim=-1)
+        scale = (torch.where(-lo >= hi, lo, hi) * -0.125).half()
+        if not torch.isfinite(scale).all():
+            raise ValueError("Q4_0 scale overflow")
+        scales[start : start + len(part)] = scale
+        start += len(part)
+        s = scale.float()
+        s[s == 0] = 1
+        q = (x / s.unsqueeze(-1)).round_().clamp_(-8, 7).add_(8).to(torch.uint8)
+        yield raw(q[..., :16] | (q[..., 16:] << 4))
+    packed = rows * blocks * 16
+    yield bytes(align(packed) - packed)
+    yield raw(scales)
+
+
+def storage_size(t, dtype):
+    if dtype == "q4_0":
+        blocks = t.shape[0] * ((t.shape[1] + 31) // 32)
+        return align(16 * blocks) + 2 * blocks
+    if dtype == "q8":
+        return align(t.numel()) + 4 * t.shape[0]
+    return t.numel() * {"bf16": 2, "f32": 4, "i64": 8}[dtype]
 
 
 def encoded(tensor, dtype):
@@ -63,6 +100,9 @@ def encoded(tensor, dtype):
         return
     if not torch.isfinite(tensor).all():
         raise ValueError("nonfinite model tensor")
+    if dtype == "q4_0":
+        yield from q4_blocks(tensor)
+        return
     if dtype != "q8":
         dest = tensor.to(torch.float32 if dtype == "f32" else torch.bfloat16)
         if not torch.isfinite(dest).all():
@@ -92,8 +132,10 @@ def load_export(path):
 
 
 def export(weights, tokenizer, out, mode="bf16"):
-    if sys.byteorder != "little" or mode not in ("bf16", "fp32", "q8"):
-        raise ValueError("KORA1 needs a little-endian host and bf16, fp32 or q8")
+    if mode == "q4":
+        mode = "q4_0"
+    if sys.byteorder != "little" or mode not in ("bf16", "fp32", "q8", "q4_0"):
+        raise ValueError("KORA1 needs a little-endian host and bf16, fp32, q8 or q4_0")
     weights, tokenizer, out = map(Path, (weights, tokenizer, out))
     if out.resolve() in (weights.resolve(), tokenizer.resolve()):
         raise ValueError("output would overwrite an input")
@@ -127,11 +169,7 @@ def export(weights, tokenizer, out, mode="bf16"):
         dtype = storage(name, t, mode)
         if not t.numel():
             raise ValueError(f"empty tensor {name}")
-        size = (
-            align(t.numel()) + 4 * t.shape[0]
-            if dtype == "q8"
-            else t.numel() * {"bf16": 2, "f32": 4, "i64": 8}[dtype]
-        )
+        size = storage_size(t, dtype)
         records[name] = dict(dtype=dtype, shape=list(t.shape), offset=offset, size=size)
         offset += align(size)
     header = json_bytes(
@@ -199,10 +237,11 @@ def main():
     parser.add_argument("--out", type=Path, default=Path("kora.bin"))
     formats = parser.add_mutually_exclusive_group()
     formats.add_argument("--q8", action="store_true")
+    formats.add_argument("--q4", action="store_true", help="Q4_0, 32 weights per FP16 scale")
     formats.add_argument("--fp32", action="store_true", help="retain FP32 for parity tests")
     args = parser.parse_args()
     torch.set_num_threads(min(torch.get_num_threads(), 8))
-    mode = "q8" if args.q8 else ("fp32" if args.fp32 else "bf16")
+    mode = "q4_0" if args.q4 else "q8" if args.q8 else "fp32" if args.fp32 else "bf16"
     print(json.dumps(export(args.weights, args.tokenizer, args.out, mode)))
 
 

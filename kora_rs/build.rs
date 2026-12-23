@@ -1,3 +1,32 @@
+#[cfg(feature = "cuda")]
+#[path = "src/arch.rs"]
+mod arch;
+
+#[cfg(feature = "cuda")]
+fn cuda_arch(nvcc: &std::path::Path) -> u16 {
+    use std::{env, process::Command};
+    fn output(cmd: &mut Command) -> String {
+        cmd.output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+            .unwrap_or_default()
+    }
+    let request = env::var("KORA_CUDA_ARCH").unwrap_or_else(|_| "auto".into());
+    let caps = if request == "auto" {
+        output(
+            Command::new("nvidia-smi")
+                .args(["--query-gpu=compute_cap", "--format=csv,noheader,nounits"]),
+        )
+    } else {
+        String::new()
+    };
+    let codes = output(Command::new(nvcc).arg("--list-gpu-code"));
+    let sm = arch::select(&request, &caps, &codes).unwrap_or_else(|error| panic!("{error}"));
+    println!("cargo:warning=Kora CUDA target sm_{sm} + compute_{sm} PTX (requested {request})");
+    sm
+}
+
 #[cfg(any(feature = "cuda", feature = "cuda-sim"))]
 fn build() {
     use std::{env, path::PathBuf, process::Command};
@@ -7,14 +36,23 @@ fn build() {
         "cuda and cuda-sim are mutually exclusive"
     );
     for path in [
+        "src/arch.rs",
         "cuda/kora_cuda.cu",
         "cuda/kora_kernels.cuh",
+        "cuda/kora_sampling.cuh",
+        "tests/sample_cta.cpp",
         "cuda/kora_abi.h",
         "tests/kernels_cpu.cpp",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }
-    for var in ["CUDA_PATH", "CUDA_HOME", "KORA_CUDA_ARCH", "NVCC"] {
+    for var in [
+        "CUDA_PATH",
+        "CUDA_HOME",
+        "KORA_CUDA_ARCH",
+        "NVCC",
+        "CUDA_VISIBLE_DEVICES",
+    ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
     let windows = env::var("CARGO_CFG_TARGET_OS").unwrap() == "windows";
@@ -26,15 +64,14 @@ fn build() {
                 .or_else(|| env::var_os("CUDA_PATH"))
                 .unwrap_or_else(|| "/usr/local/cuda".into()),
         );
-        let arch = env::var("KORA_CUDA_ARCH").unwrap_or_else(|_| "80".into());
-        assert!(
-            (2..=3).contains(&arch.len()) && arch.bytes().all(|ch| ch.is_ascii_digit()),
-            "expected CUDA arch (e.g. 80)"
-        );
         let nvcc = env::var_os("NVCC").map(PathBuf::from).unwrap_or_else(|| {
             home.join("bin")
                 .join(if windows { "nvcc.exe" } else { "nvcc" })
         });
+        #[cfg(feature = "cuda")]
+        let arch = cuda_arch(&nvcc);
+        #[cfg(not(feature = "cuda"))]
+        let arch = 80;
         let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
         let obj = out.join(if windows {
             "kora_cuda.obj"
@@ -42,7 +79,7 @@ fn build() {
             "kora_cuda.o"
         });
         // One translation unit. cc discovers MSVC/SDK paths and archives the
-        // resulting host object. No CUDA compiler probes or device queries.
+        // resulting host object. CPU and cuda-sim builds never probe CUDA.
         let host = b.get_compiler();
         let mut cmd = Command::new(nvcc);
         for (k, v) in host.env() {
@@ -76,7 +113,9 @@ fn build() {
         println!("cargo:rustc-link-lib=dylib=cublas");
         println!("cargo:rustc-link-lib=dylib=cudart");
     } else {
-        b.std("c++17").file("tests/kernels_cpu.cpp");
+        b.std("c++17")
+            .file("tests/kernels_cpu.cpp")
+            .file("tests/sample_cta.cpp");
         if windows {
             b.flag("/EHsc").flag("/fp:precise");
         }

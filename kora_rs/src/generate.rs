@@ -4,6 +4,7 @@ use crate::guard::{Bayes, EchoGuard};
 use crate::math::argmax;
 use crate::model::{Features, Model};
 use crate::pointer::{Prediction, predict};
+use crate::sampling::Sampling;
 use crate::tokenizer::Tokenizer;
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
@@ -16,6 +17,7 @@ pub struct Request {
     pub max_tokens: usize,
     pub stops: Vec<u32>,
     pub echo_limit: usize,
+    pub sampling: Sampling,
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
@@ -32,6 +34,11 @@ pub fn validate(c: &Config, requests: &[Request], opt: Options) -> Result<()> {
         "--bayes-guard requires CopyDoc"
     );
     for (i, r) in requests.iter().enumerate() {
+        r.sampling.validate()?;
+        ensure!(
+            !opt.bayes || r.sampling.temperature == 0.,
+            "sampling requires --bayes-guard off"
+        );
         ensure!(
             !r.prompt.is_empty()
                 && r.max_tokens > 0
@@ -83,6 +90,20 @@ pub trait Engine {
     ) -> Result<BatchResult>;
 }
 
+/// Called synchronously for committed IDs only. Returning false ends the
+/// request, including in the middle of an accepted speculative pair.
+pub type TokenSink<'a> = dyn FnMut(u32) -> Result<bool> + Send + 'a;
+
+pub trait StreamingEngine: Engine {
+    fn generate_stream(
+        &mut self,
+        tok: &Tokenizer,
+        request: &Request,
+        opt: Options,
+        emit: &mut TokenSink<'_>,
+    ) -> Result<BatchResult>;
+}
+
 pub struct Sequence {
     pub answer: Answer,
     pub pending: Prediction,
@@ -126,6 +147,16 @@ impl<'a, 'b> CpuBatch<'a, 'b> {
         requests: &'a [Request],
         opt: Options,
     ) -> Result<Self> {
+        Self::prefill_cached(model, tok, requests, opt, None)
+    }
+
+    fn prefill_cached(
+        model: &'a Model<'b>,
+        tok: &'a Tokenizer,
+        requests: &'a [Request],
+        opt: Options,
+        cache: Option<Cache>,
+    ) -> Result<Self> {
         let c = model.c;
         validate(c, requests, opt)?;
         ensure!(!opt.graph, "--cuda-graph requires --device cuda");
@@ -133,7 +164,14 @@ impl<'a, 'b> CpuBatch<'a, 'b> {
             model,
             tok,
             requests,
-            caches: requests.iter().map(|_| Cache::new(c)).collect(),
+            caches: match cache {
+                Some(mut previous) => {
+                    debug_assert_eq!(requests.len(), 1);
+                    previous.reset();
+                    vec![previous]
+                }
+                None => requests.iter().map(|_| Cache::new(c)).collect(),
+            },
             states: requests
                 .iter()
                 .map(|r| Sequence {
@@ -199,6 +237,10 @@ impl<'a, 'b> CpuBatch<'a, 'b> {
                 teacher,
                 false,
             );
+            let sampling = self.requests[row.lane].sampling;
+            if sampling.temperature > 0. && teacher.is_none() {
+                state.pending.next = sampling.draw(logits, f.pointer(i).is_some(), 0);
+            }
         }
         Ok(())
     }
@@ -226,6 +268,11 @@ impl<'a, 'b> CpuBatch<'a, 'b> {
                 false,
             )
         });
+        let sampling = self.requests[row.lane].sampling;
+        if sampling.temperature > 0. {
+            state.pending.next =
+                sampling.draw(logits, f.pointer(i).is_some(), state.answer.ids.len());
+        }
         state.last.copy_from_slice(f.hidden(i, self.model.c.d));
     }
 
@@ -350,17 +397,67 @@ impl Engine for Model<'_> {
         requests: &[Request],
         opt: Options,
     ) -> Result<BatchResult> {
-        let start = Instant::now();
-        let mut b = CpuBatch::prefill(self, tok, requests, opt)?;
-        let prefill_s = start.elapsed().as_secs_f64();
-        let start = Instant::now();
-        while b.step(opt.spec, None)? {}
-        let decode_s = start.elapsed().as_secs_f64();
-        let answers = b.states.into_iter().map(|s| s.answer).collect();
-        Ok(BatchResult {
-            answers,
-            prefill_s,
-            decode_s,
+        self.run_cpu(tok, requests, opt, None)
+    }
+}
+
+impl StreamingEngine for Model<'_> {
+    fn generate_stream(
+        &mut self,
+        tok: &Tokenizer,
+        request: &Request,
+        opt: Options,
+        emit: &mut TokenSink<'_>,
+    ) -> Result<BatchResult> {
+        self.run_cpu(tok, std::slice::from_ref(request), opt, Some(emit))
+    }
+}
+
+impl Model<'_> {
+    fn run_cpu(
+        &mut self,
+        tok: &Tokenizer,
+        requests: &[Request],
+        opt: Options,
+        mut emit: Option<&mut TokenSink<'_>>,
+    ) -> Result<BatchResult> {
+        // Stay on the Rayon pool across layers, avoiding a handoff for each projection.
+        rayon::scope(|_| {
+            let start = Instant::now();
+            let cache = if emit.is_some() {
+                self.stream_cache.take()
+            } else {
+                None
+            };
+            let mut b = CpuBatch::prefill_cached(self, tok, requests, opt, cache)?;
+            let prefill_s = start.elapsed().as_secs_f64();
+            let start = Instant::now();
+            let mut sent = 0;
+            'decode: while b.step(opt.spec, None)? {
+                if let Some(sink) = &mut emit {
+                    let answer = &mut b.states[0].answer;
+                    while sent < answer.ids.len() {
+                        let id = answer.ids[sent];
+                        sent += 1;
+                        if !sink(id)? {
+                            // A textual stop can precede the second ID of an MTP pair.
+                            answer.stats.accepted -= answer.ids.len() - sent;
+                            answer.ids.truncate(sent);
+                            break 'decode;
+                        }
+                    }
+                }
+            }
+            let decode_s = start.elapsed().as_secs_f64();
+            let answers = b.states.into_iter().map(|s| s.answer).collect();
+            if emit.is_some() {
+                self.stream_cache = b.caches.pop();
+            }
+            Ok(BatchResult {
+                answers,
+                prefill_s,
+                decode_s,
+            })
         })
     }
 }

@@ -3,6 +3,11 @@
 #define KORA_CPU_AUDIT
 #include "../cuda/kora_cuda.cu"
 
+// Run the actual device sampler, including the radix tie boundary.
+extern "C" int kr_test_sample(float* values,int n,KrRequest request,int pos,int probs) {
+    return sample_k(values,n,request,pos,probs!=0);
+}
+
 // CPU-test-only diagnostic. The device build does not expose activation reads.
 extern "C" int kr_test_prompt(void* ctx,const int32_t* tokens,int32_t n,
                               float* scores,float* drafts,float* gates) {
@@ -16,7 +21,7 @@ extern "C" int kr_test_prompt(void* ctx,const int32_t* tokens,int32_t n,
             require(tokens[i]>=0 && tokens[i]<v,"bad CPU test ID");
             w.schedule[i]=i; w.ids[i]=tokens[i];
         }
-        w.req[0]=KrRequest{n,1,0};
+        w.req[0]=KrRequest{n,1,0,0.f,0,1.f,0};
         RUN(init_lanes,1,THREADS,w);
         RUN(prefill_rows,n,1,w,0);
         c.main_model(n);

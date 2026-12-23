@@ -58,6 +58,19 @@ impl Cache {
         }
     }
 
+    /// Forget a completed request while retaining the allocated KV buffers.
+    pub(crate) fn reset(&mut self) {
+        self.ids.clear();
+        self.starts.clear();
+        for kv in &mut self.layers {
+            kv.clear();
+        }
+        self.draft.clear();
+        self.pointer.clear();
+        self.alignment.clear();
+        self.saved_alignment = None;
+    }
+
     pub fn append(&mut self, c: &Config, lane: usize, id: u32, trial: bool) -> Result<Row> {
         ensure!((id as usize) < c.vocab, "token {id} out of vocabulary");
         let pos = self.ids.len();

@@ -317,12 +317,10 @@ struct Context {
 #endif
     }
 
-    void generate(int b,int flags,const KrRequest* req,const int* prompts,const uint8_t* stops,
-                  int* ids,KrResult* host_results,KrTimes* times) {
+    int prepare(int b,int flags,const KrRequest* req,const int* prompts,const uint8_t* stops) {
         require(b>0 && b<=64 && !(flags&~7) && (!(flags&SPEC) || cfg.mtp) &&
                 (!(flags&BAYES) || cfg.pointer),"invalid batch, flags or checkpoint");
-        require(req && prompts && stops && ids && host_results && times,"null request buffer");
-        const auto begin=Clock::now();
+        require(req && prompts && stops,"null request buffer");
         allocate(b,flags);
         const auto s=w.s;
         std::vector<int> schedule;
@@ -330,6 +328,9 @@ struct Context {
         for (int i=0;i<b;++i) {
             require(req[i].len>0 && req[i].max_tokens>0 && req[i].max_tokens<s.t &&
                     req[i].len<=s.t-req[i].max_tokens,"prompt plus continuation overflow");
+            require(std::isfinite(req[i].temperature) && req[i].temperature>=0.f &&
+                    req[i].top_p>0.f && req[i].top_p<=1.f &&
+                    (!(flags&BAYES) || req[i].temperature==0.f),"invalid sampling settings");
             max_steps=std::max(max_steps,int(req[i].max_tokens));
             for (int j=0;j<req[i].len;++j) {
                 int loc=i*s.t+j;
@@ -349,14 +350,39 @@ struct Context {
         }
         sync();
         if (flags&GRAPH) capture();
+        return max_steps;
+    }
+
+    void advance() {
+#ifndef KORA_CPU_AUDIT
+        if (w.s.flags&GRAPH) {CK(cudaGraphLaunch(executable,stream));}
+        else
+#endif
+        {decode();}
+    }
+
+    void stream_step(int offset,int capacity,int* ids,KrResult* out) {
+        require(w.s.batch==1 && ids && out && capacity>0 && capacity<=2 &&
+                offset>=0 && offset<=w.s.t-capacity,"invalid stream step");
+        advance();
+        // Keep the captured graph and all KV on device. Read only the ID
+        // window and cumulative counters after the verifier has committed.
+        RUN(collect_results,1,1,w,results);
+        download(ids,w.ids+offset,capacity);
+        download(out,results,1);
+        sync();
+    }
+
+    void generate(int b,int flags,const KrRequest* req,const int* prompts,const uint8_t* stops,
+                  int* ids,KrResult* host_results,KrTimes* times) {
+        require(ids && host_results && times,"null result buffer");
+        const auto begin=Clock::now();
+        const int max_steps=prepare(b,flags,req,prompts,stops);
+        const auto s=w.s;
         const auto prefilled=Clock::now();
         int finished=0;
         for (int i=0;i<max_steps;++i) {
-#ifndef KORA_CPU_AUDIT
-            if (flags&GRAPH) {CK(cudaGraphLaunch(executable,stream));}
-            else
-#endif
-            {decode();}
+            advance();
             // One scalar every eight steps. No hidden state, logits or KV leave the GPU.
             if ((i+1)%8==0 || i+1==max_steps) {
                 download(&finished,w.finished,1);sync();
@@ -403,5 +429,12 @@ extern "C" int kr_fences(void* ctx,const uint8_t* transitions,size_t bytes) {
 extern "C" int kr_generate(void* ctx,int32_t batch,int32_t flags,const KrRequest* requests,
                            const int32_t* prompts,const uint8_t* stops,int32_t* ids,KrResult* results,KrTimes* times) {
     return boundary([&]{context(ctx).generate(batch,flags,requests,prompts,stops,ids,results,times);});
+}
+extern "C" int kr_stream_start(void* ctx,int32_t flags,const KrRequest* request,
+                               const int32_t* prompt,const uint8_t* stops) {
+    return boundary([&]{context(ctx).prepare(1,flags,request,prompt,stops);});
+}
+extern "C" int kr_stream_step(void* ctx,int32_t offset,int32_t capacity,int32_t* ids,KrResult* result) {
+    return boundary([&]{context(ctx).stream_step(offset,capacity,ids,result);});
 }
 extern "C" void kr_destroy(void* ctx) {delete static_cast<Context*>(ctx);}
