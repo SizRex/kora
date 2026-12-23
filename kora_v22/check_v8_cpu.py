@@ -1,0 +1,342 @@
+"""Offline release audit. Real corpus access, subprocesses and sockets are forbidden."""
+from __future__ import annotations
+
+import argparse
+import ast
+import gc
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unicodedata
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parent
+ARCHIVE = "ByteJEPA-Kora-v22-CPU.zip"
+BLOCKED = []
+
+
+def barrier(event, args):
+    if ((event.startswith("socket.") and event != "socket.gethostname")
+            or event.startswith(("subprocess.", "os.exec", "os.spawn", "os.startfile",
+                                 "os.system", "os.posix_spawn", "os.fork", "os.popen"))):
+        BLOCKED.append(event)
+        raise PermissionError("offline CPU audit blocked "+event)
+
+
+def environment(tmp, threads):
+    sys.dont_write_bytecode = True
+    os.chdir(ROOT)
+    os.environ.update(CUDA_VISIBLE_DEVICES="", HF_HUB_OFFLINE="1", HF_DATASETS_OFFLINE="1",
+                      TRANSFORMERS_OFFLINE="1", TOKENIZERS_PARALLELISM="false",
+                      OMP_NUM_THREADS=str(threads), MKL_NUM_THREADS=str(threads),
+                      MPLBACKEND="Agg", MPLCONFIGDIR=str(tmp/"mpl"),
+                      TORCHINDUCTOR_CACHE_DIR=str(tmp/"inductor"),
+                      HF_HOME=str(tmp/"hf"), XDG_CACHE_HOME=str(tmp/"xdg"),
+                      TMPDIR=str(tmp), TEMP=str(tmp), TMP=str(tmp))
+    tempfile.tempdir = str(tmp)
+    if os.name == "nt":
+        # The CPU-only venv has priority over optional read-only system wheels.
+        sys.path.append(str(Path(sys.base_prefix)/"Lib/site-packages"))
+    sys.addaudithook(barrier)
+
+
+def check_text(name, text):
+    if any("CYRILLIC" in unicodedata.name(c, "") for c in text):
+        raise AssertionError(f"Cyrillic text in {name}")
+    if not text.isascii():
+        raise AssertionError(f"release text must be ASCII English in {name}")
+
+
+def inspect_data(name, raw):
+    from PIL import Image
+    check_text("filename", name)
+    if name.endswith(".png"):
+        with Image.open(io.BytesIO(raw)) as im:
+            assert im.format == "PNG" and im.size == (1800, 937)
+            check_text(name, str(im.info))
+            bg = im.convert("RGB").getpixel((0, 0))
+            assert bg == ((13, 17, 23) if name.endswith("_dark.png") else (255, 255, 255))
+        with Image.open(io.BytesIO(raw)) as im:
+            im.verify()
+    else:
+        text = raw.decode("utf8")
+        check_text(name, text)
+        if name.endswith(".py"):
+            tree = ast.parse(text, filename=name)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    check_text(name, node.value)
+        if name.endswith(".json"):
+            decoded = json.loads(text)
+            check_text(name, json.dumps(decoded, ensure_ascii=False))
+
+
+def package(files):
+    from v8_contract import digest
+    contents = sorted(set(files) | {"audit.json"})
+    sums = "".join(f"{digest(ROOT/path)}  {path}\n" for path in contents)
+    (ROOT/"SHA256SUMS.txt").write_text(sums, encoding="ascii", newline="\n")
+    contents.append("SHA256SUMS.txt")
+    dest = ROOT/ARCHIVE
+    temp = dest.with_suffix(".part.zip")
+    try:
+        with zipfile.ZipFile(temp, "w", zipfile.ZIP_DEFLATED, compresslevel=7) as z:
+            for name in contents:
+                item = zipfile.ZipInfo(name, (2026, 12, 24, 0, 0, 0))
+                item.compress_type = zipfile.ZIP_DEFLATED
+                item.external_attr = 0o644 << 16
+                z.writestr(item, (ROOT/name).read_bytes())
+        with zipfile.ZipFile(temp) as z:
+            assert z.namelist() == contents and z.testzip() is None
+            for name in contents:
+                b = z.read(name)
+                inspect_data(name, b)
+                assert hashlib.sha256(b).hexdigest() == digest(ROOT/name)
+        temp.replace(dest)
+    finally:
+        temp.unlink(missing_ok=True)
+    sha = digest(dest)
+    sidecar = dest.with_suffix(".zip.sha256")
+    sidecar.write_text(f"{sha}  {dest.name}\n", encoding="ascii", newline="\n")
+    inspect_data(sidecar.name, sidecar.read_bytes())
+    print(f"Verified {len(contents)} archive members. SHA-256 {sha}", flush=True)
+
+
+def audit(tmp, args):
+    import numpy as np
+    import torch
+
+    torch.set_num_threads(args.threads)
+    torch.set_num_interop_threads(1)
+    torch.set_float32_matmul_precision("highest")
+
+    import audit_driver
+    import audit_reference
+    import audit_ultra as ultra
+    import audit_models as models
+    import audit_protocol as protocol
+    import check_v8_native as native
+    import run_v8_kora_v22 as driver
+    import v8_data as data
+    from v8_contract import LOCAL, NAMES, PAYLOAD, PLOTS, digest, source_sha
+    from v8_costs import measure_cost, write_csv
+    from v8_plots import plot
+
+    assert not torch.cuda.is_initialized() and torch.empty(1).device.type == "cpu"
+    started = time.monotonic()
+    report_path = ROOT/"audit.json"
+    figures = ROOT/"synthetic"
+    figures.mkdir(exist_ok=True)
+    files = [*PAYLOAD, *LOCAL]
+    code = [p for p in files if p != "costs.csv"]
+    source_hashes = {k: digest(ROOT/k) for k in code}
+    record = dict(status="RUNNING", source_sha=source_sha(ROOT), sources=source_hashes,
+                  device="cpu", torch=str(torch.__version__), numpy=np.__version__, threads=args.threads,
+                  synthetic=True, cu=0, cli_calls=0, real_dataset_downloads=0,
+                  tests=[], models={})
+    data.save(report_path, record)
+
+    def passed(test, **detail):
+        record["tests"].append(dict(name=test, status="PASS", **detail))
+        record["passed"] = len(record["tests"])
+        record["seconds"] = round(time.monotonic()-started, 3)
+        data.save(report_path, record)
+        print(f"[{record['seconds']:7.1f}s] PASS {test}", flush=True)
+
+    for name in code:
+        inspect_data(name, (ROOT/name).read_bytes())
+    passed("English sources and parsed Python string literals")
+    payload_modules = {name[:-3] for name in PAYLOAD}
+    external = set()
+    for name in PAYLOAD:
+        tree = ast.parse((ROOT/name).read_text(encoding="ascii"))
+        imports = {alias.name.split(".")[0] for node in ast.walk(tree)
+                   if isinstance(node, ast.Import) for alias in node.names}
+        imports.update(node.module.split(".")[0] for node in ast.walk(tree)
+                       if isinstance(node, ast.ImportFrom))
+        assert not imports.intersection({"requests", "urllib", "datasets", "socket", "pyarrow",
+                                         "subprocess", "pip", "huggingface_hub"})
+        external.update(imports - sys.stdlib_module_names - payload_modules)
+    assert external == {"torch", "tokenizers", "numpy", "matplotlib"}
+    passed("Self-contained G4 payload with no corpus download clients", dependencies=sorted(external))
+    protocol.rejects(RuntimeError, data.cloud)
+    assert data.MIX == {"en": 45, "cosmo": 30, "code": 25}
+    assert data.CACHE_SCHEMA == "bytejepa-frontier-1"
+    assert data.DRAWS == 5000 and data.SEED == 4829
+    passed("Offline device and corpus guard")
+    record["canon"] = models.canon_reference()
+    passed("Exhaustive Canon layouts against independent grouped Conv1d")
+    record["sinkhorn4"] = ultra.sinkhorn_adversarial()
+    passed("FP32 six-step Sinkhorn and nonnegative marginal repair on adversarial logits")
+    record["guard"] = protocol.guard_checks()
+    passed("Bayesian B0-B3 mixture, direct 16-policy oracle and streaming bounds")
+    fixture, *inputs = protocol.cache_checks(tmp)
+    record["cache"] = fixture
+    passed("BPE-16384, v7 read-only immutable cache, corruption, packed coverage, 256/512 MiB")
+
+    record["pilot"] = protocol.pilot_loop_checks()
+    passed("Production pilot schedule, training callbacks and counters on a CPU fixture")
+
+    costs, results, shared = [], {}, {}
+    for name in NAMES:
+        m = models.seeded_model(name)
+        selected = record["models"][name] = {}
+        if name == NAMES[0]:
+            record["a5_reference"] = audit_reference.compare(m)
+            passed("Archived A5 digest, B0 all outputs and gradients, B4 zero-gate equality")
+        selected["design"] = ultra.design_checks(m)
+        passed(name+" exact FFN dimensions and functional equation")
+        for group in ("canon", "output_gate", "hc"):
+            modules = [getattr(b, group) for b in m.layers]
+            if modules[0] is not None:
+                key = models.fingerprint(torch.nn.ModuleList(modules))
+                group_id = group + (str(m.streams) if group == "hc" else "")
+                if group_id in shared:
+                    assert shared[group_id] == key
+                shared[group_id] = key
+        selected["mhc"] = ultra.hc4_checks(m) if m.streams == 4 else models.hc_checks(m)
+        passed(name+" doubly stochastic matrices and spectral norm")
+        row = measure_cost(m)
+        selected["cost"] = row
+        costs.append(row)
+        passed(name+" FlopCounterMode inference, training forward and backward")
+        models.activate_taps(m)
+        if m.unet:
+            selected["mirrors"] = ultra.mirror_checks(m)
+            passed(name+" active mirrored skips and 44 per-head cached value mixes")
+        selected["isolation"] = models.isolation(m)
+        selected["grad_isolation"] = models.boundary_gradients(m)
+        passed(name+" future, cross-BOS, draft targets and embedding gradients")
+        selected["decode"] = models.cache_checks(m)
+        selected["overflow"] = models.overflow_checks(m)
+        passed(name+" prefill, token decoding, all rollback lengths and context reclamation")
+        selected["chunks"] = models.chunk_checks(name)
+        passed(name+" second-seed cache partitions at 64, 128, 255 and 513 tokens")
+        selected["compile_irregular"] = models.compiler_checks(m, length=137)
+        passed(name+" fullgraph training at 137 tokens with two different document masks")
+        selected["compile"] = models.compiler_checks(m, length=m.c.context)
+        passed(name+" 1024-token fullgraph training, FlexAttention versus SDPA backward")
+        selected["bf16"] = models.bf16_checks(m)
+        passed(name+" fullgraph BF16 autocast and finite gradients")
+        del m
+        gc.collect()
+        m = models.seeded_model(name)
+        training = selected["train"] = models.train_full(m)
+        if name == NAMES[0]:
+            reference = record["a5_reference"]
+            reference["recorded_step_12"] = 11.707704544067383
+            reference["step_12_delta"] = abs(training["history"][-1]["objective"]-reference["recorded_step_12"])
+        passed(name+" 12 full-size 1024-token Muon and AdamW updates")
+        selected["trained_isolation"] = models.isolation(m)
+        passed(name+" post-training document and future isolation")
+        selected["trained_decode"] = models.cache_checks(m)
+        passed(name+" trained KV prefill, decode, acceptance and rollback")
+        results[name] = protocol.score_fixture(m, inputs, row, training)
+        passed(name+" synthetic BPB, six benchmarks and independent greedy draft checks")
+        del m
+        gc.collect()
+    assert len(shared) == 4
+    record["shared_initializations"] = shared
+    record["cost_discipline"] = ultra.paired_costs(costs)
+    passed("Shared initializations, exact counter parity, ReLU2 and router compensation")
+    all_models = list(record["models"].values())
+    total_updates = sum(r["train"]["steps"] for r in all_models)
+    assert total_updates == 72
+    record["summary"] = dict(finite_updates=total_updates,
+        tokens=sum(r["train"]["tokens"] for r in all_models),
+        leakage=max(r[key][side] for r in all_models
+                    for key in ("isolation", "grad_isolation", "trained_isolation")
+                    for side in ("future", "cross_bos")),
+        cache_max=max(max(r["decode"]["maximum"], r["trained_decode"]["maximum"], r["overflow"]["max_error"],
+                      *(max(z.values()) for z in r["chunks"].values())) for r in all_models),
+        flex_loss_max=max(r[k]["flex_vs_sdpa_loss"] for r in all_models for k in ("compile","compile_irregular")),
+        flex_gradient_max=max(r[k]["gradient_error"] for r in all_models for k in ("compile","compile_irregular")),
+        flex_slot_disagreements=sum(r[k]["slot_disagreements"] for r in all_models for k in ("compile","compile_irregular")))
+    assert record["summary"]["cache_max"] <= 1e-5 and record["summary"]["leakage"] == 0.
+    passed("72 finite Muon and AdamW updates, zero leakage, cache parity within 1e-5")
+    write_csv(ROOT/"costs.csv", costs)
+    source_hashes["costs.csv"] = digest(ROOT/"costs.csv")
+    ci = protocol.bootstrap_checks(results)
+    record["bootstrap"] = dict(draws=ci["draws"], comparisons=len(ci["comparisons"]), unit=ci["unit"])
+    passed("All 15 paired contrasts, 5000 draws, 95% CIs and denominator checks")
+    data.save(figures/"results.json", results)
+    data.save(figures/"bootstrap.json", ci)
+    plot(figures, results, ci, synthetic=True)
+    outputs = ["synthetic/"+name for name in (*PLOTS, "results.json", "bootstrap.json")]
+    for path in outputs:
+        inspect_data(path, (ROOT/path).read_bytes())
+    passed("English light and GitHub dark PNG pairs", images=len(PLOTS))
+    record["driver"] = audit_driver.check(tmp, results, ci, costs, figures)
+    for scenario in record["driver"]["scenarios"]:
+        passed("Driver "+scenario)
+    passed("Atomic snapshots after all six contenders and CRC rollback")
+
+    native_file = ROOT/"native.json"
+    if native_file.exists() or args.require_native:
+        evidence = json.loads(native_file.read_text(encoding="ascii"))
+        if evidence["source_sha"] != native.identity() or evidence["status"] != "PASS":
+            raise ValueError("native evidence is stale, rerun check_v8_native.py")
+        assert evidence["backend"] == "inductor" and evidence["fullgraph"] and evidence["device"] == "cpu"
+        assert list(evidence["models"]) == list(NAMES) and evidence["activated_skips"]
+        for k, item in evidence["models"].items():
+            assert item["future"] == item["cross_bos"] == item["slot_diff"] == 0.
+            assert max(item["main_hidden"], item["distribution"], item["gate"], *item["draft_hidden"]) <= models.TOL
+            passed(k+" native Inductor FlexAttention and SDPA inference")
+        record["native"] = evidence
+        outputs.append("native.json")
+
+    assert not torch.cuda.is_initialized()
+    assert not BLOCKED, BLOCKED
+    assert record["summary"]["flex_slot_disagreements"] == 0
+    assert record["summary"]["flex_loss_max"] <= models.TOL
+    assert record["summary"]["flex_gradient_max"] <= models.TOL
+    assert all(digest(ROOT/key) == value for key, value in source_hashes.items())
+    assert record["source_sha"] == source_sha(ROOT)
+    record["output_sha256"] = {p: digest(ROOT/p) for p in outputs}
+    files += outputs
+    for name in files:
+        inspect_data(name, (ROOT/name).read_bytes())
+    record["language"] = dict(cyrillic=0, text="ASCII English", png_metadata=True, audited_files=len(files)+1)
+    record["blocked_events"] = list(BLOCKED)
+    passed("Offline execution, source integrity, zero Cyrillic across release artifacts")
+    record["status"] = "PASS"
+    data.save(report_path, record)
+    inspect_data("audit.json", report_path.read_bytes())
+    driver.check_audit()
+    if args.package:
+        package(files)
+    print(f"PASS {record['passed']}/{record['passed']} in {record['seconds']} s. CPU only. 0 CU.", flush=True)
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("run without -O so assertions are active")
+    p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    p.add_argument("--threads", type=int, default=5)
+    p.add_argument("--require-native", action="store_true", help="require verified native CPU Inductor evidence")
+    p.add_argument("--package", action="store_true", help="write the verified standalone ZIP")
+    args = p.parse_args()
+    if not 1 <= args.threads <= 32:
+        p.error("choose 1 to 32 CPU threads")
+    with tempfile.TemporaryDirectory(prefix=".cpu-", dir=ROOT, ignore_cleanup_errors=True) as scratch:
+        tmp = Path(scratch)
+        environment(tmp, args.threads)
+        try:
+            audit(tmp, args)
+        except BaseException as exc:
+            path = ROOT/"audit.json"
+            if path.exists():
+                state = json.loads(path.read_text(encoding="utf-8"))
+                state.update(status="FAILED", exception=type(exc).__name__)
+                path.write_text(json.dumps(state, indent=2, allow_nan=False), encoding="ascii")
+            raise
+
+
+if __name__ == "__main__":
+    main()

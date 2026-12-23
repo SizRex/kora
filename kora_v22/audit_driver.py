@@ -1,0 +1,331 @@
+"""In-process transport and atomic snapshot fault tests. No runtime is contacted."""
+from __future__ import annotations
+
+import argparse
+import ast
+from contextlib import redirect_stdout, redirect_stderr
+import io
+import json
+from pathlib import Path
+import shutil
+import zipfile
+from unittest.mock import patch
+
+import pilot_v8_kora_v22 as pilot
+import run_v8_kora_v22 as driver
+import v8_data as data
+from v8_contract import NAMES, PAYLOAD, PLOTS, source_sha, checked_reuse
+from v8_costs import write_csv
+from v8_eval import bootstrap
+from audit_protocol import rejects
+
+ROOT = Path(__file__).resolve().parent
+
+
+def cli_checks(tmp):
+    """Inject failures below command() so the real retry and discovery rules run."""
+    from subprocess import CompletedProcess
+    args = driver.options(["--execute", "--session", "g4_forever", "--config", "test.json",
+                           "--keep-forever", "--tag", "test_cli"])
+    path = r"X:\tools with spaces\colab.exe"
+    cases = {}
+    sleeps, calls = [], []
+    with patch.object(driver.shutil, "which", return_value=None) as missing:
+        rejects(FileNotFoundError, driver.command, args)
+        missing.assert_called_once_with("colab")
+    with patch.object(driver.shutil, "which", return_value=path) as where:
+        call = driver.command(args, sleep=sleeps.append)
+        where.assert_called_once_with("colab")
+    cases["cli_path"] = dict(path_discovery=True, missing_cli_rejected=True)
+    lost = "Connection was lost"
+
+    def probe(op, *parts, failures=4, failure_text=lost, code=1, attempts=5, ok=True):
+        calls.clear()
+        sleeps.clear()
+        def fake(argv, **kwargs):
+            calls.append(argv)
+            assert argv[:6] == [path, "--config", "test.json", op, "-s", "g4_forever"]
+            assert kwargs["shell"] is False and kwargs["capture_output"]
+            assert kwargs["timeout"] == 10 and kwargs["encoding"] == "utf8"
+            if len(calls) <= failures:
+                return CompletedProcess(argv, code, failure_text if len(calls)%2 else "",
+                                        "" if len(calls)%2 else failure_text)
+            return CompletedProcess(argv, 0, "OK", "")
+        with patch.object(driver.subprocess, "run", side_effect=fake):
+            if ok:
+                assert call(op, *parts, timeout=10).strip() == "OK"
+            else:
+                rejects(RuntimeError, call, op, *parts, timeout=10)
+        assert len(calls) == attempts and sleeps == [3]*(attempts-1)
+        return dict(mock_attempts=len(calls), delay_seconds=list(sleeps))
+
+    def script(name):
+        return ("-f", str(tmp/name), "--timeout", "10")
+    cases["status_connection_lost"] = probe("status")
+    cases["exists_connection_lost"] = probe("exec", *script("exists.py"))
+    cases["heartbeat_connection_lost"] = probe("exec", *script("kernel_heartbeat.py"))
+    cases["probe_retries_exhausted"] = probe("status", failures=5, ok=False)
+    cases["zero_exit_disconnect"] = probe("status", failures=1, attempts=2, code=0)
+    cases["non_transient_probe"] = probe("status", failure_text="unauthorized", attempts=1, ok=False)
+    cases["no_launch_replay"] = probe("exec", *script("launch.py"), attempts=1, ok=False)
+    cases["no_upload_replay"] = probe("upload", "src", "dest", attempts=1, ok=False)
+    cases["no_download_replay"] = probe("download", "src", "dest", attempts=1, ok=False)
+    with patch.object(driver.subprocess, "run", side_effect=AssertionError("forbidden CLI operation")):
+        for op in ("new", "stop", "usage", "list", "arbitrary"):
+            rejects(ValueError, call, op, timeout=10)
+    cases["cli_allowlist"] = dict(rejected=5)
+    namespace = {}
+    exec(compile(driver.GPU_GUARD, "<mock-gpu-guard>", "exec"), namespace)
+    device = "NVIDIA RTX PRO 6000 Blackwell Server Edition"
+    good = device+", 0, 40"
+    for row, pids, expected in ((good, "", True), (good, "1011", False),
+                                (device+", 7, 45", "", False), (device+", 0, 8192", "", False),
+                                ("NVIDIA A100, 0, 0", "", False), ("", "", False),
+                                (good+"\n"+good, "", False)):
+        with patch.object(driver.subprocess, "check_output", side_effect=[row, pids]) as smi:
+            assert namespace["v8_gpu_idle"]() is expected
+            assert all(c.args[0][0] == "nvidia-smi" for c in smi.call_args_list)
+    cases["physical_idle_guard"] = dict(fake_devices=7, real_queries=0)
+    return cases
+
+
+def driver_checks(tmp, results, ci, costs, figures):
+    assert driver.OPERATIONS == frozenset(("status", "upload", "exec", "download"))
+    assert driver.HEARTBEAT_SECONDS == 300 and driver.MAX_RETRIES == 4
+    args = driver.options(["--models", *[n[:2] for n in results], "--progress-sec", "90"])
+    alt = driver.options(["--models", "B1", "B5", "--mib", "512", "--no-compile",
+                          "--reuse-data-from", "/content/shared_cache_v6"])
+    parsed = pilot.options(driver.pilot_argv(alt, "abc"))
+    assert not parsed.compile and parsed.mib == 512 and parsed.models == [NAMES[1], NAMES[-1]]
+    assert args.keep_forever and args.compile and not args.execute
+    assert args.reuse_data_from == data.DEFAULT_REUSE == "/content/shared_cache_v7"
+    assert pilot.options(driver.pilot_argv(args, "abc")).reuse_data_from == data.DEFAULT_REUSE
+    rejects(ValueError, driver.select_models, ["B1", "B1"])
+    rejects(ValueError, driver.select_models, ["B9"])
+    rejects(argparse.ArgumentTypeError, driver.checked_tag, "../invalid")
+    rejects(argparse.ArgumentTypeError, checked_reuse, "/content/v6_x/../redirect")
+    with redirect_stderr(io.StringIO()):
+        for flags in (["--no-keep-forever"], ["--execute"], ["--session", "--other"], ["--mib", "128"]):
+            rejects(SystemExit, driver.options, flags)
+    with patch.object(driver, "command", side_effect=AssertionError("dry run constructed transport")):
+        driver.main(["--models", "B2"])
+    args.keep_forever = False
+    rejects(ValueError, driver.drive, args, None, tmp/"fail")
+    args.keep_forever = True
+    assert driver.idle("Status: READY | Hardware: G4")
+    assert driver.idle("gpu-g4-s-fake | Status: IDLE")
+    assert not driver.idle("Status: READY | Hardware: A100")
+    assert not driver.idle("Status: READY | Hardware: G4 | Status: BUSY")
+    assert not driver.idle("Status: READY2 | Hardware: G4")
+    assert not driver.idle("Status: READY | Hardware: G4 | Hardware: unknown")
+    assert not driver.idle("gpu-g4-s-fake | Status: IDLE | Hardware: unknown")
+    ast.parse(driver.SUPERVISOR)
+    sha, tag = source_sha(ROOT), "offline"
+    remote = "/content/v8_"+tag
+    names = list(results)
+    server = tmp/"mock_server"
+    server.mkdir(exist_ok=True)
+    reporter = pilot.Reports(server, tag, sha, names)
+    data.save(server/"manifest.json", dict(run_id=tag, source_sha=sha, models=names,
+                                          train_tokens=next(iter(results.values()))["train"]["tokens"],
+                                          compile=False, mib=256, train_bytes=256*2**20,
+                                          cache_sha256="b"*64, cache_schema=data.CACHE_SCHEMA,
+                                          cache_status="verified_cache"))
+    reporter.emit("training", step=1)
+    states = [(server/"state.json").read_bytes()]
+    archives = [(server/"progress.zip").read_bytes()]
+    for i, name in enumerate(names, 1):
+        subset = {n: results[n] for n in names[:i]}
+        data.save(server/"results.json", subset)
+        data.save(server/"bootstrap.json", bootstrap(subset))
+        write_csv(server/"costs.csv", costs[:i])
+        previous = (server/"progress.zip").read_bytes()
+        saved_state = (server/"state.json").read_bytes()
+        if i == 2:
+            with patch.object(zipfile.ZipFile, "testzip", return_value="results.json"):
+                rejects(ValueError, reporter.emit, "measured", model=name)
+            assert (server/"progress.zip").read_bytes() == previous
+            assert (server/"state.json").read_bytes() == saved_state
+            assert not (server/"progress.part.zip").exists()
+        reporter.emit("measured", model=name)
+        assert driver.validate_zip(server/"progress.zip", False, tag, sha, names) == i
+        states.append((server/"state.json").read_bytes())
+        archives.append((server/"progress.zip").read_bytes())
+        if i != len(names):
+            reporter.emit("training", model=names[i])
+            assert (server/"progress.zip").read_bytes() == archives[-1]
+    assert ci == json.loads((server/"bootstrap.json").read_bytes())
+    for name in PLOTS:
+        shutil.copyfile(figures/name, server/name)
+    reporter.emit("finished", status="complete")
+    complete = (server/"state.json").read_bytes()
+    rejects(ValueError, driver.validate_zip, server/"compact.zip", True, "stale", sha, names)
+    rejects(ValueError, driver.validate_zip, server/"compact.zip", True, tag, "bad_sha", names)
+    rejects(ValueError, driver.validate_zip, server/"progress.zip", True, tag, sha, names)
+
+    class Wire:
+        def __init__(self, mode):
+            self.mode, self.now, self.claimed = mode, 0., mode == "collision"
+            self.calls, self.launches, self.beats, self.probes = [], [], [], []
+            self.progress = self.finals = self.polls = 0
+            self.started = self.uploaded = 0.
+
+        def pause(self, seconds):
+            assert seconds >= 0
+            self.now += seconds
+
+        def count(self):
+            return min(len(names), int((self.now-self.started)//100))
+
+        def state(self):
+            if self.mode == "stale":
+                return complete.replace(b"offline", b"unrelated")
+            if self.mode == "worker_error":
+                return json.dumps(dict(json.loads(states[1]), status="error", error="worker failed")).encode()
+            return complete if self.now-self.started >= 675 else states[self.count()]
+
+        def __call__(self, op, *parts, timeout):
+            assert op in driver.OPERATIONS and timeout > 0
+            self.calls.append(op)
+            if op == "status":
+                return {"busy": "Status: BUSY | Hardware: G4",
+                        "wrong_gpu": "Status: READY | Hardware: A100"}.get(
+                            self.mode, "Status: READY | Hardware: G4")
+            if op == "upload":
+                assert parts[1] == remote+".zip"
+                with zipfile.ZipFile(parts[0]) as z:
+                    assert tuple(z.namelist()) == PAYLOAD and not z.testzip()
+                    for name in PAYLOAD:
+                        assert z.read(name) == (ROOT/name).read_bytes()
+                self.uploaded = self.now
+                if self.mode == "upload_glitch":
+                    raise ConnectionError("interrupted upload")
+                return ""
+            if op == "exec":
+                script = Path(parts[1])
+                code = script.read_text(encoding="utf-8")
+                parsed = ast.parse(code)
+                assert parts[0] == "-f"
+                if script.name == "exists.py":
+                    assert remote in code and "lstat" in code and "mkdir" not in code
+                    self.probes.append(self.now)
+                    if self.mode == "unknown" and self.launches:
+                        raise ConnectionError("read unavailable")
+                    if self.mode == "ambiguous" and self.launches:
+                        return f"V8_DIRECTORY_{tag} ABSENT\nV8_DIRECTORY_{tag} PRESENT"
+                    if self.mode == "busy_detached":
+                        return "V8_DIRECTORY_"+tag+" BUSY"
+                    return "V8_DIRECTORY_"+tag+(" PRESENT" if self.claimed else " ABSENT")
+                if script.name == "kernel_heartbeat.py":
+                    assert "read_text" in code and "Popen" not in code and "write_text" not in code
+                    self.beats.append(self.now-self.started)
+                    if self.mode == "beat_glitch" and len(self.beats) == 1:
+                        raise ConnectionError("mock heartbeat")
+                    return "V8_HEARTBEAT_"+tag+" "+self.state().decode()
+                assert script.name == "launch.py" and not self.claimed
+                opts = ast.literal_eval(parsed.body[-1].value.args[0])
+                assert opts["source_sha"] == sha and opts["models"] == names and opts["tag"] == tag
+                assert pilot.options(opts["argv"]).models == names and "mkdir(exist_ok=False)" in code
+                assert len(self.probes) == len(self.launches)+1
+                self.launches.append(self.now)
+                assert "if not v8_gpu_idle()" in code and "flock" in code and "pass_fds" in code
+                if self.mode in ("absent", "unknown", "ambiguous"):
+                    raise ConnectionError("simulated disconnect before claim")
+                self.claimed = True
+                self.started = self.now
+                if self.mode == "lost_ack":
+                    raise ConnectionError("simulated disconnect after atomic mkdir")
+                return "V8_LAUNCHED_"+tag
+            assert op == "download"
+            src, path = parts[0], Path(parts[1])
+            if src == remote+"/state.json":
+                self.polls += 1
+                if self.mode == "state_glitch" and self.polls <= 2:
+                    raise ConnectionError("temporary state error")
+                payload = self.state()
+            elif src == remote+"/progress.zip":
+                self.progress += 1
+                payload = archives[self.count() if self.mode != "worker_error" else 1]
+                if self.progress == 2:
+                    payload = payload[:19]
+                if self.progress == 3:
+                    assert (path.parent/"progress.zip").read_bytes() in archives
+            else:
+                assert src == remote+"/compact.zip"
+                self.finals += 1
+                payload = (server/"compact.zip").read_bytes()
+                if self.finals == 1 or self.mode == "final_corrupt":
+                    payload = payload[:-15]
+            path.write_bytes(payload)
+            return ""
+
+    histories = cli_checks(tmp)
+    meta = json.loads((server/"manifest.json").read_text())
+    row, cost = results[names[0]], costs[0]
+    rejects(ValueError, driver.validate_metrics, row, cost, dict(meta, cache_status="fresh"))
+    rejects(ValueError, driver.validate_metrics, dict(row, weighted_bpb=float("nan")), cost, meta)
+    rejects(ValueError, driver.validate_metrics, row, dict(cost, params=1), meta)
+    rejects(ValueError, driver.validate_metrics,
+            dict(row, draft=dict(row["draft"], first_rate=-1.)), cost, meta)
+    histories["metric_integrity"] = dict(rejected=4)
+    all_ops = []
+    for mode in ("normal", "lost_ack", "resume", "beat_glitch", "state_glitch"):
+        wire, work = Wire(mode), tmp/("client_"+mode)
+        opts = driver.options(["--resume", tag, "--progress-sec", "90"]) if mode == "resume" else args
+        path = driver.drive(opts, wire, work, clock=lambda: wire.now, sleep=wire.pause, tag=tag)
+        assert path.read_bytes() == (server/"compact.zip").read_bytes()
+        assert (work/"progress.zip").read_bytes() == archives[-1]
+        assert not list(work.glob("*.part.*"))
+        events = [json.loads(line)["event"] for line in (work/"events.jsonl").read_text().splitlines()]
+        assert (events.count("progress_download_error") == 1 and events.count("compact_download_error") == 1
+                and events[-1] == "complete")
+        if mode == "resume":
+            assert not wire.launches and not wire.probes and "status" not in wire.calls and "upload" not in wire.calls
+            assert "attached" in events
+        else:
+            assert wire.launches[0]-wire.uploaded == 3.
+            assert len(wire.launches) == 1
+        if mode == "lost_ack":
+            assert "claimed_directory" in events and len(wire.probes) == 2
+        assert wire.beats == ([300., 330., 600.] if mode == "beat_glitch" else [300., 600.]), wire.beats
+        histories[mode] = dict(launch_seconds=wire.launches, probes=wire.probes,
+                               heartbeat_seconds=wire.beats, final_attempts=wire.finals,
+                               interrupted_progress_recovered=True)
+        all_ops.extend(wire.calls)
+    for mode in ("absent", "unknown", "ambiguous", "busy", "busy_detached", "wrong_gpu", "collision", "upload_glitch"):
+        wire, work = Wire(mode), tmp/("client_"+mode)
+        work.mkdir()
+        def start():
+            driver.launch(args, wire, work, tag, remote, wire.pause, lambda *args, **kw: None)
+        if mode in ("unknown", "ambiguous"):
+            start()
+            assert len(wire.launches) == 1
+        else:
+            rejects((RuntimeError, OSError), start)
+            assert len(wire.launches) == (1 if mode == "absent" else 0)
+        if mode == "absent":
+            assert wire.launches == [3.] and len(wire.probes) == 2
+        if mode in ("busy", "busy_detached", "wrong_gpu", "collision"):
+            assert "upload" not in wire.calls
+        histories[mode] = dict(launch_seconds=wire.launches, probes=wire.probes)
+        all_ops.extend(wire.calls)
+    for mode in ("worker_error", "stale", "final_corrupt"):
+        wire, work = Wire(mode), tmp/("client_"+mode)
+        rejects((RuntimeError, zipfile.BadZipFile), driver.drive, args, wire, work,
+                clock=lambda: wire.now, sleep=wire.pause, tag=tag)
+        assert not (work/"compact.zip").exists() and not list(work.glob("*.part.*"))
+        if mode == "final_corrupt":
+            assert wire.finals == 5
+        if mode == "stale":
+            assert wire.polls == 8
+        histories[mode] = dict(launch_seconds=wire.launches, polls=wire.polls, finals=wire.finals)
+        all_ops.extend(wire.calls)
+    assert set(all_ops) == driver.OPERATIONS and not {"stop", "new"}.intersection(all_ops)
+    return dict(operations=sorted(set(all_ops)), stop_calls=all_ops.count("stop"), new_calls=all_ops.count("new"),
+                keep_forever=True, scenarios=histories, real_cli_calls=0,
+                atomic_snapshots=len(names), crc_fault_preserved_prior=True)
+
+
+def check(*args):
+    with redirect_stdout(io.StringIO()):
+        return driver_checks(*args)

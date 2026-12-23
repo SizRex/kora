@@ -1,0 +1,19 @@
+{
+  "description": "Step 9 archived deployment payload. SHA-256 over ordered filename and binary member-digest pairs.",
+  "source_sha": "5335de3be5fd0fe2baeed749e7d0fae5b3152140ad041cc139003b0b717f2b49",
+  "members": {
+    "v7_contract.py": "bccc6fd36326a53ec4f614199c323113b646bd18d1f6cacf4043e2e576deab0d",
+    "v7_models.py": "0f969166196b32a6a9bf190e9e6857f2a8aaa6437da99d03b71c5c224604b57c",
+    "v7_core.py": "91d824371a588a0eb4db9646d4ca2ce540332f301bda3a8286a749736799d427",
+    "v7_semantic.py": "22b52ff68da926d516fe4b80b4332e56c56e615345a54d2c76f0a4f27973c447",
+    "v7_frontier.py": "cb89bacda943993542c7772d6aaa8092f79bcd1e6285320022480154c76114e4",
+    "v7_cache.py": "147be0f56c52b7389d3fb829aad376c6bb1ef92ed4f5631d89ba588d6530791d",
+    "v7_optim.py": "55dab39b1ed81d08a87bd7e3fd27867262216d015715db6dc51bb9bfbdf999b7",
+    "v7_costs.py": "a838dceb06e33da145d8fef21992ca3c97e662edde36ba1dc5600be1ba2676ed",
+    "v7_data.py": "53b365a08c520093c635b3c71d939c78f60394aa45b96a0d17aefc227fb7c3d9",
+    "v7_bayes_guard.py": "3831ab767e9016ca73dfccf4af93c298b31dd13c2bb6ec5ae61d86f1cac6b7b1",
+    "v7_eval.py": "918df469c2757c6bbae2902671955bcbe10b0a06082e53a3af9a3af761eeb0b1",
+    "v7_plots.py": "1ccb7fa311848d630bc9258c234de95a83a705e9ca21541f5b3d0c27c19dfd94",
+    "pilot_v7_kora_v21.py": "5f4d2f5b21b050926c41ca40968cecd20519faf1130c71212e02606aea048650"
+  }
+}

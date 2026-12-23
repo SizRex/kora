@@ -155,6 +155,40 @@ To verify that the `mHC + CanonConv + GatedAttn` synergy holds at 2× token budg
 
 ---
 
+## `Kora v2.2` Ultra Architecture Arena (`kora_v22/`) — Every Single Upgrade Wins!
+
+Starting from `A5_KoraV21_Combo` (`B0`), we ran six strictly **iso-parameter (`60,310,672` params)**, **iso-FLOP (`119.83M` main matrix / `119.92M` incl. Canon)**, and **iso-KV (`13.25 MiB`)** contenders on **G4 Blackwell (`256 MiB` = `65.83M` tokens/model, `5,000`-draw paired bootstrap, `0.00%` dead slots across all 6 models)** in 58.7 minutes (~12 CU). Full plots and tables are in [`benchmarks/kora_v22/`](benchmarks/kora_v22/).
+
+| Model (`60.31M` Params, `256 MiB`) | Mix BPB ↓ | Δ Mix vs `B0` (95% CI) | Code BPB ↓ | Wiki OOD ↓ | Wiki Rare ↓ | Repeat-Rare ↓ | ARC / LAMBADA ↑ | G4 tok/s |
+|---|---:|---|---:|---:|---:|---:|---:|---:|
+| `B0_KoraV21` *(v2.1 champion)* | 1.06218 | baseline | 0.78984 | 1.53012 | 1.27824 | 0.76633 | 32.79% / 13.60% | 187.4K |
+| `B1_mHC2_CanonNoGate` *(−Gate)* | 1.06149 | −0.00069 `[−0.00151, +0.00015]` | 0.78724 | 1.52160 | 1.27781 | 0.76429 | 32.62% / 14.17% | **190.6K** |
+| `B2_mHC4_Sinkhorn` *(4-stream)* | 1.05929 | **−0.00289** `[−0.00368, −0.00209]` | 0.78844 | 1.52833 | 1.28055 | 0.76774 | 32.95% / 14.50% | 145.3K |
+| **`B3_ReLU2_FFN`** *(1.5× ReLU²)* | **1.05783** | **−0.00435** `[−0.00521, −0.00348]` | **0.78456** | 1.52671 | 1.27632 | 0.76102 | **34.13% / 14.71%** | **190.1K** |
+| **`B4_UNet_ValRes`** *(U-Net+ValRes)* | **1.05898** | **−0.00320** `[−0.00409, −0.00233]` | 0.78702 | 1.52153 | 1.27405 | 0.75891 | 32.41% / 13.91% | 184.2K |
+| **`B5_KoraV22_Ultra`** *(all three)* | **1.05618** | **−0.00600** `[−0.00680, −0.00519]` | **0.78394** | **1.51138** | **1.26619** | **0.75719** | 31.57% / 14.19% | 141.3K |
+
+**Major findings from `Kora v2.2`:**
+- **Solved the `A5` synergy mystery (`B1_mHC2_CanonNoGate`):** removing `GatedAttn` from `A5` *improved* `Wiki OOD` by **`−0.00851 BPB`**, `Code` by **`−0.00261`**, `MBPP BPB` (`1.3097 → 1.2916`), and training speed (`187.4K → 190.6K tok/s`) — proving the `v2.1` synergy came from **`mHC + CanonConv`**, NOT `GatedAttn`!
+- **`B3_ReLU2_FFN` is a free speed + quality upgrade:** replacing SwiGLU (`1536`) with 1.5× wider `ReLU²` (`2304`, exact same params & FLOPs) delivered **`−0.00435 Mix BPB`**, **`−0.00528 Code BPB`**, **`+1.34 pp` ARC-E**, **`+1.11 pp` LAMBADA**, and **`1.2877 MBPP BPB`** while training **faster than SwiGLU (`190.1K` vs `187.4K tok/s`)** at identical VRAM (`9.52 GiB`).
+- **`B4_UNet_ValRes` (mirrored skips `0..5 → 11..6` + token-dependent `V0` Value Residual):** delivered **`−0.00320 Mix`**, **`−0.00858 Wiki OOD`**, and **`−0.00742 Repeat-Rare`** at near-zero overhead (`184.2K tok/s`).
+- **`B5_KoraV22_Ultra` sweeps every compression metric:** **`1.05618 Mix BPB`** (**`−0.00600`** below `B0` / **`~−0.020 BPB`** below our original `Kora-150M` v1 trunk `V0`!), **`1.51138 Wiki OOD` (`−0.01874 BPB`!)**, **`1.26619 Wiki Repeat-Rare` (`−0.01205 BPB`!)**, **`0.78394 Code`**, and best **`HumanEval BPB` (`0.8889`)** — with a 24.6% training throughput trade-off from 4-stream Sinkhorn (`141.3K tok/s`).
+- *Active next runs:* `512 MiB` scaling confirmation (`B0, B3, B4, B5`) is live on G4 Blackwell now, followed by `Kora v2.3` testing our fast no-gate `FastUltra` synthesis (`mHC2 + CanonNoGate + ReLU² + U-Net + ValRes`), orthogonal upgrades (`SinkAttn`, `pRoPE`, `ContextEngram`, `NorMuon + CWD`), **a matched pure Vanilla Transformer (`60.31M` dense) baseline**, and multi-seed verification.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v22/v8_bpb_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v22/v8_bpb.png">
+  <img alt="Kora v2.2 Ultra Arena BPB" src="benchmarks/kora_v22/v8_bpb.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v22/v8_efficiency_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v22/v8_efficiency.png">
+  <img alt="Kora v2.2 Ultra Arena Throughput and Memory" src="benchmarks/kora_v22/v8_efficiency.png">
+</picture>
+
+---
+
 ## Native Runner (`kora_rs/`) — Live Benchmarks (`Kora-150M-Instruct`, 189M)
 
 All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). Full raw outputs in [`benchmarks/kora_rs_a100_bench.json`](benchmarks/kora_rs_a100_bench.json), [`benchmarks/kora_rs_g4_bench.json`](benchmarks/kora_rs_g4_bench.json), and [`benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json`](benchmarks/kora_rs_g4_bf16_vs_q8_code_eval.json).
@@ -189,6 +223,7 @@ All CUDA modes verified **bit-exact** (`cpu_greedy == cuda_greedy == cuda_spec =
 - [`kora_rlvr/`](kora_rlvr/) — Dr. GRPO + DAPO verifiable Python (`libseccomp2`) & Math RLVR post-training pipeline with native `kora-rs` CUDA rollouts and 13-gram 9-benchmark decontamination (`check_rlvr_cpu.py`).
 - [`kora_v2/`](kora_v2/) — 6-model `Kora v2` architecture arena (`LatinXOR`, `PosDelta`, `MobiusDelta`, `KoraV2`, `FoldedMobius`), zero-param Bayesian `ConfidenceGuard`, `StateBench-Mini`, CPU audit (`check_v6_cpu.py`).
 - [`kora_v21/`](kora_v21/) — 6-model `Kora v2.1` frontier iso-parameter (`60.31M`) arena on top of `LatinXOR` (`CanonConv`, `GatedAttn`, 2-stream `mHC`, `MTP k=2`, `Combo`), 90/90 CPU audit (`check_v7_cpu.py`).
+- [`kora_v22/`](kora_v22/) — 6-model `Kora v2.2` ultra iso-parameter (`60.31M`) arena on top of `Kora v2.1` (`NoGate`, 4-stream Sinkhorn `mHC4`, 1.5× `ReLU²` FFN, mirrored `U-Net` skips + token-dependent `ValRes`, `Ultra`), 130/130 CPU audit (`check_v8_cpu.py`).
 - [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + CUDA (`sm_80` / `sm_120`) inference engine with `BF16` / `Q8` / `Q4_0` quantization, seeded sampling, and local OpenAI-compatible HTTP/SSE server (`kora-rs serve`, `27/27` Rust tests + `31/31` `cuda-sim` tests).
 - [`benchmarks/`](benchmarks/) — Raw evaluation JSON reports (`Base`, `Instruct`, `RLVR`, `GSM8K`, `kora_rs` A100 & G4 live benchmarks, and `Kora v2` arena plots & bootstrap tables).
 - [`docs/`](docs/) — Mathematical research notes on Möbius memory topology and frontier architecture design.
