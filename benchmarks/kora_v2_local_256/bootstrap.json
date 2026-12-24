@@ -1,0 +1,229 @@
+{
+  "draws": 5000,
+  "references": {
+    "archive_T0": {
+      "path": "benchmarks/kora_v23/summary.json",
+      "arm": "T0_VanillaTransformer",
+      "source_sha": "fea2573e125ea82f685f2acdf6839b25e96eea637562a6aeda205cedcf785379",
+      "schedule_sha256": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f",
+      "cache_sha256": "f69707445b8d14fa3d4ff054633bdea70a9a20e89cac102033bbe1d8a763bf5c",
+      "seed": 4829,
+      "mib": 256,
+      "weighted_bpb": 1.1067813646823819,
+      "same_schedule": true,
+      "same_execution_stack": false,
+      "paired_documents": true
+    },
+    "F0": {
+      "path": "benchmarks/kora_v2_local_256/summary.json",
+      "arm": "F0_KoraV2_Freeze",
+      "same_schedule": true,
+      "paired_documents": true,
+      "weighted_bpb": 0.9960943514939143,
+      "schedule_sha256": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f"
+    },
+    "local_T0": {
+      "path": "benchmarks/kora_v2_local_256/summary.json",
+      "arm": "T0_VanillaTransformer",
+      "same_schedule": true,
+      "paired_documents": true,
+      "weighted_bpb": 1.1065724275427269,
+      "schedule_sha256": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f"
+    },
+    "local_T0_D2": {
+      "path": "benchmarks/kora_v2_local_256/summary.json",
+      "arm": "T0_D2_Control",
+      "same_schedule": true,
+      "paired_documents": true,
+      "weighted_bpb": 1.0520094576242318,
+      "schedule_sha256": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f"
+    }
+  },
+  "comparisons": {
+    "F0_KoraV2_Freeze_minus_archive_T0": {
+      "delta": -0.11068701318846746,
+      "ci95": [
+        -0.11315543961730005,
+        -0.10824060697375161
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.10782144568283125,
+        "cosmo": -0.11735647414404693,
+        "code": -0.10784168155191731,
+        "wiki": -0.14298884851216775
+      }
+    },
+    "F0_KoraV2_Freeze_minus_local_T0": {
+      "delta": -0.11047807604881274,
+      "ci95": [
+        -0.1129047976332849,
+        -0.10815787975953907
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.10751636441045043,
+        "cosmo": -0.11659795731270806,
+        "code": -0.10846529948119055,
+        "wiki": -0.14871624493661328
+      }
+    },
+    "F0_KoraV2_Freeze_minus_local_T0_D2": {
+      "delta": -0.05591510613031753,
+      "ci95": [
+        -0.05765119688238951,
+        -0.054074313052990965
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.055553017028304286,
+        "cosmo": -0.05249314727192256,
+        "code": -0.0606732171440153,
+        "wiki": -0.10298481193873599
+      }
+    },
+    "T0_D2_Control_minus_archive_T0": {
+      "delta": -0.05477190705814995,
+      "ci95": [
+        -0.05671293452380159,
+        -0.05293264258076402
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.052268428654526966,
+        "cosmo": -0.06486332687212437,
+        "code": -0.04716846440790201,
+        "wiki": -0.04000403657343177
+      }
+    },
+    "T0_D2_Control_minus_F0": {
+      "delta": 0.05591510613031753,
+      "ci95": [
+        0.054074313052990965,
+        0.05765119688238951
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": 0.055553017028304286,
+        "cosmo": 0.05249314727192256,
+        "code": 0.0606732171440153,
+        "wiki": 0.10298481193873599
+      }
+    },
+    "T0_D2_Control_minus_local_T0": {
+      "delta": -0.05456296991849523,
+      "ci95": [
+        -0.05655197186203299,
+        -0.05259255906167718
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.05196334738214614,
+        "cosmo": -0.0641048100407855,
+        "code": -0.047792082337175246,
+        "wiki": -0.0457314329978773
+      }
+    },
+    "T0_VanillaTransformer_minus_archive_T0": {
+      "delta": -0.0002089371396547246,
+      "ci95": [
+        -0.0011006418661660682,
+        0.0007338599925098504
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": -0.00030508127238082494,
+        "cosmo": -0.0007585168313388735,
+        "code": 0.0006236179292732347,
+        "wiki": 0.00572739642444553
+      }
+    },
+    "T0_VanillaTransformer_minus_F0": {
+      "delta": 0.11047807604881274,
+      "ci95": [
+        0.10815787975953907,
+        0.1129047976332849
+      ],
+      "draws": 5000,
+      "seed": 4829,
+      "unit": "held-out document",
+      "mix": {
+        "en": 45,
+        "cosmo": 30,
+        "code": 25
+      },
+      "sign": "candidate minus reference, negative favors candidate",
+      "paired_training_schedule": true,
+      "domain_delta": {
+        "en": 0.10751636441045043,
+        "cosmo": 0.11659795731270806,
+        "code": 0.10846529948119055,
+        "wiki": 0.14871624493661328
+      }
+    }
+  },
+  "scope": "Intervals describe paired documents, not seed or hardware uncertainty."
+}
