@@ -103,9 +103,9 @@ All code evaluations run zero-shot greedy decoding inside a strict `libseccomp2`
 
 ---
 
-## Native Rust + CUDA Inference Engine (`kora_rs/`)
+## Native Rust + Vulkan / CUDA Inference Engine (`kora_rs/`)
 
-`kora-rs` runs Kora locally with zero Python or PyTorch dependencies — featuring AVX2 / AVX-512 CPU SIMD, custom CUDA kernels with CUDA Graphs (`sm_80` / `sm_120` auto-detected), bit-exact MTP speculative decoding, `BF16` / `Q8` / `Q4_0` quantization, seeded sampling, and a built-in OpenAI-compatible HTTP/SSE server (`kora-rs serve`).
+`kora-rs` runs Kora locally with zero Python or PyTorch dependencies — featuring AVX2 / AVX-512 CPU SIMD, a pure-Rust **Vulkan / wgpu GPU backend** (AMD, Intel, NVIDIA, DX12 fallback — no Vulkan SDK or ROCm required), custom CUDA kernels with CUDA Graphs (`sm_80` / `sm_120` auto-detected), bit-exact MTP speculative decoding, `BF16` / `Q8` / `Q4_0` quantization, seeded sampling, and a built-in OpenAI-compatible HTTP/SSE server (`kora-rs serve`).
 
 ### Verified Speed (`Kora-150M`, `189.1M` Params)
 
@@ -115,6 +115,9 @@ All code evaluations run zero-shot greedy decoding inside a strict `libseccomp2`
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `BF16` (362 MiB) | **180.4** | — | Synthetic weights, AVX-512 |
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `Q8` (184 MiB) | **351.2** | — | Recommended CPU format |
 | **`kora-rs` CPU (Ryzen 7 9800X3D, 8T)** | **1** | **`Q4_0` (102.8 MiB)** | **519.0** | — | `1,113.9 tok/s` at batch 32 |
+| `kora-rs` **Vulkan** (AMD RX 7900 XTX) | 1 / 32 | `BF16` (398 MiB VRAM) | **1,071 / 13,401** | — | Median; synthetic weights, 32/32 CPU parity |
+| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q8` (219 MiB VRAM)** | **1,249 / 14,433** | — | **Recommended AMD GPU format (`2.38e-6` err)** |
+| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q4_0` (138 MiB VRAM)** | **1,447 / 14,364** | — | **Pure-Rust WGSL (`2.06e-6` err, DX12 fallback)** |
 | `kora-rs` CUDA + Graph (A100-80GB) | 1 / 32 | `BF16` | 459.0 / 9,073.8 | **607.1 / 11,313.5** | `9,506 tok/s` B32 incl. prefill |
 | **`kora-rs` CUDA + Graph (G4 Blackwell)** | **1 / 64** | **`BF16`** | **544.9 / 22,038.5** | **748.9 / 25,544.2** | `19,689 tok/s` B64 incl. prefill |
 | **`kora-rs serve` OpenAI API (G4 Blackwell)** | **1** | **`Q4_0`** | — | **824.5** | Live JSON = SSE (`97.9%` MTP) |
@@ -137,14 +140,17 @@ cd kora_rs
 # CPU build (runtime AVX2 / AVX-512 detection)
 cargo build --release --locked
 
+# Or pure-Rust Vulkan / wgpu GPU build (AMD, Intel, NVIDIA; zero SDK dependencies)
+cargo build --release --locked --features vulkan
+
 # Or CUDA build (auto-detects A100 / Ada / Hopper / Blackwell)
 KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 
-# Interactive chat
+# Interactive chat (add --device vulkan or --device cuda on GPU)
 ./target/release/kora-rs chat --model kora-150m-rlvr-q8.bin --spec --hide-think
 
 # Local OpenAI-compatible HTTP/SSE server (http://127.0.0.1:8080/v1)
-./target/release/kora-rs serve --model kora-150m-rlvr-q8.bin --spec --hide-think
+./target/release/kora-rs serve --model kora-150m-rlvr-q8.bin --device vulkan --spec --hide-think
 ```
 
 ---

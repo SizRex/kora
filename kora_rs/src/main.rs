@@ -20,15 +20,16 @@ use std::time::Instant;
 
 const HELP: &str = r#"kora-rs — KORA1 inference
 
+  kora-rs generate --model kora.bin --prompt TEXT [--base] [--max-tokens N]
   kora-rs chat --model kora.bin [--prompt TEXT] [--system TEXT] [--base] [--hide-think]
   kora-rs bench --model kora.bin [--batch 1] [--max-tokens 64] [--repeat 1] [--spec]
   kora-rs batch-gen --model kora.bin --in prompts.jsonl --out answers.jsonl --batch 32 --max-tokens 384
   kora-rs verify --model kora.bin --ref ref.json
   kora-rs serve --model kora.bin [--host 127.0.0.1] [--port 8080] [--model-name kora-150m]
-                [--hide-think] [--max-user-copy-run 24] [--device cpu|cuda] [--cuda-graph]
+                [--hide-think] [--max-user-copy-run 24] [--device auto|cpu|cuda] [--cuda-graph]
                 [--threads N] [--spec] [--bayes-guard]
 
-Generation: --device cpu|cuda  --threads N  --spec  --bayes-guard  --cuda-graph
+Generation: --device auto|cpu|cuda  --threads N  --spec  --bayes-guard  --cuda-graph
             --max-user-copy-run 24 (0 disables)  --max-tokens N
 Sampling (batch-gen): --temperature 0 --top-p 1 --seed 0 --n-samples 1
                       Optional row fields: "temperature", "top_p", "seed".
@@ -112,8 +113,32 @@ impl Args {
             graph: self.has("--cuda-graph"),
         }
     }
+    fn sampling(&self) -> Result<Sampling> {
+        let s = Sampling {
+            temperature: self
+                .get("--temperature")
+                .unwrap_or("0")
+                .parse()
+                .context("invalid temperature")?,
+            top_p: self
+                .get("--top-p")
+                .unwrap_or("1")
+                .parse()
+                .context("invalid top-p")?,
+            seed: self
+                .get("--seed")
+                .unwrap_or("0")
+                .parse()
+                .context("invalid seed")?,
+        };
+        s.validate()?;
+        Ok(s)
+    }
     fn device(&self) -> &str {
-        self.get("--device").unwrap_or("cpu")
+        match self.get("--device") {
+            Some("auto") if !cfg!(any(feature = "gpu", feature = "cuda")) => "cpu",
+            v => v.unwrap_or("cpu"),
+        }
     }
 }
 
@@ -145,7 +170,11 @@ fn chat(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) -> Re
         .into_iter()
         .collect();
     let mut history = initial.clone();
-    let once = args.get("--prompt");
+    let once = if args.command == "generate" {
+        Some(args.req("--prompt")?)
+    } else {
+        args.get("--prompt")
+    };
     loop {
         let text = if let Some(s) = once {
             s.to_owned()
@@ -188,7 +217,17 @@ fn chat(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) -> Re
             let req = Request {
                 prompt: prefix,
                 max_tokens: count,
+                #[cfg(feature = "gpu")]
+                stops: if args.has("--no-stops") {
+                    vec![]
+                } else {
+                    STOPS.to_vec()
+                },
+                #[cfg(not(feature = "gpu"))]
                 stops: STOPS.to_vec(),
+                #[cfg(feature = "gpu")]
+                sampling: args.sampling()?,
+                #[cfg(not(feature = "gpu"))]
                 sampling: Sampling::default(),
                 echo_limit: if args.has("--base") { 0 } else { limit },
             };
@@ -256,24 +295,7 @@ fn batch_gen(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, ctx: usize) 
         (1..=1024).contains(&samples),
         "--n-samples must be in 1..1024"
     );
-    let defaults = Sampling {
-        temperature: args
-            .get("--temperature")
-            .unwrap_or("0")
-            .parse()
-            .context("invalid temperature")?,
-        top_p: args
-            .get("--top-p")
-            .unwrap_or("1")
-            .parse()
-            .context("invalid top-p")?,
-        seed: args
-            .get("--seed")
-            .unwrap_or("0")
-            .parse()
-            .context("invalid seed")?,
-    };
-    defaults.validate()?;
+    let defaults = args.sampling()?;
     let mut pending = std::collections::VecDeque::new();
     let mut lines = BufReader::new(File::open(input)?).lines().enumerate();
     let temp = PathBuf::from(format!(
@@ -430,12 +452,25 @@ fn bench(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, image: &Image) -
     }
     let opt = args.options();
     let mut warm = requests.clone();
+    #[cfg(feature = "gpu")]
+    let gpu_bench = engine.gpu_info().is_some();
+    #[cfg(feature = "gpu")]
+    let warmup_runs = if gpu_bench && batch == 1 { 3 } else { 1 };
     for r in &mut warm {
+        #[cfg(feature = "gpu")]
+        if gpu_bench {
+            r.max_tokens = r.max_tokens.min(64);
+            continue;
+        }
         r.max_tokens = r.max_tokens.min(4);
     }
     let mut run = |spec: bool| -> Result<(Value, Vec<Vec<u32>>)> {
         let opt = Options { spec, ..opt };
         engine.generate(tok, &warm, opt)?;
+        #[cfg(feature = "gpu")]
+        for _ in 1..warmup_runs {
+            engine.generate(tok, &warm, opt)?;
+        }
         let mut total = BatchResult {
             answers: vec![],
             prefill_s: 0.,
@@ -474,21 +509,41 @@ fn bench(args: &Args, engine: &mut dyn Engine, tok: &Tokenizer, image: &Image) -
         result["tok_s"] = spec["tok_s"].clone();
         result["spec"] = spec;
     }
+    #[cfg(feature = "gpu")]
+    if let Some(info) = engine.gpu_info() {
+        result["gpu"] = info;
+        result["warmup"] = json!({"runs":warmup_runs,"tokens_per_lane":warm[0].max_tokens});
+    }
     println!("{result}");
     ensure!(result["bit_exact"] != false, "speculative decode diverged");
     Ok(())
 }
 
 fn run() -> Result<()> {
+    #[cfg(any(feature = "gpu", feature = "cuda"))]
+    let mut args = Args::parse()?;
+    #[cfg(not(any(feature = "gpu", feature = "cuda")))]
     let args = Args::parse()?;
     if matches!(args.command.as_str(), "" | "--help" | "-h" | "help") || args.has("--help") {
+        #[cfg(not(feature = "gpu"))]
         print!("{HELP}");
+        #[cfg(feature = "gpu")]
+        {
+            print!(
+                "{}",
+                HELP.replace("auto|cpu|cuda", "auto|cpu|gpu|vulkan|cuda")
+            );
+            println!("Sampling (generate, chat): --temperature T --top-p P --seed N [--no-stops]");
+            println!(
+                "  kora-rs verify --device vulkan --model kora.bin [--ref ref.json] [--max-tokens 32]"
+            );
+        }
         return Ok(());
     }
     ensure!(
         matches!(
             args.command.as_str(),
-            "chat" | "bench" | "batch-gen" | "verify" | "serve"
+            "chat" | "generate" | "bench" | "batch-gen" | "verify" | "serve"
         ),
         "unknown subcommand"
     );
@@ -501,6 +556,9 @@ fn run() -> Result<()> {
     );
     ensure!(
         args.command == "batch-gen"
+            || (cfg!(feature = "gpu")
+                && matches!(args.command.as_str(), "chat" | "generate")
+                && !args.has("--n-samples"))
             || !["--temperature", "--top-p", "--seed", "--n-samples"]
                 .iter()
                 .any(|key| args.has(key)),
@@ -518,11 +576,67 @@ fn run() -> Result<()> {
         .build_global()?;
     let image = Image::open(args.req("--model")?)?;
     let tok = Tokenizer::from_bytes(image.tokenizer(), image.config().vocab)?;
+    #[cfg(feature = "gpu")]
     let ctx = image.config().context;
     ensure!(
-        args.device() == "cuda" || !args.has("--cuda-graph"),
+        args.device() == "cuda"
+            || (cfg!(feature = "cuda") && args.device() == "auto")
+            || !args.has("--cuda-graph"),
         "--cuda-graph requires --device cuda"
     );
+    #[cfg(feature = "gpu")]
+    if matches!(args.device(), "gpu" | "vulkan" | "auto") && !args.has("--cuda-graph") {
+        match kora_rs::gpu::Gpu::new(&image, &tok, args.device() == "vulkan") {
+            Ok(mut gpu) => {
+                args.values.insert("--device".into(), gpu.backend().into());
+                if args.command == "verify" {
+                    let prefix = args
+                        .get("--prompt")
+                        .map(|s| prompt(&tok, s, false, None))
+                        .transpose()?;
+                    let result = kora_rs::verify::verify_gpu(
+                        &mut gpu,
+                        &image,
+                        &tok,
+                        args.get("--ref").map(Path::new),
+                        prefix,
+                        args.num("--max-tokens", 32.min(ctx / 2))?,
+                    )?;
+                    println!("{result}");
+                    return Ok(());
+                }
+                return dispatch(&args, &mut gpu, &tok, &image);
+            }
+            Err(error) if args.device() == "auto" => eprintln!("GPU unavailable: {error:#}"),
+            Err(error) => return Err(error),
+        }
+    }
+    #[cfg(feature = "cuda")]
+    if args.device() == "auto" || (args.device() == "cuda" && args.command == "verify") {
+        match kora_rs::cuda::Cuda::new(&image, &tok) {
+            Ok(mut cuda) => {
+                args.values.insert("--device".into(), "cuda".into());
+                if args.command == "verify" {
+                    let result = kora_rs::verify::verify_cuda(
+                        &mut cuda,
+                        &image,
+                        &tok,
+                        Path::new(args.req("--ref")?),
+                        args.has("--cuda-graph"),
+                    )?;
+                    println!("{result}");
+                    return Ok(());
+                }
+                return dispatch(&args, &mut cuda, &tok, &image);
+            }
+            Err(error) if args.has("--cuda-graph") || args.device() != "auto" => return Err(error),
+            Err(error) => eprintln!("CUDA unavailable: {error:#}"),
+        }
+    }
+    #[cfg(any(feature = "cuda", feature = "gpu"))]
+    if args.device() == "auto" {
+        args.values.insert("--device".into(), "cpu".into());
+    }
     if args.command == "verify" {
         #[cfg(feature = "cuda-sim")]
         if args.device() == "cuda-sim" {
@@ -554,13 +668,25 @@ fn run() -> Result<()> {
         "cuda-sim" => Box::new(kora_rs::cuda::Cuda::new(&image, &tok)?),
         #[cfg(not(feature = "cuda"))]
         "cuda" => bail!("CUDA not compiled: build with --features cuda"),
-        _ => bail!("--device must be cpu or cuda"),
+        #[cfg(not(feature = "gpu"))]
+        "gpu" | "vulkan" => bail!("GPU not compiled: build with --features vulkan"),
+        _ => bail!("--device must be auto, cpu, gpu, vulkan or cuda"),
     };
+    dispatch(&args, &mut *engine, &tok, &image)
+}
+
+fn dispatch(
+    args: &Args,
+    engine: &mut dyn StreamingEngine,
+    tok: &Tokenizer,
+    image: &Image,
+) -> Result<()> {
+    let ctx = image.config().context;
     match args.command.as_str() {
-        "serve" => serve::run(&args, &mut *engine, &tok, &image),
-        "chat" => chat(&args, &mut *engine, &tok, ctx),
-        "bench" => bench(&args, &mut *engine, &tok, &image),
-        "batch-gen" => batch_gen(&args, &mut *engine, &tok, ctx),
+        "serve" => serve::run(args, engine, tok, image),
+        "chat" | "generate" => chat(args, engine, tok, ctx),
+        "bench" => bench(args, engine, tok, image),
+        "batch-gen" => batch_gen(args, engine, tok, ctx),
         _ => unreachable!(),
     }
 }

@@ -6,6 +6,8 @@ pub mod cache;
 pub mod cuda;
 pub mod format;
 pub mod generate;
+#[cfg(feature = "gpu")]
+pub mod gpu;
 pub mod guard;
 pub mod math;
 mod memory;

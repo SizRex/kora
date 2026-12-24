@@ -1,6 +1,8 @@
 # kora-rs
 
-Run `kora-150m-v1` locally through the Rust CLI or an OpenAI-compatible HTTP server. A single memory-mapped `KORA1` image bundles the weights, model configuration and byte-level BPE tokenizer. CPU and CUDA inference run without Python or PyTorch.
+Run `kora-150m-v1` locally through the Rust CLI or an OpenAI-compatible HTTP server. A single memory-mapped `KORA1` image bundles the weights, model configuration and byte-level BPE tokenizer. CPU, CUDA and native GPU inference run without Python or PyTorch.
+
+For AMD, Intel, NVIDIA and Apple GPUs, see [Native GPU inference](README_VULKAN.md) for setup, RX 7900 XTX results and [the measured audit](audit_vulkan.json).
 
 ---
 
@@ -57,6 +59,10 @@ cargo test --release --locked
 cargo test --release --locked --features cuda-sim
 cargo clippy --release --locked --all-targets -- -D warnings
 
+# Native WGSL compute with Vulkan, DX12 or Metal
+cargo build --release --locked --features vulkan
+cargo test --locked --features vulkan
+
 # A100, Ada, Hopper or Blackwell
 KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 ```
@@ -95,11 +101,13 @@ Each row starts a fresh group of 32 columns. Zero-pad only the last partial grou
 
 For `G = rows * ceil(cols / 32)`, the data plane holds `16 * G` bytes. Within each block, byte `i` carries column `i` in the low nibble and column `i + 16` in the high nibble. The FP16 scale plane starts at the next 64-byte boundary and contains `G` little-endian scales in the same order. Total tensor bytes are `align64(16 * G) + 2 * G`. Reconstruction uses `(nibble - 8) * scale`.
 
-CPU kernels unpack in registers and accumulate in FP32. Q4 uses AVX2/FMA with F16C, or AVX-512F/BW/DQ/VL, with scalar handling for tails and unsupported processors. CUDA expands each matrix to FP32 during upload. Q4 reduces file size but keeps the same device weight footprint as the other storage modes.
+CPU kernels unpack in registers and accumulate in FP32. Q4 uses AVX2/FMA with F16C, or AVX-512F/BW/DQ/VL, with scalar handling for tails and unsupported processors. CUDA expands each matrix to FP32 during upload. The wgpu backend keeps BF16, Q8 and Q4_0 matrices packed in GPU memory and unpacks values in shader registers.
 
 ---
 
 ## CLI Commands
+
+The default device is CPU. In a GPU build, use `--device vulkan` to require Vulkan or `--device gpu` for hardware selection with DX12 and Metal fallback. `--device auto` tries the compiled GPU backends and falls back to CPU. `generate` is the single-prompt form of `chat` and requires `--prompt`.
 
 ### `serve` — local OpenAI-compatible API
 

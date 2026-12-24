@@ -264,10 +264,10 @@ def sanitizer(run):
     dst = TARGET / "asan"
     dst.mkdir(parents=True, exist_ok=True)
     if os.name == "nt":
-        install = (
-            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-            / "Microsoft Visual Studio/Installer"
-        )
+        root = os.environ.get("ProgramFiles(x86)") or os.environ.get("ProgramFiles")
+        if not root:
+            return dict(ran=False, reason="no Program Files directory")
+        install = Path(root) / "Microsoft Visual Studio/Installer"
         if not (install / "vswhere.exe").exists():
             return dict(ran=False, reason="no Visual Studio locator")
         base = run(

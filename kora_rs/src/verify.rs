@@ -1,5 +1,10 @@
 //! Independent, fail-closed checks against a PyTorch JSON dump. No weight
 //! mutation or proposal shortcut is used by the verifier.
+#[cfg(feature = "gpu")]
+mod gpu;
+#[cfg(feature = "gpu")]
+pub use gpu::verify_gpu;
+
 use crate::cache::Cache;
 use crate::generate::{CpuBatch, Engine, Options, Request, validate};
 use crate::guard::{Bayes, EchoGuard, factor};
@@ -411,6 +416,49 @@ pub fn verify(model: &mut Model<'_>, tok: &Tokenizer, mode: &str, path: &Path) -
         "near_tie_count":f.addresses.close,"decode_exact":true,"decode_ids":plain.ids,"spec":spec_stats,
         "spec_bit_exact":c.mtp.then_some(true),"rollback":rollback,"guarded_rollback":guarded_rollback,"tokenizer_cases":r.tokenization.len(),
         "echo_cases":r.echo.len(),"bayes":bayes,"bayes_decode_checked":r.bayes_ids.is_some()}),
+    )
+}
+
+/// CUDA exposes committed IDs rather than logits. Keep the CPU dump checks
+/// separate from the hardware generation result when auto selects CUDA.
+#[cfg(feature = "cuda")]
+pub fn verify_cuda(
+    engine: &mut crate::cuda::Cuda<'_>,
+    image: &crate::format::Image,
+    tok: &Tokenizer,
+    path: &Path,
+    graph: bool,
+) -> Result<Value> {
+    let cpu = verify(&mut Model::new(image), tok, &image.header.mode, path)?;
+    let r: Reference = serde_json::from_slice(&std::fs::read(path)?)?;
+    let request = Request {
+        prompt: r.prompt,
+        max_tokens: r.ids.len(),
+        stops: vec![],
+        echo_limit: r.echo_limit,
+        sampling: Default::default(),
+    };
+    let mut stats = None;
+    for spec in [false, true] {
+        if spec && !image.config().mtp {
+            continue;
+        }
+        let result = engine.generate(
+            tok,
+            std::slice::from_ref(&request),
+            Options {
+                spec,
+                graph,
+                bayes: false,
+            },
+        )?;
+        ensure!(result.answers[0].ids == r.ids, "CUDA reference ID mismatch");
+        if spec {
+            stats = Some(result.answers[0].stats.clone());
+        }
+    }
+    Ok(
+        json!({"pass":true, "backend":"cuda", "decode_ids":r.ids, "spec":stats, "cpu_reference":cpu}),
     )
 }
 

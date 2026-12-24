@@ -82,6 +82,10 @@ pub struct BatchResult {
 }
 
 pub trait Engine {
+    #[cfg(feature = "gpu")]
+    fn gpu_info(&self) -> Option<serde_json::Value> {
+        None
+    }
     fn generate(
         &mut self,
         tok: &Tokenizer,

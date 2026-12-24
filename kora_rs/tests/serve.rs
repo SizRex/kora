@@ -331,7 +331,7 @@ fn health_models_preflight_and_history() {
     assert!(v["timings"]["tok_s"].as_f64().unwrap() > 0.);
 }
 
-fn exercise_decoder(device: &str) {
+fn exercise_decoder(device: &str) -> Server {
     let server = Server::start(XY, device);
     for (stop, visible, count) in [
         (json!("x"), "", 1),
@@ -364,11 +364,70 @@ fn exercise_decoder(device: &str) {
         raw["choices"],
         server.both(RAW, json!({"prompt":"ab","max_tokens":6}))["choices"]
     );
+    server
 }
 
 #[test]
 fn completions_stop_sampling_context_and_cache_reuse() {
     exercise_decoder("cpu");
+}
+
+#[cfg(feature = "gpu")]
+#[test]
+fn hardware_gpu_live_decoding_and_mtp_stops() {
+    // Stay runnable on headless CPU-only CI. A detected hardware adapter
+    // must pass the real GPU path, including an accepted pair and a stop
+    // between its two tokens. An initialization error is a test failure.
+    let enabled = wgpu::Backends::from_env().unwrap_or(wgpu::Backends::PRIMARY)
+        & wgpu::Instance::enabled_backend_features();
+    let available = [
+        wgpu::Backends::VULKAN,
+        wgpu::Backends::DX12,
+        wgpu::Backends::METAL,
+    ]
+    .into_iter()
+    .filter(|b| enabled.intersects(*b))
+    .any(|backends| {
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends,
+            ..Default::default()
+        });
+        instance.enumerate_adapters(backends).iter().any(|a| {
+            a.get_info().device_type != wgpu::DeviceType::Cpu
+                && a.features().contains(wgpu::Features::PUSH_CONSTANTS)
+                && a.limits().max_push_constant_size >= 80
+        })
+    });
+    if available {
+        let server = exercise_decoder("gpu");
+        let output = Command::new(env!("CARGO_BIN_EXE_kora-rs"))
+            .args([
+                "bench",
+                "--device",
+                "gpu",
+                "--spec",
+                "--max-tokens",
+                "7",
+                "--model",
+            ])
+            .arg(&server.model)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        // This fixture accepts every eligible pair. Seven tokens require
+        // four submissions, including a final singleton and no extra poll.
+        assert_eq!(result["bit_exact"], true);
+        assert_eq!(result["spec"]["accepted"], 3);
+        assert_eq!(result["gpu"]["last_request"]["decode_submissions"], 4);
+        assert_eq!(result["gpu"]["last_request"]["decode_readback_bytes"], 16);
+    } else {
+        eprintln!("No hardware compute adapter available");
+    }
 }
 
 #[cfg(feature = "cuda-sim")]
