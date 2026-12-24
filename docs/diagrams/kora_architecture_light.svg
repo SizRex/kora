@@ -1,114 +1,108 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1380 880" width="1380" height="880">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="666" viewBox="0 0 1000 666" role="img" aria-labelledby="arch-t arch-d">
+<title id="arch-t">The Kora Architecture</title>
+<desc id="arch-d">Input embedding, a 16-layer multi-stream decoder fed by the Static Engram tables and the Shared Semantic Bank, DepthRoute and final RMSNorm, a calibrated LM head and CopyDoc output, and speculative multi-token prediction.</desc>
 <defs>
-  <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#334155"/></marker>
-  <marker id="arr-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#059669"/></marker>
-  <marker id="arr-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#d97706"/></marker>
-  <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1d6fb8"/></marker>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+<marker id="arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+<marker id="arch-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+<marker id="arch-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+<marker id="arch-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
+<marker id="arch-a4" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
 </defs>
-<rect width="1380" height="880" fill="#ffffff" rx="12"/>
-<text x="36" y="44" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="800" text-anchor="start">The Kora Architecture</text>
-<text x="36" y="68" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="500" text-anchor="start">Tri-Memory Stack  ·  Multi-Stream Hyper-Connections (mHC)  ·  CopyDoc Pointer  ·  Bit-Exact Speculative MTP</text>
-<text x="1344" y="44" fill="#1d6fb8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" text-anchor="end">KORA v2.3  /  SYSTEM OVERVIEW</text>
-<line x1="36" y1="84" x2="1344" y2="84" stroke="#cbd5e1" stroke-width="1"/>
-<rect x="36" y="766" width="468" height="78" rx="8" fill="#1e293b" stroke="#1e293b" stroke-width="1.8"/>
-<text x="270.0" y="800.75" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle">Input Embedding</text>
-<text x="270.0" y="822.25" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Byte-level BPE (32K vocab)  ·  Isolated Digits  ·  BOS Document Mask</text>
-<rect x="36" y="534" width="468" height="200" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
-<text x="52" y="558" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">Early Decoder Stack</text>
-<text x="488" y="558" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="end">L0–L2  ·  3 layers</text>
-<rect x="56" y="658" width="428" height="60" rx="8" fill="#ffffff" stroke="#1d6fb8" stroke-width="1.8"/>
-<text x="270.0" y="683.0" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Kora Multi-Stream Blocks (×2, L0–L1)</text>
-<text x="270.0" y="704.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">2/4-stream mHC  ·  BOS-Causal CanonConv (k=4)  ·  GQA + 50% pRoPE  ·  ReLU² FFN</text>
-<rect x="56" y="574" width="428" height="60" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.8"/>
-<text x="270.0" y="599.0" fill="#059669" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Static Engram Injection #1 (L2)</text>
-<text x="270.0" y="620.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Gated bigram + trigram lookup fused into residual streams before L2 block</text>
-<path d="M 270,766 L 270,720" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<path d="M 270,658 L 270,636" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<rect x="36" y="108" width="468" height="394" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.2"/>
-<text x="52" y="132" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="start">Core Multi-Stream Stack</text>
-<text x="488" y="132" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="end">L3–L15  ·  13 layers</text>
-<rect x="56" y="422" width="428" height="60" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.8"/>
-<text x="270.0" y="447.0" fill="#059669" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Semantic Read #1 + Blocks (L3–L5)</text>
-<text x="270.0" y="468.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">L4 reads SharedSemBank via Latin-Square XOR (i ⊕ j)  ·  Broadcast to all mHC streams</text>
-<rect x="56" y="336" width="428" height="62" rx="8" fill="#ffffff" stroke="#1d6fb8" stroke-width="1.8"/>
-<text x="270.0" y="362.0" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Middle Multi-Stream Stack (L6–L10)</text>
-<text x="270.0" y="383.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">L8 reads SharedSemBank (#2)  ·  1.5× Wider ReLU² FFNs (or Kora-MoE experts)</text>
-<rect x="56" y="250" width="428" height="62" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.8"/>
-<text x="270.0" y="276.0" fill="#059669" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Late Memory Fusion (L11–L12)</text>
-<text x="270.0" y="297.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Static Engram Injection #2 (L12)  +  SharedSemBank Read #3 (L12)</text>
-<rect x="56" y="154" width="428" height="70" rx="8" fill="#ffffff" stroke="#1d6fb8" stroke-width="1.8"/>
-<text x="270.0" y="176.5" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Upper Decoder Blocks (×3, L13–L15)</text>
-<text x="270.0" y="197.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Optional mirrored U-Net skips (L0..5 → L11..6) &amp; token-dependent Value Residual</text>
-<text x="270.0" y="212.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Outputs multi-stream hidden states + depth checkpoints</text>
-<path d="M 270,574 L 270,484" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<path d="M 270,422 L 270,400" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<path d="M 270,336 L 270,314" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<path d="M 270,250 L 270,226" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<rect x="548" y="128" width="284" height="108" rx="8" fill="#e8f2fc" stroke="#1d6fb8" stroke-width="2.0"/>
-<text x="690.0" y="161.75" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle">DepthRoute + Final Norm</text>
-<text x="690.0" y="183.25" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Aggregates multi-layer checkpoints</text>
-<text x="690.0" y="198.75" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Collapses mHC streams → h_final</text>
-<text x="690.0" y="214.25" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Applies Final RMSNorm</text>
-<path d="M 484,184 L 546,184" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<rect x="548" y="274" width="284" height="212" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.6"/>
-<text x="690" y="300" fill="#059669" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800" text-anchor="middle">Shared Semantic Bank</text>
-<text x="690" y="320" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="middle">SharedSemBank  ·  4 × 128 × 128</text>
-<rect x="566" y="336" width="248" height="56" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.4"/>
-<text x="690.0" y="358.5" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Latin-Square XOR Addressing</text>
-<text x="690.0" y="379.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Score(i, j) + u · cos(q1, q2, i ⊕ j)</text>
-<rect x="566" y="406" width="248" height="62" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.4"/>
-<text x="690.0" y="424.0" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Loss-Free EMA Balancing</text>
-<text x="690.0" y="445.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">0.00% dead slots across training</text>
-<text x="690.0" y="460.0" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">One shared table read at L4, L8, L12</text>
-<path d="M 548,367 L 486,367" fill="none" stroke="#059669" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-g)"/>
-<path d="M 548,367 L 530,367 L 530,452 L 486,452" fill="none" stroke="#059669" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-g)"/>
-<path d="M 548,367 L 530,367 L 530,286 L 486,286" fill="none" stroke="#059669" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-g)"/>
-<rect x="548" y="540" width="284" height="174" rx="10" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.6"/>
-<text x="690" y="566" fill="#059669" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800" text-anchor="middle">Static Engram Tables</text>
-<text x="690" y="586" fill="#475569" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="middle">O(1) Hash Lookup  ·  0 Attention Cost</text>
-<rect x="566" y="602" width="248" height="94" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.4"/>
-<text x="690.0" y="628.5" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">Bigram &amp; Trigram Memory</text>
-<text x="690.0" y="649.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Bigram table:  262,144 × 64</text>
-<text x="690.0" y="664.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Trigram table: 131,072 × 64</text>
-<text x="690.0" y="679.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Injected at L2 (early) &amp; L12 (late)</text>
-<path d="M 548,604 L 486,604" fill="none" stroke="#059669" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-g)"/>
-<path d="M 548,604 L 514,604 L 514,266 L 486,266" fill="none" stroke="#059669" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5,4" marker-end="url(#arr-g)"/>
-<rect x="548" y="748" width="796" height="96" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
-<text x="568" y="774" fill="#6d28d9" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="800" text-anchor="start">Zero-Inference-Cost Training Engine  (NorMuon + Cautious Weight Decay)</text>
-<text x="568" y="798" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="500" text-anchor="start">•  Row-normalized Newton-Schulz Muon (NorMuon) + sign-gated Cautious Weight Decay on all trunk matrices</text>
-<text x="568" y="822" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" text-anchor="start">•  Cuts 131.8M-token Mix BPB by −0.0189 (0.9800 vs 1.0377 Standard Transformer) with 0 extra inference params, KV, or latency</text>
-<rect x="876" y="108" width="456" height="86" rx="8" fill="#1e293b" stroke="#1e293b" stroke-width="1.8"/>
-<text x="1104.0" y="138.5" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle">Calibrated Output Distribution  (LM Head ⊕ CopyDoc)</text>
-<text x="1104.0" y="160.0" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">P(y)  =  (1 − λ) · P_LM(h)  +  λ · P_CopyDoc(context)</text>
-<text x="1104.0" y="175.5" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Tied output projection  ·  Exact calibrated token probabilities</text>
-<path d="M 832,152 L 874,152" fill="none" stroke="#334155" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr)"/>
-<rect x="876" y="224" width="456" height="240" rx="10" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.6"/>
-<text x="894" y="248" fill="#d97706" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="800" text-anchor="start">Dynamic Context Copy &amp; Guard</text>
-<text x="1316" y="248" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="end">0.25 MiB pointer KV</text>
-<rect x="894" y="266" width="420" height="80" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
-<text x="1104.0" y="293.5" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">CopyDoc Pointer + Witness Alignment</text>
-<text x="1104.0" y="314.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Causal attention over tokens in current document (BOS-isolated)</text>
-<text x="1104.0" y="329.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">1-token &amp; 2-token match bonuses  ·  −17% Repeat-Rare BPB vs Transformer</text>
-<rect x="894" y="366" width="420" height="80" rx="8" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
-<text x="1104.0" y="393.5" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">ConfidenceGuard  (Calibrated Residual Gate λ)</text>
-<text x="1104.0" y="414.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Gates copy weight λ from base LM confidence + pointer entropy</text>
-<text x="1104.0" y="429.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Optional 16-byte online Bayesian guard (+0.91 ≤ +1.0 bit regret bound)</text>
-<path d="M 832,198 L 854,198 L 854,306 L 892,306" fill="none" stroke="#d97706" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-a)"/>
-<path d="M 1104,346 L 1104,364" fill="none" stroke="#d97706" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-a)"/>
-<path d="M 1314,406 L 1356,406 L 1356,152 L 1334,152" fill="none" stroke="#d97706" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-a)"/>
-<rect x="1344" y="270" width="24" height="22" rx="4" fill="#ffffff" stroke="#d97706" stroke-width="1.2"/>
-<text x="1356" y="285" fill="#d97706" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="800" text-anchor="middle">λ</text>
-<rect x="876" y="492" width="456" height="222" rx="10" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1.4"/>
-<text x="894" y="516" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="800" text-anchor="start">Speculative Multi-Token Prediction (MTP)</text>
-<text x="1316" y="516" fill="#64748b" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" text-anchor="end">k=1 or tied k=2</text>
-<rect x="894" y="534" width="420" height="72" rx="8" fill="#ffffff" stroke="#1d6fb8" stroke-width="1.6"/>
-<text x="1104.0" y="557.5" fill="#1d6fb8" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Tied MTP Draft Block</text>
-<text x="1104.0" y="578.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Fuses final hidden state + token embedding → proposes t+2 (and t+3)</text>
-<text x="1104.0" y="593.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Dedicated 1 MiB draft KV cache  ·  Same tied LM head</text>
-<rect x="894" y="624" width="420" height="72" rx="8" fill="#ffffff" stroke="#1d6fb8" stroke-width="1.6"/>
-<text x="1104.0" y="647.5" fill="#0f172a" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">Bit-Exact Verifier &amp; Transactional Rollback (kora-rs)</text>
-<text x="1104.0" y="668.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">88%–94% acceptance on real checkpoints  ·  Rewinds KV, Canon &amp; CopyDoc</text>
-<text x="1104.0" y="683.5" fill="#475569" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" font-weight="500" text-anchor="middle">Up to 749 tok/s (B1) / 25,544 tok/s (B64) on G4  ·  519 tok/s CPU Q4</text>
-<path d="M 832,214 L 846,214 L 846,570 L 892,570" fill="none" stroke="#1d6fb8" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
-<path d="M 1104,606 L 1104,622" fill="none" stroke="#1d6fb8" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" marker-end="url(#arr-b)"/>
+<rect width="1000" height="666" fill="#ffffff"/>
+<text x="32" y="45" font-size="22" fill="#17212b" font-weight="700">The Kora Architecture</text>
+<text x="32" y="68" font-size="13" fill="#3b4855">Sixteen decoder layers around a tri-memory stack. Blue marks computation, green marks memory, charcoal is the output.</text>
+<rect x="24" y="84" width="952" height="558" rx="8" fill="#f7f9fc"/>
+<rect x="42" y="116" width="288" height="270" rx="5" fill="#e9eef4"/>
+<text x="314" y="140" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">13 layers</text>
+<text x="58" y="140" font-size="14" fill="#17212b" font-weight="600">Core Stack</text>
+<rect x="42" y="412" width="288" height="138" rx="5" fill="#e9eef4"/>
+<text x="314" y="436" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">3 layers</text>
+<text x="58" y="436" font-size="14" fill="#17212b" font-weight="600">Early Stack</text>
+<rect x="118" y="576" width="196" height="46" rx="4" fill="#dbe3eb"/>
+<text x="216" y="596" font-size="14" fill="#17212b" font-weight="600" text-anchor="middle">Input Embedding</text>
+<text x="216" y="612" font-size="11" fill="#5c6b7a" text-anchor="middle">32,768-token byte-level BPE</text>
+<path d="M216,576 L216,534" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M216,500 L216,484" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a1)"/>
+<path d="M216,450 L216,370" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M216,336 L216,320" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a1)"/>
+<path d="M216,198 L216,188" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a2)"/>
+<path d="M216,242 L216,232" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a2)"/>
+<path d="M216,286 L216,276" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a2)"/>
+<rect x="118" y="154" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="175.68" font-size="13" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<rect x="118" y="198" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="219.68" font-size="13" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<rect x="118" y="242" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="263.68" font-size="13" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<rect x="118" y="286" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="300" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<text x="216" y="315" font-size="10.5" fill="#13865b" text-anchor="middle">+ memory read · L4, L8, L12</text>
+<rect x="118" y="336" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="357.68" font-size="13" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<rect x="118" y="450" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="464" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<text x="216" y="479" font-size="10.5" fill="#13865b" text-anchor="middle">+ Static Engram inject</text>
+<rect x="118" y="500" width="196" height="34" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="216" y="521.68" font-size="13" fill="#1d74c6" font-weight="600" text-anchor="middle">Kora Block</text>
+<path d="M112,154 L106,154 L106,320 L112,320" fill="none" stroke="#1d74c6" stroke-width="1.3"/>
+<text x="98" y="238" font-size="13" fill="#1d74c6" font-weight="700" text-anchor="end">× 3</text>
+<text x="98" y="253" font-size="11" fill="#5c6b7a" text-anchor="end">L4–L15</text>
+<text x="98" y="357" font-size="11" fill="#5c6b7a" text-anchor="end">L3</text>
+<text x="98" y="471" font-size="11" fill="#5c6b7a" text-anchor="end">L2</text>
+<path d="M112,500 L106,500 L106,534 L112,534" fill="none" stroke="#1d74c6" stroke-width="1.3"/>
+<text x="98" y="517" font-size="13" fill="#1d74c6" font-weight="700" text-anchor="end">× 2</text>
+<text x="98" y="532" font-size="11" fill="#5c6b7a" text-anchor="end">L0–L1</text>
+<rect x="360" y="264" width="192" height="78" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="456" y="292" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">Shared Semantic Bank</text>
+<text x="456" y="307.5" font-size="11" fill="#5c6b7a" text-anchor="middle">Latin-Square XOR · 4×128×128</text>
+<text x="456" y="323" font-size="11" fill="#5c6b7a" text-anchor="middle">0% dead slots</text>
+<rect x="360" y="428" width="192" height="78" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="456" y="456" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">Static Engram Tables</text>
+<text x="456" y="471.5" font-size="11" fill="#5c6b7a" text-anchor="middle">262K×64 · 131K×64</text>
+<text x="456" y="487" font-size="11" fill="#5c6b7a" text-anchor="middle">injected at L2 · L12</text>
+<path d="M360,297 L314,297" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a3)"/>
+<path d="M360,440 L345,440 L345,309 L314,309" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a3)"/>
+<path d="M360,467 L314,467" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a3)"/>
+<rect x="584" y="116" width="374" height="42" rx="3" fill="#212b34" stroke="#212b34" stroke-width="1"/>
+<text x="771" y="142" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">Calibrated Output</text>
+<rect x="584" y="182" width="374" height="230" rx="5" fill="#e9eef4"/>
+<text x="942" y="206" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">calibrated copy</text>
+<text x="600" y="206" font-size="14" fill="#17212b" font-weight="600">Output Head</text>
+<rect x="584" y="436" width="374" height="186" rx="5" fill="#e9eef4"/>
+<text x="942" y="460" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">k = 1 or 2</text>
+<text x="600" y="460" font-size="14" fill="#17212b" font-weight="600">Speculative MTP</text>
+<path d="M216,154 L216,100 L568,100 L568,374 L598,374" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M648,354 L648,328" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M807,354 L807,328" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M648,290 L648,264" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M746,290 L746,264" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a4)"/>
+<path d="M860,290 L860,264" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a4)"/>
+<path d="M808,243 L778,243" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#arch-a3)"/>
+<text x="793" y="237" font-size="12" fill="#13865b" font-weight="700" text-anchor="middle">λ</text>
+<text x="654" y="281" font-size="10.5" fill="#5c6b7a">P<tspan dy="3.15" font-size="7.56">LM</tspan></text>
+<text x="752" y="281" font-size="10.5" fill="#5c6b7a">P<tspan dy="3.15" font-size="7.56">copy</tspan></text>
+<path d="M720,222 L720,158" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M770,394 L770,476" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<path d="M770,520 L770,548" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#arch-a0)"/>
+<rect x="598" y="222" width="180" height="42" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="688" y="239.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Calibrated Mix</text>
+<text x="688" y="255.25" font-size="11" fill="#5c6b7a" text-anchor="middle">(1 − λ)·P<tspan dy="3.3" font-size="7.92">LM</tspan><tspan dy="-3.3"> + λ·P</tspan><tspan dy="3.3" font-size="7.92">copy</tspan></text>
+<rect x="808" y="222" width="136" height="42" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="876" y="239.75" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">ConfidenceGuard</text>
+<text x="876" y="255.25" font-size="11" fill="#5c6b7a" text-anchor="middle">confidence gate</text>
+<rect x="598" y="290" width="100" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="648" y="313.5" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">LM Head</text>
+<rect x="714" y="290" width="186" height="38" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="807" y="305.75" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">CopyDoc Pointer</text>
+<text x="807" y="321.25" font-size="11" fill="#5c6b7a" text-anchor="middle">copies from the document</text>
+<rect x="598" y="354" width="346" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="771" y="370.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">DepthRoute + Final RMSNorm</text>
+<text x="771" y="386.25" font-size="11" fill="#5c6b7a" text-anchor="middle">each layer reads earlier depth checkpoints</text>
+<rect x="598" y="476" width="346" height="44" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="771" y="494.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">MTP Draft Head</text>
+<text x="771" y="510.25" font-size="11" fill="#5c6b7a" text-anchor="middle">proposes t+2 (k = 1) or t+2, t+3 (k = 2)</text>
+<rect x="598" y="548" width="346" height="44" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="771" y="566.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Bit-Exact Verifier</text>
+<text x="771" y="582.25" font-size="11" fill="#5c6b7a" text-anchor="middle">accepts drafts or rolls back the caches</text>
 </svg>

@@ -1,478 +1,1027 @@
-"""Generate clean vector SVG architecture diagrams (Light + GitHub Dark) for Kora."""
+#!/usr/bin/env python3
+"""Render Kora's README figures as light and GitHub-dark SVG pairs.
+
+Figures written next to this script:
+
+    kora_architecture_{light,dark}.svg     The Kora architecture
+    kora_block_anatomy_{light,dark}.svg    One decoder layer: Standard Transformer vs Kora
+    kora_vs_transformer_{light,dark}.svg   60.31M-parameter head-to-head at 131.8M tokens
+    kora_learning_curves_{light,dark}.svg  Validation BPB vs tokens and vs GPU wall-clock
+
+All four figures share one design system: a cool-gray stage, borderless panels,
+white cards with hairline strokes, cobalt blue for computation, emerald for
+memory, charcoal for the output endpoint and thin orthogonal connectors.
+
+Every benchmark number comes from benchmarks/kora_v23_512/summary.json and
+bootstrap.json (run arena_v9_512_top4, code digest be153540). The values,
+including the 21 validation probes per model, are embedded below verbatim, so
+the script needs no inputs. `--verify` re-reads those JSON files and checks
+that every embedded value still matches exactly.
+
+Usage:
+    python render_diagrams.py            write the 8 SVG files
+    python render_diagrams.py --verify   check the embedded data, then write
+"""
 
 from __future__ import annotations
 
+import argparse
+import json
+import re
+import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 OUT = Path(__file__).resolve().parent
+BENCH = OUT.parent.parent / "benchmarks" / "kora_v23_512"
 
-THEMES = {
-    "light": {
-        "bg": "#ffffff",
-        "panel": "#f1f5f9",
-        "panel_border": "#cbd5e1",
-        "panel_green": "#ecfdf5",
-        "panel_green_border": "#6ee7b7",
-        "panel_amber": "#fffbeb",
-        "panel_amber_border": "#fcd34d",
-        "panel_purple": "#f5f3ff",
-        "panel_purple_border": "#c4b5fd",
-        "card": "#ffffff",
-        "blue": "#1d6fb8",
-        "blue_soft": "#e8f2fc",
-        "green": "#059669",
-        "green_soft": "#d1fae5",
-        "amber": "#d97706",
-        "amber_soft": "#fef3c7",
-        "purple": "#6d28d9",
-        "slate_fill": "#1e293b",
-        "slate_text": "#f8fafc",
-        "slate_sub": "#cbd5e1",
-        "text": "#0f172a",
-        "muted": "#475569",
-        "subtle": "#64748b",
-        "line": "#334155",
-        "line_green": "#059669",
-        "line_amber": "#d97706",
-        "line_blue": "#1d6fb8",
-        "rail_a": "#2563eb",
-        "rail_b": "#0d9488",
-        "tag_bg": "#e2e8f0",
-        "tag_text": "#1e293b",
+# ---------------------------------------------------------------------------
+# Data. Exact copies from benchmarks/kora_v23_512/summary.json (weighted_bpb,
+# domains.code.bpb, domains.wiki.bpb, rare_bpb, cost.params,
+# cost.matrix_plus_conv_token, cost.logical_layers, train.seconds, train.tokens,
+# train.validation) and bootstrap.json (comparisons.<model>_minus_T0).
+# Never edit by hand; `--verify` proves they still match.
+# ---------------------------------------------------------------------------
+
+ORDER = ("T0", "C0", "C4", "C5")
+RUNS = {
+    "T0": "T0_VanillaTransformer",
+    "C0": "C0_FastUltra",
+    "C4": "C4_NorMuon",
+    "C5": "C5_NorMuon_CWD",
+}
+NAMES = {
+    "T0": "Standard Transformer",
+    "C0": "Kora (Fast Backbone)",
+    "C4": "Kora + NorMuon",
+    "C5": "Kora + NorMuon + CWD",
+}
+
+SUMMARY = {
+    "T0": {
+        "mix": 1.037717385491881,
+        "code": 0.7777583625156779,
+        "wiki": 1.533090555355234,
+        "rare": 0.835023506547433,
+        "params": 60310672,
+        "flops": 138413056,
+        "layers": 12,
+        "seconds": 477.5665115039992,
+        "tokens": 131761154,
     },
-    "dark": {
-        "bg": "#0d1117",
-        "panel": "#161b22",
-        "panel_border": "#30363d",
-        "panel_green": "#0d261e",
-        "panel_green_border": "#238636",
-        "panel_amber": "#271e0d",
-        "panel_amber_border": "#9e6a03",
-        "panel_purple": "#1e1633",
-        "panel_purple_border": "#8957e5",
-        "card": "#0d1117",
-        "blue": "#58a6ff",
-        "blue_soft": "#13233a",
-        "green": "#3fb950",
-        "green_soft": "#102a1d",
-        "amber": "#e3b341",
-        "amber_soft": "#2c2210",
-        "purple": "#bc8cff",
-        "slate_fill": "#21262d",
-        "slate_text": "#f0f6fc",
-        "slate_sub": "#8b949e",
-        "text": "#e6edf3",
-        "muted": "#9ea7b3",
-        "subtle": "#8b949e",
-        "line": "#8b949e",
-        "line_green": "#3fb950",
-        "line_amber": "#e3b341",
-        "line_blue": "#58a6ff",
-        "rail_a": "#58a6ff",
-        "rail_b": "#39d353",
-        "tag_bg": "#21262d",
-        "tag_text": "#c9d1d9",
+    "C0": {
+        "mix": 0.9988215310652757,
+        "code": 0.7295377968237919,
+        "wiki": 1.4590824779756875,
+        "rare": 0.7080448053346371,
+        "params": 60310672,
+        "flops": 119924866,
+        "layers": 12,
+        "seconds": 702.5117016029981,
+        "tokens": 131761154,
+    },
+    "C4": {
+        "mix": 0.9898808434780093,
+        "code": 0.7219504051062885,
+        "wiki": 1.451665468856984,
+        "rare": 0.7021003500369791,
+        "params": 60310672,
+        "flops": 119924866,
+        "layers": 12,
+        "seconds": 707.0852376699986,
+        "tokens": 131761154,
+    },
+    "C5": {
+        "mix": 0.9799675193282935,
+        "code": 0.7136161933089025,
+        "wiki": 1.439878098666697,
+        "rare": 0.6926977431570187,
+        "params": 60310672,
+        "flops": 119924866,
+        "layers": 12,
+        "seconds": 712.1136451759994,
+        "tokens": 131761154,
     },
 }
 
-FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+BOOTSTRAP_DRAWS = 5000
+BOOTSTRAP = {  # delta vs Standard Transformer: (estimate, ci95_low, ci95_high)
+    "C0": {
+        "mix": (-0.0388958544266057, -0.04051481641666892, -0.03711260915229802),
+        "code": (-0.04822056569188593, -0.05176563921962208, -0.04412454543128565),
+        "wiki": (-0.07400807737954662, -0.07841644023771104, -0.06978229927949596),
+        "rare": (-0.12697870121279586, -0.13839798718173257, -0.11776443383875736),
+    },
+    "C4": {
+        "mix": (-0.047836542013872, -0.049518302464739185, -0.0460831926122022),
+        "code": (-0.055807957409389375, -0.05883379999069449, -0.05244974170019369),
+        "wiki": (-0.08142508649824998, -0.08545880893109621, -0.07745905280756975),
+        "rare": (-0.13292315651045383, -0.14434707319130594, -0.12354039392670804),
+    },
+    "C5": {
+        "mix": (-0.05774986616358779, -0.059503858256123525, -0.055855511389317936),
+        "code": (-0.0641421692067754, -0.0673885331672865, -0.0606686698861866),
+        "wiki": (-0.09321245668853706, -0.09764876879508938, -0.08887206102003363),
+        "rare": (-0.14232576339041425, -0.15385552080163012, -0.132944607423436),
+    },
+}
+
+CURVES = {  # train.validation probes: (step, tokens, seconds, mix_bpb)
+    "T0": (
+        (0, 0, 2.589124129000993, 3.4479547223631792),
+        (536, 6586368, 28.551006483998208, 1.8579945229466879),
+        (1073, 13185024, 52.19374860899916, 1.5175257012749002),
+        (1609, 19771392, 75.79240501399909, 1.3969542316013144),
+        (2145, 26357760, 99.40985341499982, 1.336823000750775),
+        (2682, 32956416, 123.0813428529982, 1.3140853479122698),
+        (3218, 39542784, 146.71267537099993, 1.2845080635056143),
+        (3754, 46129152, 170.33435057099996, 1.2527861383280294),
+        (4291, 52727808, 193.98800907300028, 1.2435874107083558),
+        (4827, 59314176, 217.60367799400046, 1.2140112469533624),
+        (5364, 65912832, 241.26809975500146, 1.1974645733016742),
+        (5900, 72499200, 264.88582743499865, 1.1872714862841687),
+        (6436, 79085568, 288.50957935399856, 1.1631011379645124),
+        (6973, 85684224, 312.1705556650013, 1.1414183004799128),
+        (7509, 92270592, 335.78471112699845, 1.1309613726035794),
+        (8045, 98856960, 359.3920736500004, 1.109691231928677),
+        (8582, 105455616, 383.05630286000087, 1.0951052565823556),
+        (9118, 112041984, 406.6806304890015, 1.0829247752500004),
+        (9654, 118628352, 430.3024060889984, 1.07145627557716),
+        (10191, 125227008, 453.9627947100016, 1.0585420592993688),
+        (10727, 131761154, 477.5662257440017, 1.0566032187238086),
+    ),
+    "C0": (
+        (0, 0, 0.6800613279992831, 2.7181043983564774),
+        (536, 6586368, 40.46716688000015, 1.5150010359770187),
+        (1073, 13185024, 75.33634404599798, 1.3477432837337353),
+        (1609, 19771392, 110.12882870899921, 1.2762814530714366),
+        (2145, 26357760, 144.92980236099902, 1.2379586259789543),
+        (2682, 32956416, 179.79880432699792, 1.2162149192831593),
+        (3218, 39542784, 214.6231606029978, 1.1975973972594436),
+        (3754, 46129152, 249.43384106200028, 1.1722265912164738),
+        (4291, 52727808, 284.2975549490002, 1.1622130080879434),
+        (4827, 59314176, 319.1075522489991, 1.1423107973328865),
+        (5364, 65912832, 353.98036780399707, 1.1251403884525562),
+        (5900, 72499200, 388.783962194997, 1.114944057273013),
+        (6436, 79085568, 423.5973102629978, 1.0994610631084814),
+        (6973, 85684224, 458.5383456829986, 1.0844081418572886),
+        (7509, 92270592, 493.46370743700027, 1.0733284570042303),
+        (8045, 98856960, 528.3493176419979, 1.0589040741911493),
+        (8582, 105455616, 563.2190153789998, 1.0466648874994087),
+        (9118, 112041984, 598.0306634730005, 1.0372675068468695),
+        (9654, 118628352, 632.844456306997, 1.026495797622814),
+        (10191, 125227008, 667.7154733940006, 1.0208484774372513),
+        (10727, 131761154, 702.5113743529982, 1.0177263497762141),
+    ),
+    "C4": (
+        (0, 0, 0.5817590899969218, 2.7181043983564774),
+        (536, 6586368, 40.71154161099912, 1.504825025646852),
+        (1073, 13185024, 75.79427192599906, 1.33816684506901),
+        (1609, 19771392, 110.80202104299678, 1.263032028769253),
+        (2145, 26357760, 145.8302764509972, 1.2258377477968836),
+        (2682, 32956416, 180.91797810599746, 1.2070148407320733),
+        (3218, 39542784, 215.9466201039977, 1.1861640119832606),
+        (3754, 46129152, 250.96825585299666, 1.164094358078902),
+        (4291, 52727808, 286.04497068099954, 1.1550884440039675),
+        (4827, 59314176, 321.0622523509992, 1.1327084494912898),
+        (5364, 65912832, 356.19565354599763, 1.1195287240403113),
+        (5900, 72499200, 391.32371606099696, 1.1074390658502076),
+        (6436, 79085568, 426.45511116599664, 1.0929849806279943),
+        (6973, 85684224, 461.640649039, 1.075050982277745),
+        (7509, 92270592, 496.7529959179992, 1.0646794766826775),
+        (8045, 98856960, 531.868914085997, 1.0477056470142498),
+        (8582, 105455616, 566.9823573149988, 1.0386584797580938),
+        (9118, 112041984, 602.001442034998, 1.028210386441091),
+        (9654, 118628352, 637.0147735969986, 1.0150804935875994),
+        (10191, 125227008, 672.0850522049986, 1.0094577466485135),
+        (10727, 131761154, 707.0849183799983, 1.0065965745666303),
+    ),
+    "C5": (
+        (0, 0, 0.5924998959999357, 2.7181043983564774),
+        (536, 6586368, 41.03423583100084, 1.50491266915131),
+        (1073, 13185024, 76.39946202400097, 1.3339010784614176),
+        (1609, 19771392, 111.68737025500013, 1.2566080883559707),
+        (2145, 26357760, 146.98940754200157, 1.2120896842558504),
+        (2682, 32956416, 182.362103473999, 1.1909253750486992),
+        (3218, 39542784, 217.66937189999953, 1.1683148788851956),
+        (3754, 46129152, 252.97235298799933, 1.142329173522714),
+        (4291, 52727808, 288.33064816200203, 1.1314079485264212),
+        (4827, 59314176, 323.63003154000035, 1.1103640293554309),
+        (5364, 65912832, 358.9928738039998, 1.0971368743557903),
+        (5900, 72499200, 394.2826870839999, 1.08584861581281),
+        (6436, 79085568, 429.58197609299896, 1.0658716637659595),
+        (6973, 85684224, 464.93922121799915, 1.0536022350907555),
+        (7509, 92270592, 500.2293287579996, 1.0436612365673714),
+        (8045, 98856960, 535.5114671699994, 1.0302641097277339),
+        (8582, 105455616, 570.8691537750019, 1.0196574654742983),
+        (9118, 112041984, 606.1648216440008, 1.0120593085029426),
+        (9654, 118628352, 641.4652618520013, 1.0034449173054245),
+        (10191, 125227008, 676.8212578070015, 0.9972154999404667),
+        (10727, 131761154, 712.1133082870001, 0.9946983586028857),
+    ),
+}
+
+# ---------------------------------------------------------------------------
+# Design tokens
+# ---------------------------------------------------------------------------
+
+THEMES = {
+    "light": {
+        "canvas": "#ffffff",
+        "stage": "#f7f9fc",
+        "panel": "#e9eef4",
+        "band": "#dbe3eb",
+        "card": "#ffffff",
+        "ink": "#17212b",
+        "ink2": "#3b4855",
+        "ink3": "#5c6b7a",
+        "line": "#29343f",
+        "neutral": "#8a97a5",
+        "hair": "#e4e9ef",
+        "axis": "#aeb8c3",
+        "blue": "#1d74c6",
+        "blue_fill": "#edf4fc",
+        "green": "#13865b",
+        "green_fill": "#e9f6f0",
+        "endpoint": "#212b34",
+        "endpoint_stroke": "#212b34",
+        "on_endpoint": "#ffffff",
+        "on_endpoint2": "#b9c4ce",
+        "series": {"T0": "#3e4a57", "C0": "#8bb7e2", "C4": "#5797d6", "C5": "#1d74c6"},
+    },
+    "dark": {
+        "canvas": "#0d1117",
+        "stage": "#10161e",
+        "panel": "#161c26",
+        "band": "#1d2531",
+        "card": "#0f141b",
+        "ink": "#e6edf3",
+        "ink2": "#b6c0ca",
+        "ink3": "#8b98a6",
+        "line": "#8e9bab",
+        "neutral": "#5d6a79",
+        "hair": "#1f2731",
+        "axis": "#3b4654",
+        "blue": "#58a6ff",
+        "blue_fill": "#0f2238",
+        "green": "#3fb978",
+        "green_fill": "#0f211b",
+        "endpoint": "#29323f",
+        "endpoint_stroke": "#3c4757",
+        "on_endpoint": "#f0f6fc",
+        "on_endpoint2": "#a9b5c1",
+        "series": {"T0": "#b1bac4", "C0": "#2f66a0", "C4": "#3e87d6", "C5": "#58a6ff"},
+    },
+}
+
+FONT_STACK = '-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif'
+MINUS = "\u2212"
+
+# Conservative advance widths per 1000 em: the wider of Segoe UI and Arial
+# (bold: the widest of Segoe UI Semibold, Segoe UI Bold and Arial Bold). Used
+# only to prove at render time that every label fits inside its box.
+_GLYPHS = ' !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u2013\u2014\u2212\xd7\xb7\u2192\u2190\u2191\u2193\u03bb\xb2\xb3\u2295\u2264\u2265\u2016\u2082\u2026\u2019\u0394\u221a\u2211\u2248\xb1'
+_W_REG = [278, 284, 392, 591, 556, 889, 800, 230, 333, 333, 417, 684, 278, 400, 278, 390, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 684, 684, 684, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 898, 748, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 302, 379, 302, 684, 556, 333, 556, 588, 500, 589, 556, 313, 589, 566, 242, 242, 500, 242, 861, 566, 586, 588, 589, 348, 500, 339, 566, 500, 723, 500, 500, 500, 334, 260, 334, 684, 556, 1000, 684, 684, 333, 1000, 1000, 500, 500, 500, 366, 366, 750, 685, 685, 459, 750, 1000, 229, 668, 650, 713, 685, 684]
+_W_BOLD = [278, 333, 493, 592, 575, 889, 850, 293, 369, 369, 455, 707, 278, 404, 278, 443, 575, 575, 575, 575, 576, 575, 575, 575, 575, 575, 333, 333, 707, 707, 707, 611, 975, 722, 722, 722, 737, 667, 611, 778, 766, 317, 556, 722, 611, 957, 790, 778, 667, 778, 722, 667, 611, 723, 667, 1005, 667, 667, 611, 369, 436, 369, 707, 556, 333, 556, 620, 556, 619, 556, 383, 619, 611, 284, 284, 559, 284, 916, 611, 611, 620, 619, 398, 556, 389, 611, 556, 797, 556, 556, 500, 389, 326, 389, 707, 556, 1000, 707, 707, 333, 1000, 1000, 500, 500, 556, 404, 404, 750, 708, 708, 596, 750, 1000, 290, 719, 650, 713, 708, 707]
+_REG = dict(zip(_GLYPHS, _W_REG))
+_BOLD = dict(zip(_GLYPHS, _W_BOLD))
+_SAFETY = 1.04  # headroom for wider system fonts such as SF Pro
+_RICH = re.compile(r"([_^])\{([^}]*)\}")
 
 
-def svg_header(w: int, h: int, c: dict[str, str]) -> list[str]:
-    return [
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">',
-        "<defs>",
-        f'  <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{c["line"]}"/></marker>',
-        f'  <marker id="arr-g" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{c["line_green"]}"/></marker>',
-        f'  <marker id="arr-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{c["line_amber"]}"/></marker>',
-        f'  <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{c["line_blue"]}"/></marker>',
-        "</defs>",
-        f'<rect width="{w}" height="{h}" fill="{c["bg"]}" rx="12"/>',
-    ]
+class LayoutError(RuntimeError):
+    """A label would not fit where the layout puts it."""
 
 
-def rect(x: float, y: float, w: float, h: float, fill: str, stroke: str = "none", sw: float = 1.5, rx: float = 8, dash: str = "") -> str:
-    d = f' stroke-dasharray="{dash}"' if dash else ""
-    return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"{d}/>'
+def parse_rich(s: str) -> list[tuple[str, str]]:
+    """Split 'P_{LM} + x^{2}' into (text, kind) runs; kind is '', 'sub' or 'sup'."""
+    runs, pos = [], 0
+    for m in _RICH.finditer(s):
+        if m.start() > pos:
+            runs.append((s[pos:m.start()], ""))
+        runs.append((m.group(2), "sub" if m.group(1) == "_" else "sup"))
+        pos = m.end()
+    if pos < len(s):
+        runs.append((s[pos:], ""))
+    return runs
 
 
-def text(x: float, y: float, s: str, fill: str, size: int = 13, weight: str = "400", anchor: str = "start", mono: bool = False) -> str:
-    ff = MONO if mono else FONT
-    return f'<text x="{x}" y="{y}" fill="{fill}" font-family="{ff}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}">{escape(s)}</text>'
+def text_width(s: str, size: float, weight: int = 400) -> float:
+    table = _BOLD if weight >= 600 else _REG
+    total = 0.0
+    for chunk, kind in parse_rich(s):
+        scale = 0.72 if kind else 1.0
+        total += sum(table.get(ch, 640) for ch in chunk) * size * scale / 1000
+    return total * _SAFETY
 
 
-def line_path(pts: list[tuple[float, float]], color: str, marker: str = "arr", sw: float = 2.0, dash: str = "") -> str:
-    d = "M " + " L ".join(f"{x},{y}" for x, y in pts)
-    da = f' stroke-dasharray="{dash}"' if dash else ""
-    me = f' marker-end="url(#{marker})"' if marker else ""
-    return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{sw}" stroke-linejoin="round" stroke-linecap="round"{da}{me}/>'
+def num(v: float) -> str:
+    """Compact SVG number."""
+    out = f"{v:.2f}".rstrip("0").rstrip(".")
+    return "0" if out in ("-0", "") else out
 
 
-def card(parts: list[str], x: float, y: float, w: float, h: float, title: str, lines: list[str], fill: str, border: str, title_color: str, sub_color: str, title_size: int = 14, sub_size: int = 11.5, sw: float = 1.8) -> None:
-    parts.append(rect(x, y, w, h, fill, border, sw=sw, rx=8))
-    cx = x + w / 2
-    if not lines:
-        parts.append(text(cx, y + h / 2 + 5, title, title_color, size=title_size, weight="700", anchor="middle"))
-        return
-    total_h = title_size + 6 + len(lines) * (sub_size + 4)
-    y0 = y + (h - total_h) / 2 + title_size - 1
-    parts.append(text(cx, y0, title, title_color, size=title_size, weight="700", anchor="middle"))
-    for i, ln in enumerate(lines):
-        parts.append(text(cx, y0 + 8 + (i + 1) * (sub_size + 4) - 2, ln, sub_color, size=int(sub_size), weight="500", anchor="middle"))
+def signed(v: float, digits: int) -> str:
+    out = f"{v:.{digits}f}"
+    return out.replace("-", MINUS)
 
 
-def build_kora_architecture(theme: str) -> str:
-    c = THEMES[theme]
-    W, H = 1380, 880
-    p = svg_header(W, H, c)
+# ---------------------------------------------------------------------------
+# SVG writer
+# ---------------------------------------------------------------------------
 
-    # Title banner
-    p.append(text(36, 44, "The Kora Architecture", c["text"], size=26, weight="800"))
-    p.append(text(36, 68, "Tri-Memory Stack  ·  Multi-Stream Hyper-Connections (mHC)  ·  CopyDoc Pointer  ·  Bit-Exact Speculative MTP", c["muted"], size=13, weight="500"))
-    p.append(text(W - 36, 44, "KORA v2.3  /  SYSTEM OVERVIEW", c["blue"], size=12, weight="700", anchor="end", mono=True))
-    p.append(f'<line x1="36" y1="84" x2="{W - 36}" y2="84" stroke="{c["panel_border"]}" stroke-width="1"/>')
 
-    # =========================================================================
-    # LEFT COLUMN: Input -> Early Stack -> Core Multi-Stream Stack (bottom -> top)
-    # =========================================================================
-    # 1. Input Embedding (bottom left)
-    card(
-        p, 36, 766, 468, 78,
-        "Input Embedding",
-        ["Byte-level BPE (32K vocab)  ·  Isolated Digits  ·  BOS Document Mask"],
-        c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=15, sub_size=11.5
-    )
+class Svg:
+    def __init__(self, key: str, width: int, height: int, theme: str, title: str, desc: str):
+        self.key, self.w, self.h = key, width, height
+        self.c = THEMES[theme]
+        self.title, self.desc = title, desc
+        self.items: list[str] = []
+        self.markers: dict[tuple[str, float], str] = {}
+        self.clips: list[str] = []
 
-    # 2. Early Stack panel (L0 - L2)
-    p.append(rect(36, 534, 468, 200, c["panel"], c["panel_border"], sw=1.2, rx=10))
-    p.append(text(52, 558, "Early Decoder Stack", c["text"], size=14, weight="700"))
-    p.append(text(488, 558, "L0–L2  ·  3 layers", c["subtle"], size=11, weight="600", anchor="end", mono=True))
+    # -- defs ---------------------------------------------------------------
+    def marker(self, color: str, size: float) -> str:
+        key = (color, size)
+        if key not in self.markers:
+            self.markers[key] = f"{self.key}-a{len(self.markers)}"
+        return self.markers[key]
 
-    card(
-        p, 56, 658, 428, 60,
-        "Kora Multi-Stream Blocks (×2, L0–L1)",
-        ["2/4-stream mHC  ·  BOS-Causal CanonConv (k=4)  ·  GQA + 50% pRoPE  ·  ReLU² FFN"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=13, sub_size=11
-    )
-    card(
-        p, 56, 574, 428, 60,
-        "Static Engram Injection #1 (L2)",
-        ["Gated bigram + trigram lookup fused into residual streams before L2 block"],
-        c["card"], c["green"], c["green"], c["muted"], title_size=13, sub_size=11
-    )
-    # Arrows: Input -> Early L0-L1 -> L2
-    p.append(line_path([(270, 766), (270, 720)], c["line"], "arr"))
-    p.append(line_path([(270, 658), (270, 636)], c["line"], "arr"))
+    def clip(self, x: float, y: float, w: float, h: float) -> str:
+        cid = f"{self.key}-c{len(self.clips)}"
+        self.clips.append(
+            f'<clipPath id="{cid}"><rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}"/></clipPath>'
+        )
+        return cid
 
-    # 3. Core Multi-Stream Stack panel (L3 - L15)
-    p.append(rect(36, 108, 468, 394, c["panel"], c["panel_border"], sw=1.2, rx=10))
-    p.append(text(52, 132, "Core Multi-Stream Stack", c["text"], size=14, weight="700"))
-    p.append(text(488, 132, "L3–L15  ·  13 layers", c["subtle"], size=11, weight="600", anchor="end", mono=True))
+    # -- primitives ---------------------------------------------------------
+    def rect(self, x, y, w, h, fill, stroke=None, sw=1.0, rx=0.0, dash=None):
+        a = f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="{num(h)}"'
+        if rx:
+            a += f' rx="{num(rx)}"'
+        a += f' fill="{fill}"'
+        if stroke:
+            a += f' stroke="{stroke}" stroke-width="{num(sw)}"'
+            if dash:
+                a += f' stroke-dasharray="{dash}"'
+        self.items.append(a + "/>")
 
-    card(
-        p, 56, 422, 428, 60,
-        "Semantic Read #1 + Blocks (L3–L5)",
-        ["L4 reads SharedSemBank via Latin-Square XOR (i ⊕ j)  ·  Broadcast to all mHC streams"],
-        c["card"], c["green"], c["green"], c["muted"], title_size=13, sub_size=11
-    )
-    card(
-        p, 56, 336, 428, 62,
-        "Middle Multi-Stream Stack (L6–L10)",
-        ["L8 reads SharedSemBank (#2)  ·  1.5× Wider ReLU² FFNs (or Kora-MoE experts)"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=13, sub_size=11
-    )
-    card(
-        p, 56, 250, 428, 62,
-        "Late Memory Fusion (L11–L12)",
-        ["Static Engram Injection #2 (L12)  +  SharedSemBank Read #3 (L12)"],
-        c["card"], c["green"], c["green"], c["muted"], title_size=13, sub_size=11
-    )
-    card(
-        p, 56, 154, 428, 70,
-        "Upper Decoder Blocks (×3, L13–L15)",
-        ["Optional mirrored U-Net skips (L0..5 → L11..6) & token-dependent Value Residual",
-         "Outputs multi-stream hidden states + depth checkpoints"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=13, sub_size=11
-    )
+    def circle(self, cx, cy, r, fill, stroke=None, sw=1.0):
+        a = f'<circle cx="{num(cx)}" cy="{num(cy)}" r="{num(r)}" fill="{fill}"'
+        if stroke:
+            a += f' stroke="{stroke}" stroke-width="{num(sw)}"'
+        self.items.append(a + "/>")
 
-    # Vertical arrows inside Core Stack & Early -> Core
-    p.append(line_path([(270, 574), (270, 484)], c["line"], "arr"))
-    p.append(line_path([(270, 422), (270, 400)], c["line"], "arr"))
-    p.append(line_path([(270, 336), (270, 314)], c["line"], "arr"))
-    p.append(line_path([(270, 250), (270, 226)], c["line"], "arr"))
+    def path(self, pts, color, sw=1.4, arrow=None, dash=None, join="miter", cap="butt", clip=None, opacity=None):
+        d = "M" + " L".join(f"{num(x)},{num(y)}" for x, y in pts)
+        a = f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{num(sw)}"'
+        if join != "miter":
+            a += f' stroke-linejoin="{join}"'
+        if cap != "butt":
+            a += f' stroke-linecap="{cap}"'
+        if dash:
+            a += f' stroke-dasharray="{dash}"'
+        if opacity is not None:
+            a += f' stroke-opacity="{num(opacity)}"'
+        if arrow:
+            a += f' marker-end="url(#{self.marker(color, arrow)})"'
+        if clip:
+            a += f' clip-path="url(#{clip})"'
+        self.items.append(a + "/>")
 
-    # =========================================================================
-    # CENTER COLUMN: DepthRoute (top) | SharedSemBank (mid) | Static Engram (low) | Optimizer (bottom)
-    # =========================================================================
-    # 1. DepthRoute + Final RMSNorm (top center)
-    card(
-        p, 548, 128, 284, 108,
-        "DepthRoute + Final Norm",
-        ["Aggregates multi-layer checkpoints",
-         "Collapses mHC streams → h_final",
-         "Applies Final RMSNorm"],
-        c["blue_soft"], c["blue"], c["blue"], c["text"], title_size=14, sub_size=11.5, sw=2.0
-    )
-    # Arrow Core Stack top -> DepthRoute
-    p.append(line_path([(484, 184), (546, 184)], c["line"], "arr"))
+    def text(self, x, y, s, size, fill, weight=400, anchor="start", max_w=None, tabular=False, halo=None):
+        """Draw a label; `halo` paints a surface-colored outline so gridlines stop short of the glyphs."""
+        width = text_width(s, size, weight)
+        if max_w is not None and width > max_w + 0.01:
+            raise LayoutError(f"{self.key}: {s!r} needs {width:.1f}px, has {max_w:.1f}px")
+        a = f'<text x="{num(x)}" y="{num(y)}" font-size="{num(size)}" fill="{fill}"'
+        if weight != 400:
+            a += f' font-weight="{weight}"'
+        if anchor != "start":
+            a += f' text-anchor="{anchor}"'
+        if tabular:
+            a += ' class="n"'
+        if halo:
+            a += f' stroke="{halo}" stroke-width="4" stroke-linejoin="round" paint-order="stroke"'
+        body, offset = [], 0.0
+        for chunk, kind in parse_rich(s):
+            target = {"": 0.0, "sub": 0.3 * size, "sup": -0.38 * size}[kind]
+            attrs = ""
+            if target != offset:
+                attrs += f' dy="{num(target - offset)}"'
+                offset = target
+            if kind:
+                attrs += f' font-size="{num(size * 0.72)}"'
+            body.append(f"<tspan{attrs}>{escape(chunk)}</tspan>" if attrs else escape(chunk))
+        self.items.append(a + ">" + "".join(body) + "</text>")
+        return width
 
-    # 2. Shared Semantic Bank (mid center — green panel)
-    p.append(rect(548, 274, 284, 212, c["panel_green"], c["panel_green_border"], sw=1.6, rx=10))
-    p.append(text(690, 300, "Shared Semantic Bank", c["green"], size=15, weight="800", anchor="middle"))
-    p.append(text(690, 320, "SharedSemBank  ·  4 × 128 × 128", c["muted"], size=11, weight="600", anchor="middle", mono=True))
-    card(
-        p, 566, 336, 248, 56,
-        "Latin-Square XOR Addressing",
-        ["Score(i, j) + u · cos(q1, q2, i ⊕ j)"],
-        c["card"], c["green"], c["text"], c["muted"], title_size=12, sub_size=11, sw=1.4
-    )
-    card(
-        p, 566, 406, 248, 62,
-        "Loss-Free EMA Balancing",
-        ["0.00% dead slots across training",
-         "One shared table read at L4, L8, L12"],
-        c["card"], c["green"], c["text"], c["muted"], title_size=12, sub_size=11, sw=1.4
-    )
+    def open_group(self, clip=None):
+        self.items.append(f'<g clip-path="url(#{clip})">' if clip else "<g>")
 
-    # Clean green connectors from SharedSemBank <-> L4, L8, L12 (solid bus at x=532)
-    p.append(line_path([(548, 367), (486, 367)], c["line_green"], "arr-g"))
-    p.append(line_path([(548, 367), (530, 367), (530, 452), (486, 452)], c["line_green"], "arr-g"))
-    p.append(line_path([(548, 367), (530, 367), (530, 286), (486, 286)], c["line_green"], "arr-g"))
+    def close_group(self):
+        self.items.append("</g>")
 
-    # 3. Static Engram Tables (lower center — green panel)
-    p.append(rect(548, 540, 284, 174, c["panel_green"], c["panel_green_border"], sw=1.6, rx=10))
-    p.append(text(690, 566, "Static Engram Tables", c["green"], size=15, weight="800", anchor="middle"))
-    p.append(text(690, 586, "O(1) Hash Lookup  ·  0 Attention Cost", c["muted"], size=11, weight="600", anchor="middle", mono=True))
-    card(
-        p, 566, 602, 248, 94,
-        "Bigram & Trigram Memory",
-        ["Bigram table:  262,144 × 64",
-         "Trigram table: 131,072 × 64",
-         "Injected at L2 (early) & L12 (late)"],
-        c["card"], c["green"], c["text"], c["muted"], title_size=12, sub_size=11, sw=1.4
-    )
-    # Green arrow from Static Engram -> L2 (and dashed branch up to L12 via separate bus x=514)
-    p.append(line_path([(548, 604), (486, 604)], c["line_green"], "arr-g"))
-    p.append(line_path([(548, 604), (514, 604), (514, 266), (486, 266)], c["line_green"], "arr-g", dash="5,4"))
+    def render(self) -> str:
+        c = self.c
+        head = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{self.w}" height="{self.h}" '
+            f'viewBox="0 0 {self.w} {self.h}" role="img" aria-labelledby="{self.key}-t {self.key}-d">',
+            f'<title id="{self.key}-t">{escape(self.title)}</title>',
+            f'<desc id="{self.key}-d">{escape(self.desc)}</desc>',
+            "<defs>",
+            f"<style>text{{font-family:{FONT_STACK}}}.n{{font-variant-numeric:tabular-nums}}</style>",
+        ]
+        for (color, size), mid in self.markers.items():
+            head.append(
+                f'<marker id="{mid}" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="{num(size)}" '
+                f'markerHeight="{num(size)}" markerUnits="userSpaceOnUse" orient="auto">'
+                f'<path d="M0,1 L10,5 L0,9 Z" fill="{color}"/></marker>'
+            )
+        head += self.clips
+        head.append("</defs>")
+        head.append(f'<rect width="{self.w}" height="{self.h}" fill="{c["canvas"]}"/>')
+        return "\n".join(head + self.items + ["</svg>"]) + "\n"
 
-    # 4. Training Engine callout (bottom center)
-    p.append(rect(548, 748, 796, 96, c["panel_purple"], c["panel_purple_border"], sw=1.5, rx=10))
-    p.append(text(568, 774, "Zero-Inference-Cost Training Engine  (NorMuon + Cautious Weight Decay)", c["purple"], size=14, weight="800"))
-    p.append(text(568, 798, "•  Row-normalized Newton-Schulz Muon (NorMuon) + sign-gated Cautious Weight Decay on all trunk matrices", c["text"], size=12, weight="500"))
-    p.append(text(568, 822, "•  Cuts 131.8M-token Mix BPB by −0.0189 (0.9800 vs 1.0377 Standard Transformer) with 0 extra inference params, KV, or latency", c["muted"], size=11.5, weight="500"))
 
-    # =========================================================================
-    # RIGHT COLUMN: LM Head + CopyDoc + ConfidenceGuard (top/mid) | MTP Speculation (bottom)
-    # =========================================================================
-    # 1. Final Output Distribution (top right — dark slate hero)
-    card(
-        p, 876, 108, 456, 86,
-        "Calibrated Output Distribution  (LM Head ⊕ CopyDoc)",
-        ["P(y)  =  (1 − λ) · P_LM(h)  +  λ · P_CopyDoc(context)",
-         "Tied output projection  ·  Exact calibrated token probabilities"],
-        c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=14, sub_size=11.5
-    )
-    # Arrow DepthRoute -> Output Distribution
-    p.append(line_path([(832, 152), (874, 152)], c["line"], "arr"))
+# ---------------------------------------------------------------------------
+# Shared components
+# ---------------------------------------------------------------------------
 
-    # 2. Dynamic Context Copy Panel (mid right — amber panel)
-    p.append(rect(876, 224, 456, 240, c["panel_amber"], c["panel_amber_border"], sw=1.6, rx=10))
-    p.append(text(894, 248, "Dynamic Context Copy & Guard", c["amber"], size=14, weight="800"))
-    p.append(text(1316, 248, "0.25 MiB pointer KV", c["subtle"], size=11, weight="600", anchor="end", mono=True))
+CARD_KINDS = {
+    # fill, stroke, title ink, sub ink
+    "compute": ("card", "blue", "blue", "ink3"),
+    "memory": ("green_fill", "green", "green", "ink3"),
+    "neutral": ("card", "neutral", "ink", "ink3"),
+    "state": ("card", "line", "ink", "ink3"),
+    "endpoint": ("endpoint", "endpoint_stroke", "on_endpoint", "on_endpoint2"),
+    "band": ("band", None, "ink", "ink3"),
+}
 
-    card(
-        p, 894, 266, 420, 80,
-        "CopyDoc Pointer + Witness Alignment",
-        ["Causal attention over tokens in current document (BOS-isolated)",
-         "1-token & 2-token match bonuses  ·  −17% Repeat-Rare BPB vs Transformer"],
-        c["card"], c["amber"], c["text"], c["muted"], title_size=13, sub_size=11, sw=1.6
-    )
-    card(
-        p, 894, 366, 420, 80,
-        "ConfidenceGuard  (Calibrated Residual Gate λ)",
-        ["Gates copy weight λ from base LM confidence + pointer entropy",
-         "Optional 16-byte online Bayesian guard (+0.91 ≤ +1.0 bit regret bound)"],
-        c["card"], c["amber"], c["text"], c["muted"], title_size=13, sub_size=11, sw=1.6
-    )
-    # Arrow DepthRoute -> CopyDoc -> ConfidenceGuard -> clean return rail at x=1354
-    p.append(line_path([(832, 198), (854, 198), (854, 306), (892, 306)], c["line_amber"], "arr-a"))
-    p.append(line_path([(1104, 346), (1104, 364)], c["line_amber"], "arr-a"))
-    p.append(line_path([(1314, 406), (1356, 406), (1356, 152), (1334, 152)], c["line_amber"], "arr-a"))
-    p.append(rect(1344, 270, 24, 22, c["bg"], c["amber"], sw=1.2, rx=4))
-    p.append(text(1356, 285, "λ", c["amber"], size=12, weight="800", anchor="middle"))
 
-    # 3. Speculative MTP Panel (lower right — soft blue panel)
-    p.append(rect(876, 492, 456, 222, c["panel"], c["panel_border"], sw=1.4, rx=10))
-    p.append(text(894, 516, "Speculative Multi-Token Prediction (MTP)", c["blue"], size=14, weight="800"))
-    p.append(text(1316, 516, "k=1 or tied k=2", c["subtle"], size=11, weight="600", anchor="end", mono=True))
+def header(s: Svg, title: str, subtitle: str) -> None:
+    s.text(32, 45, title, 22, s.c["ink"], 700, max_w=s.w - 64)
+    s.text(32, 68, subtitle, 13, s.c["ink2"], max_w=s.w - 64)
 
-    card(
-        p, 894, 534, 420, 72,
-        "Tied MTP Draft Block",
-        ["Fuses final hidden state + token embedding → proposes t+2 (and t+3)",
-         "Dedicated 1 MiB draft KV cache  ·  Same tied LM head"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=13, sub_size=11, sw=1.6
-    )
-    card(
-        p, 894, 624, 420, 72,
-        "Bit-Exact Verifier & Transactional Rollback (kora-rs)",
-        ["88%–94% acceptance on real checkpoints  ·  Rewinds KV, Canon & CopyDoc",
-         "Up to 749 tok/s (B1) / 25,544 tok/s (B64) on G4  ·  519 tok/s CPU Q4"],
-        c["card"], c["blue"], c["text"], c["muted"], title_size=13, sub_size=11, sw=1.6
-    )
-    # Arrow from DepthRoute cleanly down into MTP Draft -> Verifier
-    p.append(line_path([(832, 214), (846, 214), (846, 570), (892, 570)], c["line_blue"], "arr-b"))
-    p.append(line_path([(1104, 606), (1104, 622)], c["line_blue"], "arr-b"))
 
-    p.append("</svg>")
-    return "\n".join(p) + "\n"
+def footer(s: Svg, note: str) -> None:
+    s.text(32, s.h - 17, note, 10.5, s.c["ink3"], max_w=s.w - 64)
+
+
+def stage(s: Svg, x, y, w, h) -> None:
+    s.rect(x, y, w, h, s.c["stage"], rx=8)
+
+
+def panel(s: Svg, x, y, w, h, title=None, meta=None) -> None:
+    s.rect(x, y, w, h, s.c["panel"], rx=5)
+    meta_w = 0.0
+    if meta:
+        meta_w = s.text(x + w - 16, y + 24, meta, 11.5, s.c["ink3"], 500, anchor="end", tabular=True)
+    if title:
+        s.text(x + 16, y + 24, title, 14, s.c["ink"], 600, max_w=w - 48 - meta_w)
+
+
+def card(s: Svg, x, y, w, h, title, *subs, kind="compute", size=13.0, sub_size=11.0, pad=10, weight=600, rx=3.0):
+    """A labeled box. Each sub is a string or (string, ink_key)."""
+    fill, stroke, tcol, scol = (s.c[k] if k else None for k in CARD_KINDS[kind])
+    s.rect(x, y, w, h, fill, stroke, sw=1.4, rx=rx)
+    lines = [(title, size, weight, tcol)]
+    for sub in subs:
+        text, ink = (sub, None) if isinstance(sub, str) else sub
+        lines.append((text, sub_size, 400, s.c[ink] if ink else scol))
+    gaps = [ln[1] + 4.5 for ln in lines[1:]]
+    block = 0.72 * size + sum(gaps)
+    base = y + h / 2 - block / 2 + 0.72 * size
+    for i, (text, fs, fw, ink) in enumerate(lines):
+        if i:
+            base += gaps[i - 1]
+        s.text(x + w / 2, base, text, fs, ink, fw, anchor="middle", max_w=w - 2 * pad)
+
+
+def bracket(s: Svg, x, y0, y1, color, tick=6.0, side="left", sw=1.3) -> None:
+    dx = tick if side == "left" else -tick
+    s.path([(x + dx, y0), (x, y0), (x, y1), (x + dx, y1)], color, sw=sw)
+
+
+def arrow(s: Svg, pts, color=None, size=7.0, sw=1.4) -> None:
+    s.path(pts, color or s.c["line"], sw=sw, arrow=size)
+
+
+def dot(s: Svg, x, y, color, r=2.6) -> None:
+    s.circle(x, y, r, color)
+
+
+def lin(d0: float, d1: float, r0: float, r1: float):
+    k = (r1 - r0) / (d1 - d0)
+    return lambda v: r0 + (v - d0) * k
+
+
+def interp(curve, xi: int, x: float, yi: int = 3) -> float:
+    """Linear interpolation of probe field yi at position x of field xi."""
+    for a, b in zip(curve, curve[1:]):
+        if a[xi] <= x <= b[xi]:
+            t = (x - a[xi]) / (b[xi] - a[xi])
+            return a[yi] + t * (b[yi] - a[yi])
+    raise ValueError(f"{x} outside the probed range")
+
+
+def enter_from_top(points, y_max):
+    """Drop the leading probes above y_max and start the line where it crosses y_max."""
+    for i, (x, v) in enumerate(points):
+        if v <= y_max:
+            break
+    else:
+        raise ValueError("curve never enters the plot")
+    if i == 0:
+        return points
+    (xa, va), (xb, vb) = points[i - 1], points[i]
+    t = (y_max - va) / (vb - va)
+    return [(xa + t * (xb - xa), y_max)] + points[i:]
+
+
+def legend_row(s: Svg, x, y, keys, kind="line") -> float:
+    """One row of series keys; returns the right edge."""
+    for k in keys:
+        col = s.c["series"][k]
+        if kind == "line":
+            s.path([(x, y - 4), (x + 22, y - 4)], col, sw=2.5 if k == "C5" else 2.0, cap="round")
+            x += 30
+        else:
+            s.circle(x + 5, y - 4, 4.5, col)
+            x += 16
+        w = s.text(x, y, NAMES[k], 12, s.c["ink2"])
+        x += w + 26
+    return x - 26
+
+
+def source_note(*files: str) -> str:
+    """Footer naming exactly the benchmark files a figure reads."""
+    return (f"Data: benchmarks/kora_v23_512 ({', '.join(files)})  \u00b7  "
+            "run arena_v9_512_top4  \u00b7  code digest be153540")
+
+
+# ---------------------------------------------------------------------------
+# Figure 1: the Kora architecture
+# ---------------------------------------------------------------------------
+
+
+def build_architecture(theme: str) -> str:
+    W, H = 1000, 666
+    s = Svg("arch", W, H, theme, "The Kora Architecture",
+            "Input embedding, a 16-layer multi-stream decoder fed by the Static Engram tables and "
+            "the Shared Semantic Bank, DepthRoute and final RMSNorm, a calibrated LM head and "
+            "CopyDoc output, and speculative multi-token prediction.")
+    c = s.c
+    header(s, "The Kora Architecture",
+           "Sixteen decoder layers around a tri-memory stack. Blue marks computation, "
+           "green marks memory, charcoal is the output.")
+    stage(s, 24, 84, W - 48, H - 108)
+
+    # Lane geometry.
+    ax0, ax1 = 42, 330            # trunk panels
+    cx0, cx1 = 118, 314           # trunk cards
+    tx = (cx0 + cx1) / 2          # trunk line
+    lab_x, br_x = 98, 106         # left labels, repeat brackets
+    gut_x = 345                   # memory gutter
+    bx0, bx1 = 360, 552           # memory lane
+    ch_x = 568                    # routing channel
+    px0, px1 = 584, 958           # output lane panels
+    ix0, ix1 = 598, 944           # output lane cards
+    route_y = 100
+    ch = 34                       # trunk card height
+    blue, green, line = c["blue"], c["green"], c["line"]
+
+    def left_label(y_mid, big=None, small=None):
+        if big:
+            s.text(lab_x, y_mid + 1, big, 13, blue, 700, anchor="end")
+            s.text(lab_x, y_mid + 16, small, 11, c["ink3"], anchor="end")
+        else:
+            s.text(lab_x, y_mid + 4, small, 11, c["ink3"], anchor="end")
+
+    # ---- Lane A: trunk ----------------------------------------------------
+    panel(s, ax0, 116, ax1 - ax0, 270, "Core Stack", "13 layers")
+    unit = [154, 198, 242, 286]   # three plain blocks, then the memory-read block
+    l3_y = 336
+    panel(s, ax0, 412, ax1 - ax0, 138, "Early Stack", "3 layers")
+    l2_y, l01_y = 450, 500
+    s.rect(cx0, 576, cx1 - cx0, 46, c["band"], rx=4)
+    s.text(tx, 596, "Input Embedding", 14, c["ink"], 600, anchor="middle", max_w=cx1 - cx0 - 20)
+    s.text(tx, 612, "32,768-token byte-level BPE", 11, c["ink3"], anchor="middle", max_w=cx1 - cx0 - 20)
+
+    # Trunk connectors (drawn before cards so cards sit on top).
+    arrow(s, [(tx, 576), (tx, l01_y + ch)])
+    arrow(s, [(tx, l01_y), (tx, l2_y + ch)], size=6)
+    arrow(s, [(tx, l2_y), (tx, l3_y + ch)])
+    arrow(s, [(tx, l3_y), (tx, unit[3] + ch)], size=6)
+    for upper, lower in zip(unit, unit[1:]):
+        arrow(s, [(tx, lower), (tx, upper + ch)], size=5.5)
+
+    for y in unit[:3]:
+        card(s, cx0, y, cx1 - cx0, ch, "Kora Block")
+    card(s, cx0, unit[3], cx1 - cx0, ch, "Kora Block", ("+ memory read \u00b7 L4, L8, L12", "green"),
+         size=12.5, sub_size=10.5)
+    card(s, cx0, l3_y, cx1 - cx0, ch, "Kora Block")
+    card(s, cx0, l2_y, cx1 - cx0, ch, "Kora Block", ("+ Static Engram inject", "green"), size=12.5, sub_size=10.5)
+    card(s, cx0, l01_y, cx1 - cx0, ch, "Kora Block")
+
+    bracket(s, br_x, unit[0], unit[3] + ch, blue)
+    left_label((unit[0] + unit[3] + ch) / 2, "\u00d7 3", "L4\u2013L15")
+    left_label(l3_y + ch / 2, small="L3")
+    left_label(l2_y + ch / 2, small="L2")
+    bracket(s, br_x, l01_y, l01_y + ch, blue)
+    left_label(l01_y + ch / 2 - 1, "\u00d7 2", "L0\u2013L1")
+
+    # ---- Lane B: memory ---------------------------------------------------
+    read_mid = unit[3] + ch / 2
+    sem_y, eng_y = read_mid - 39, l2_y + ch / 2 - 39
+    card(s, bx0, sem_y, bx1 - bx0, 78, "Shared Semantic Bank",
+         "Latin-Square XOR \u00b7 4\u00d7128\u00d7128", "0% dead slots", kind="memory", size=12.5)
+    card(s, bx0, eng_y, bx1 - bx0, 78, "Static Engram Tables",
+         "262K\u00d764 \u00b7 131K\u00d764", "injected at L2 \u00b7 L12", kind="memory", size=12.5)
+    arrow(s, [(bx0, read_mid - 6), (cx1, read_mid - 6)], green, size=6)
+    arrow(s, [(bx0, eng_y + 12), (gut_x, eng_y + 12), (gut_x, read_mid + 6), (cx1, read_mid + 6)], green, size=6)
+    arrow(s, [(bx0, l2_y + ch / 2), (cx1, l2_y + ch / 2)], green, size=6)
+
+    # ---- Lane C: output head and speculative decoding --------------------
+    s.rect(px0, 116, px1 - px0, 42, c["endpoint"], c["endpoint_stroke"], sw=1.0, rx=3)
+    s.text((px0 + px1) / 2, 142, "Calibrated Output", 14.5, c["on_endpoint"], 700, anchor="middle")
+
+    panel(s, px0, 182, px1 - px0, 230, "Output Head", "calibrated copy")
+    mix = (ix0, 222, 180, 42)
+    guard = (808, 222, ix1 - 808, 42)
+    lm = (ix0, 290, 100, 38)
+    copy = (714, 290, 186, 38)
+    route = (ix0, 354, ix1 - ix0, 40)
+    route_mid = route[1] + route[3] / 2
+
+    panel(s, px0, 436, px1 - px0, 186, "Speculative MTP", "k = 1 or 2")
+    draft = (ix0, 476, ix1 - ix0, 44)
+    verify = (ix0, 548, ix1 - ix0, 44)
+
+    # Connectors first.
+    arrow(s, [(tx, unit[0]), (tx, route_y), (ch_x, route_y), (ch_x, route_mid), (route[0], route_mid)])
+    arrow(s, [(648, route[1]), (648, lm[1] + lm[3])])
+    arrow(s, [(807, route[1]), (807, copy[1] + copy[3])])
+    arrow(s, [(648, lm[1]), (648, mix[1] + mix[3])])
+    arrow(s, [(746, copy[1]), (746, mix[1] + mix[3])], green)
+    arrow(s, [(860, copy[1]), (860, guard[1] + guard[3])], green)
+    arrow(s, [(guard[0], mix[1] + 21), (mix[0] + mix[2], mix[1] + 21)], green, size=6)
+    s.text((guard[0] + mix[0] + mix[2]) / 2, mix[1] + 15, "\u03bb", 12, green, 700, anchor="middle")
+    s.text(654, lm[1] - 9, "P_{LM}", 10.5, c["ink3"])
+    s.text(752, copy[1] - 9, "P_{copy}", 10.5, c["ink3"])
+    arrow(s, [(720, mix[1]), (720, 158)])
+    arrow(s, [(770, route[1] + route[3]), (770, draft[1])])
+    arrow(s, [(770, draft[1] + draft[3]), (770, verify[1])])
+
+    card(s, *mix, "Calibrated Mix", "(1 \u2212 \u03bb)\u00b7P_{LM} + \u03bb\u00b7P_{copy}", size=12.5)
+    card(s, *guard, "ConfidenceGuard", "confidence gate", kind="memory", size=12.5)
+    card(s, *lm, "LM Head", size=12.5)
+    card(s, *copy, "CopyDoc Pointer", "copies from the document", kind="memory", size=12.5)
+    card(s, *route, "DepthRoute + Final RMSNorm", "each layer reads earlier depth checkpoints", size=12.5)
+    card(s, *draft, "MTP Draft Head", "proposes t+2 (k = 1) or t+2, t+3 (k = 2)", size=12.5)
+    card(s, *verify, "Bit-Exact Verifier", "accepts drafts or rolls back the caches", size=12.5)
+    return s.render()
+
+
+# ---------------------------------------------------------------------------
+# Figure 2: one decoder layer, Standard Transformer vs Kora
+# ---------------------------------------------------------------------------
 
 
 def build_block_anatomy(theme: str) -> str:
-    c = THEMES[theme]
-    W, H = 1380, 780
-    p = svg_header(W, H, c)
+    W, H = 1000, 702
+    s = Svg("block", W, H, theme, "Inside One Decoder Layer: Standard Transformer vs Kora",
+            "Side by side: a pre-norm Transformer layer with one residual stream, and a Kora layer "
+            "with doubly-stochastic mHC streams, BOS-causal CanonConv, partial RoPE and a wider "
+            "ReLU-squared FFN.")
+    c = s.c
+    t0, kora = SUMMARY["T0"], SUMMARY["C5"]
+    saving = (kora["flops"] - t0["flops"]) / t0["flops"] * 100
+    header(s, "Inside One Decoder Layer: Standard Transformer vs Kora",
+           f"Same {t0['params'] / 1e6:.2f}M-parameter budget. Neutral parts are shared, blue marks "
+           "what Kora changes, green is memory.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, source_note("summary.json") + "  \u00b7  FLOPs = matrix + conv per token")
 
-    # Header
-    p.append(text(36, 44, "Inside One Decoder Layer: Standard Transformer vs Kora v2.x", c["text"], size=24, weight="800"))
-    p.append(text(36, 68, "Same 60.31M total parameters  ·  Identical data & GPU  ·  Kora uses 13.36% fewer inference FLOPs while cutting BPB by −5.57%", c["muted"], size=13, weight="500"))
-    p.append(text(W - 36, 44, "BLOCK ANATOMY", c["blue"], size=12, weight="700", anchor="end", mono=True))
-    p.append(f'<line x1="36" y1="84" x2="{W - 36}" y2="84" stroke="{c["panel_border"]}" stroke-width="1"/>')
+    rows = {7: 176, 6: 236, 5: 296, 4: 356, 3: 416, 2: 476, 1: 536, 0: 596}
+    ch = 40
+    line, blue, green = c["line"], c["blue"], c["green"]
+    rep_y0, rep_y1 = rows[6] - ch / 2, rows[1] + ch / 2   # one layer, repeated
 
-    # =========================================================================
-    # LEFT PANEL: Standard Transformer Block
-    # =========================================================================
-    p.append(rect(36, 108, 480, 638, c["panel"], c["panel_border"], sw=1.4, rx=12))
-    p.append(text(56, 138, "Standard Transformer Block", c["text"], size=17, weight="800"))
-    p.append(text(56, 158, "Llama / Qwen-style  ·  1 residual stream  ·  138.4M FLOPs/tok", c["muted"], size=11.5, weight="500"))
+    def repeat(x, color, layers):
+        mid = (rep_y0 + rep_y1) / 2
+        bracket(s, x, rep_y0, rep_y1, color)
+        s.text(x - 8, mid + 1, f"\u00d7 {layers}", 13, color, 700, anchor="end")
+        s.text(x - 8, mid + 16, "layers", 11, c["ink3"], anchor="end")
 
-    # Bottom -> Top flow inside Standard Transformer
-    card(p, 136, 672, 280, 48, "Input Residual  x (layer l)", [], c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=13)
+    # ---- Standard Transformer -------------------------------------------
+    lx0, lx1 = 42, 422
+    panel(s, lx0, 104, lx1 - lx0, 532, "Standard Transformer", f"{t0['flops'] / 1e6:.1f}M FLOPs / token")
+    rx = 132                      # residual stream
+    c0, c1 = 176, 406             # sublayer cards
+    norm_w = 100
+    repeat(92, c["ink2"], t0["layers"])
+    s.path([(rx, rows[0] - 18), (rx, rows[7] + 18)], line, sw=1.6)
+    for r_in, r_op, r_add in ((1, 2, 3), (4, 5, 6)):
+        y_in, y_op, y_add = rows[r_in], rows[r_op], rows[r_add]
+        dot(s, rx, y_in, line)
+        arrow(s, [(rx, y_in), (c0, y_in)], size=6)
+        arrow(s, [(c0 + norm_w / 2, y_in - ch / 2), (c0 + norm_w / 2, y_op + ch / 2)], size=6)
+        arrow(s, [((c0 + c1) / 2, y_op - ch / 2), ((c0 + c1) / 2, y_add), (rx + 11, y_add)], size=6)
+        s.circle(rx, y_add, 10, c["card"], line, sw=1.4)
+        s.path([(rx - 5, y_add), (rx + 5, y_add)], line, sw=1.4)
+        s.path([(rx, y_add - 5), (rx, y_add + 5)], line, sw=1.4)
+        card(s, c0, y_in - ch / 2, norm_w, ch, "RMSNorm", kind="neutral", size=12.5)
+    card(s, c0, rows[2] - ch / 2, c1 - c0, ch, "GQA \u00b7 QK-Norm", "Full RoPE", kind="neutral", size=12.5)
+    card(s, c0, rows[5] - ch / 2, c1 - c0, ch, "SwiGLU FFN", "3 weight matrices", kind="neutral", size=12.5)
+    card(s, rx - 40, rows[0] - 18, 80, 36, "x_{l}", kind="state", size=13.5)
+    card(s, rx - 40, rows[7] - 18, 80, 36, "x_{l+1}", kind="state", size=13.5)
+    s.text(c0 + 12, rows[0] + 4, "1 residual stream", 11, c["ink3"])
 
-    card(p, 136, 560, 280, 74, "Self-Attention Sublayer", ["Pre-RMSNorm  →  GQA (8Q / 4KV)", "Per-head Q/K Norm  +  Full RoPE"], c["card"], c["line"], c["text"], c["muted"], title_size=13, sub_size=11)
-    # Add circle 1
-    p.append(f'<circle cx="276" cy="518" r="14" fill="{c["card"]}" stroke="{c["line"]}" stroke-width="2"/>')
-    p.append(text(276, 523, "+", c["text"], size=16, weight="800", anchor="middle"))
+    # ---- Kora -------------------------------------------------------------
+    kx0, kx1 = 442, 958
+    panel(s, kx0, 104, kx1 - kx0, 532, "Kora Multi-Stream Block",
+          f"{kora['flops'] / 1e6:.1f}M FLOPs / token  \u00b7  {signed(saving, 1)}%")
+    r1x, r2x = 624, 640           # mHC streams
+    k0, k1 = 684, 944             # sublayer cards
+    norm_w, canon_x = 90, 798
+    canon_mid = (canon_x + k1) / 2
+    repeat(592, blue, kora["layers"])
+    s.path([(r1x, rows[0] - 18), (r1x, rows[7] + 18)], blue, sw=1.6)
+    s.path([(r2x, rows[0] - 18), (r2x, rows[7] + 18)], blue, sw=1.6)
+    mem_y = rows[0] - 30
+    s.path([(576, mem_y), (r2x, mem_y)], green, sw=1.4)
+    dot(s, r1x, mem_y, green)
+    dot(s, r2x, mem_y, green)
+    card(s, 458, mem_y - 29, 118, 58, "Memory tap", "Static Engram", "Semantic Bank",
+         kind="memory", size=12.5, sub_size=10.5, pad=8)
+    for r_in, r_op, r_mix, op_title, op_sub, op_kind in (
+        (1, 2, 3, "GQA \u00b7 QK-Norm", ("50% Partial RoPE", "blue"), "neutral"),
+        (4, 5, 6, "ReLU\u00b2 FFN", "1.5\u00d7 wider \u00b7 2 weight matrices", "compute"),
+    ):
+        y_in, y_op, y_mix = rows[r_in], rows[r_op], rows[r_mix]
+        s.path([(r1x, y_in), (r2x, y_in)], line, sw=1.4)
+        dot(s, r1x, y_in, line)
+        dot(s, r2x, y_in, line)
+        arrow(s, [(r2x, y_in), (k0, y_in)], size=6)
+        s.text((r2x + k0) / 2, y_in - 6, "read", 10, c["ink3"], anchor="middle")
+        arrow(s, [(k0 + norm_w, y_in), (canon_x, y_in)], size=6)
+        arrow(s, [(canon_mid, y_in - ch / 2), (canon_mid, y_op + ch / 2)], size=6)
+        arrow(s, [(canon_mid, y_op - ch / 2), (canon_mid, y_mix + ch / 2)], size=6)
+        card(s, k0, y_in - ch / 2, norm_w, ch, "RMSNorm", kind="neutral", size=12.5)
+        card(s, canon_x, y_in - ch / 2, k1 - canon_x, ch, "CanonConv", "k = 4 \u00b7 BOS-causal", size=12.5)
+        card(s, k0, y_op - ch / 2, k1 - k0, ch, op_title, op_sub, kind=op_kind, size=12.5)
+        card(s, 604, y_mix - ch / 2, k1 - 604, ch, "mHC Mix & Write", "doubly-stochastic stream mixing", size=12.5)
+    card(s, 588, rows[0] - 18, 88, 36, "H_{l}", kind="state", size=13.5)
+    card(s, 588, rows[7] - 18, 88, 36, "H_{l+1}", kind="state", size=13.5)
+    s.text(k0 + 8, rows[0] + 4, "2 or 4 mHC streams", 11, c["ink3"])
+    return s.render()
 
-    card(p, 136, 386, 280, 82, "SwiGLU FFN Sublayer", ["Pre-RMSNorm  →  3 dense projections", "down(silu(gate(x)) · up(x))"], c["card"], c["line"], c["text"], c["muted"], title_size=13, sub_size=11)
-    # Add circle 2
-    p.append(f'<circle cx="276" cy="344" r="14" fill="{c["card"]}" stroke="{c["line"]}" stroke-width="2"/>')
-    p.append(text(276, 349, "+", c["text"], size=16, weight="800", anchor="middle"))
 
-    card(p, 136, 250, 280, 52, "Output Residual  x (layer l + 1)", ["Single stream carries all state"], c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=13, sub_size=11)
+# ---------------------------------------------------------------------------
+# Figure 3: Kora vs Standard Transformer at 131.8M tokens
+# ---------------------------------------------------------------------------
 
-    # Outcome box at top of left panel
-    card(p, 64, 178, 424, 52, "512 MiB Benchmark (131.8M tokens)", ["Mix BPB: 1.0377   ·   Code: 0.7778   ·   Wiki: 1.5331"], c["card"], c["panel_border"], c["muted"], c["text"], title_size=12, sub_size=11.5)
+METRICS = (
+    ("mix", "Overall Mix"),
+    ("code", "Code"),
+    ("wiki", "Held-Out Wiki"),
+    ("rare", "Repeat-Rare"),
+)
 
-    # Arrows + residual skips
-    p.append(line_path([(276, 672), (276, 636)], c["line"], "arr"))
-    p.append(line_path([(276, 560), (276, 534)], c["line"], "arr"))
-    p.append(line_path([(276, 654), (92, 654), (92, 518), (260, 518)], c["line"], "arr"))
-    p.append(line_path([(276, 504), (276, 470)], c["line"], "arr"))
-    p.append(line_path([(276, 386), (276, 360)], c["line"], "arr"))
-    p.append(line_path([(276, 488), (92, 488), (92, 344), (260, 344)], c["line"], "arr"))
-    p.append(line_path([(276, 330), (276, 304)], c["line"], "arr"))
 
-    # =========================================================================
-    # RIGHT PANEL: Kora v2.x Multi-Stream Block
-    # =========================================================================
-    p.append(rect(552, 108, 792, 638, c["panel"], c["blue"], sw=1.8, rx=12))
-    p.append(text(574, 138, "Kora v2.x Multi-Stream Block", c["blue"], size=17, weight="800"))
-    p.append(text(574, 158, "2 or 4 Doubly-Stochastic mHC Streams  ·  BOS-Causal CanonConv  ·  50% pRoPE  ·  1.5× ReLU²  ·  119.9M FLOPs/tok (−13.4%)", c["muted"], size=11.5, weight="500"))
+def build_vs_transformer(theme: str) -> str:
+    W, H = 1000, 560
+    t0, best = SUMMARY["T0"], SUMMARY["C5"]
+    tokens = t0["tokens"] / 1e6
+    params = t0["params"] / 1e6
+    title = f"Kora vs Standard Transformer ({params:.2f}M Params, {tokens:.1f}M Tokens)"
+    s = Svg("vs", W, H, theme, title,
+            "Change in bits per byte for three Kora variants relative to a matched Standard "
+            "Transformer, with 95% paired bootstrap intervals, plus headline deltas for the best variant.")
+    c = s.c
+    header(s, title,
+           "Equal parameters, data, tokenizer, schedule and GPU. Lower bits per byte (BPB) is better.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, source_note("summary.json", "bootstrap.json")
+           + "  \u00b7  Overall Mix intervals are narrower than the dots")
 
-    # Outcome box at top of right panel
-    card(p, 574, 178, 748, 52, "512 MiB Benchmark (131.8M tokens, NorMuon + CWD)", ["Mix BPB: 0.9800 (−5.57%)   ·   Code: 0.7136 (−8.25%)   ·   Wiki: 1.4399 (−6.08%)   ·   Repeat-Rare: −17.0%"], c["blue_soft"], c["blue"], c["blue"], c["text"], title_size=12.5, sub_size=11.5, sw=1.6)
+    # ---- Left: change in BPB with bootstrap intervals --------------------
+    lx0, lx1, py0, py1 = 42, 620, 104, 494
+    panel(s, lx0, py0, lx1 - lx0, py1 - py0, "Change in BPB vs Standard Transformer",
+          f"95% paired bootstrap CI, {BOOTSTRAP_DRAWS:,} draws")
+    legend_row(s, lx0 + 16, 151, ("C0", "C4", "C5"), kind="dot")
+    card_x0, card_x1, card_y0, card_y1 = lx0 + 14, lx1 - 14, 166, 480
+    s.rect(card_x0, card_y0, card_x1 - card_x0, card_y1 - card_y0, c["card"], rx=4)
+    x0, x1 = 252, 584
+    sx = lin(-0.16, 0.0, x0, x1)
+    top, row_h = 200, 58
+    s.text(card_x0 + 16, card_y0 + 22, "BPB: Transformer \u2192 best Kora", 10.5, c["ink3"])
+    s.text(x1, card_y0 + 22, "Standard Transformer = 0", 10.5, c["ink3"], anchor="end")
+    bottom = top + row_h * len(METRICS)
+    for tick in (-0.16, -0.12, -0.08, -0.04):
+        s.path([(sx(tick), top - 6), (sx(tick), bottom)], c["hair"], sw=1)
+    for i in range(1, len(METRICS)):
+        y = top + row_h * i
+        s.path([(card_x0 + 16, y), (x1, y)], c["hair"], sw=1)
+    s.path([(x1, top - 6), (x1, bottom)], c["series"]["T0"], sw=1.5)
+    for tick in (-0.16, -0.12, -0.08, -0.04, 0.0):
+        s.text(sx(tick), bottom + 18, signed(tick, 2) if tick else "0", 10.5, c["ink3"], anchor="middle", tabular=True)
+    s.text((x0 + x1) / 2, bottom + 36, "\u0394 BPB vs Standard Transformer  (further left is better)", 11, c["ink2"], anchor="middle")
+    for i, (key, label) in enumerate(METRICS):
+        mid = top + row_h * i + row_h / 2
+        s.text(card_x0 + 16, mid - 3, label, 13, c["ink"], 600, max_w=x0 - card_x0 - 40)
+        s.text(card_x0 + 16, mid + 14, f"{t0[key]:.4f} \u2192 {best[key]:.4f}", 11, c["ink3"], tabular=True)
+        for j, m in enumerate(("C0", "C4", "C5")):
+            est, lo, hi = BOOTSTRAP[m][key]
+            y = mid + (j - 1) * 15
+            col = c["series"][m]
+            s.path([(sx(lo), y), (sx(hi), y)], col, sw=1.8, cap="round")
+            s.circle(sx(est), y, 4.5, col)
+            if m == "C5":
+                s.text(sx(hi) + 9, y + 4, signed(est, 4), 11, c["ink2"], 500, tabular=True, halo=c["card"])
 
-    # Multi-stream vertical highway rails on left side of Right Panel (x=612, 634)
-    p.append(line_path([(612, 676), (612, 298)], c["rail_a"], "arr-b", sw=2.8))
-    p.append(line_path([(634, 676), (634, 298)], c["rail_b"], "arr-g", sw=2.8))
-    p.append(rect(594, 646, 58, 20, c["bg"], c["panel_border"], sw=1.0, rx=4))
-    p.append(text(623, 660, "mHC", c["blue"], size=10.5, weight="700", anchor="middle", mono=True))
+    # ---- Right: headline deltas -------------------------------------------
+    rx0, rx1 = 640, 958
+    panel(s, rx0, py0, rx1 - rx0, py1 - py0, NAMES["C5"])
+    s.text(rx0 + 16, 151, "Relative change vs Standard Transformer", 12, c["ink2"], max_w=rx1 - rx0 - 32)
+    rows = [(f"{label} BPB", key) for key, label in METRICS] + [("Inference FLOPs / token", "flops")]
+    n = len(rows)
+    gap = 7.5
+    h = (card_y1 - card_y0 - gap * (n - 1)) / n
+    for i, (label, key) in enumerate(rows):
+        y = card_y0 + i * (h + gap)
+        s.rect(rx0 + 14, y, rx1 - rx0 - 28, h, c["card"], rx=4)
+        s.rect(rx0 + 14, y + 10, 3, h - 20, c["blue"], rx=1.5)
+        pct = (best[key] - t0[key]) / t0[key] * 100
+        s.text(rx0 + 32, y + h / 2 + 8, f"{signed(pct, 2)}%", 22, c["ink"], 700)
+        if key == "flops":
+            detail = f"{t0[key] / 1e6:.1f}M \u2192 {best[key] / 1e6:.1f}M"
+        else:
+            detail = f"{t0[key]:.4f} \u2192 {best[key]:.4f}"
+        s.text(rx0 + 138, y + h / 2 - 3, label, 12, c["ink2"], 600, max_w=rx1 - rx0 - 138 - 22)
+        s.text(rx0 + 138, y + h / 2 + 14, detail, 11, c["ink3"], tabular=True)
+    return s.render()
 
-    # Bottom input card
-    card(p, 574, 678, 360, 48, "Input Multi-Stream State  H (layer l)", [], c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=12.5)
-    # Top output card
-    card(p, 574, 246, 360, 48, "Output Multi-Stream State  H (layer l + 1)", [], c["slate_fill"], c["slate_fill"], c["slate_text"], c["slate_sub"], title_size=12.5)
 
-    # Attention branch (lower half: y = 492..648)
-    card(
-        p, 690, 560, 396, 86,
-        "1. Attention Branch  (CanonConv + GQA + 50% pRoPE)",
-        ["mHC Read  →  RMSNorm  →  BOS-Causal CanonConv (k=4)",
-         "GQA (8Q / 4KV)  +  QK-Norm  +  50% Partial RoPE (16/32 pairs)"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=12.5, sub_size=11, sw=1.7
+# ---------------------------------------------------------------------------
+# Figure 4: learning curves at equal tokens and equal wall-clock time
+# ---------------------------------------------------------------------------
+
+
+def build_learning_curves(theme: str) -> str:
+    W, H = 1000, 600
+    tokens = SUMMARY["T0"]["tokens"] / 1e6
+    title = f"Learning Curves: Equal Tokens vs Equal GPU Wall-Clock Time ({tokens:.1f}M Tokens)"
+    s = Svg("curves", W, H, theme, title,
+            "Validation bits per byte on the fixed probe for the Standard Transformer and three Kora "
+            "variants, plotted against training tokens and against synchronized GPU wall-clock time.")
+    c = s.c
+    t_eq = CURVES["T0"][-1][2]
+    header(s, title,
+           "Fixed validation probe at every 5% of training. "
+           "Lower is better; values between probes are interpolated.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, source_note("summary.json"))
+    legend_row(s, 42, 111, ORDER)
+
+    y_lo, y_hi = 0.95, 1.60
+    panels = (
+        (42, "Equal training tokens", f"{tokens:.1f}M tokens each", 1, 0.0, SUMMARY["T0"]["tokens"],
+         [(v * 1e6, f"{v}M" if v else "0") for v in (0, 25, 50, 75, 100, 125)], "Training tokens"),
+        (510, "Equal GPU wall-clock time", "same GPU and clock", 2, 0.0, 720.0,
+         [(v, str(v)) for v in range(0, 701, 100)], "GPU wall-clock time (s)"),
     )
-    card(
-        p, 690, 496, 396, 46,
-        "mHC Doubly-Stochastic Mix & Write  (‖M‖₂ ≤ 1)",
-        ["H ← M · H + w ⊗ y    (exact [[p, 1−p], [1−p, p]] or Sinkhorn)"],
-        c["blue_soft"], c["blue"], c["text"], c["muted"], title_size=11.5, sub_size=10.5, sw=1.5
-    )
+    for px, ptitle, meta, xi, d0, d1, ticks, xlabel in panels:
+        pw = 448
+        panel(s, px, 124, pw, 414, ptitle, meta)
+        kx0, ky0, kx1, ky1 = px + 14, 162, px + pw - 14, 524
+        s.rect(kx0, ky0, kx1 - kx0, ky1 - ky0, c["card"], rx=4)
+        x0, x1, y0, y1 = kx0 + 46, kx1 - 56, ky0 + 26, ky1 - 44
+        sx, sy = lin(d0, d1, x0, x1), lin(y_lo, y_hi, y1, y0)
+        s.text(x0 - 40, ky0 + 17, "Validation BPB", 10.5, c["ink3"])
+        for v in (1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6):
+            s.path([(x0, sy(v)), (x1, sy(v))], c["hair"], sw=1)
+            s.text(x0 - 8, sy(v) + 3.5, f"{v:.2f}", 10.5, c["ink3"], anchor="end", tabular=True)
+        s.path([(x0, y1), (x1, y1)], c["axis"], sw=1)
+        for v, lab in ticks:
+            s.path([(sx(v), y1), (sx(v), y1 + 4)], c["axis"], sw=1)
+            s.text(sx(v), y1 + 17, lab, 10.5, c["ink3"], anchor="middle", tabular=True)
+        s.text((x0 + x1) / 2, y1 + 35, xlabel, 11, c["ink2"], anchor="middle")
 
-    # FFN branch (upper half: y = 316..466)
-    card(
-        p, 690, 380, 396, 84,
-        "2. FFN Branch  (CanonConv + 1.5× Wider ReLU²)",
-        ["mHC Read  →  RMSNorm  →  BOS-Causal CanonConv (k=4)",
-         "down(relu(up(x))²)  — 2 GEMMs (faster & stronger than SwiGLU!)"],
-        c["card"], c["blue"], c["blue"], c["muted"], title_size=12.5, sub_size=11, sw=1.7
-    )
-    card(
-        p, 690, 316, 396, 46,
-        "mHC Doubly-Stochastic Mix & Write  (‖M‖₂ ≤ 1)",
-        ["H ← M · H + w ⊗ y    (stable multi-stream routing across layers)"],
-        c["blue_soft"], c["blue"], c["text"], c["muted"], title_size=11.5, sub_size=10.5, sw=1.5
-    )
+        clip = s.clip(x0, y0 - 1, x1 - x0 + 1, y1 - y0 + 1)
+        snap = (632, 196, 884, 298)   # snapshot card at the equal-time line
+        if xi == 2:
+            # Equal wall-clock: the Transformer finished all of its tokens at t_eq.
+            s.path([(sx(t_eq), snap[3]), (sx(t_eq), y1)], c["ink3"], sw=1.3, dash="5 4")
+            s.text(sx(t_eq) + 6, y1 - 7, f"{t_eq:.1f} s", 10.5, c["ink2"], 600, tabular=True)
+        s.open_group(clip)
+        for k in ("C0", "C4", "T0", "C5"):
+            pts = [(sx(x), sy(v)) for x, v in enter_from_top([(p[xi], p[3]) for p in CURVES[k][1:]], y_hi)]
+            s.path(pts, c["series"][k], sw=2.5 if k == "C5" else 2.0, join="round", cap="round")
+        s.close_group()
 
-    # Right-side tap cards (x=1118..1322): Tri-Memory & Optional MoE / U-Net
-    card(
-        p, 1118, 520, 204, 114,
-        "Tri-Memory Taps",
-        ["L2 & L12: Static Engram",
-         "L4, L8, L12: SharedSemBank",
-         "(Latin-Square XOR i ⊕ j)",
-         "Broadcast to all streams"],
-        c["panel_green"], c["green"], c["green"], c["text"], title_size=12.5, sub_size=10.5, sw=1.6
-    )
-    card(
-        p, 1118, 356, 204, 116,
-        "Optional Track B",
-        ["Kora-MoE FFN (L2–L9):",
-         "1 Shared + 12 Routed",
-         "Top-2 · Loss-Free EMA",
-         "Fused CPU AVX-512"],
-        c["panel_amber"], c["amber"], c["amber"], c["text"], title_size=12.5, sub_size=10.5, sw=1.6
-    )
+        # End labels with leaders, nudged apart when ends crowd together.
+        ends = [k for k in ORDER if not (xi == 2 and k == "T0")]
+        placed = sorted(((sy(CURVES[k][-1][3]), k) for k in ends), reverse=True)
+        last = None
+        for y_true, k in placed:
+            y_lab = y_true if last is None else min(y_true, last - 13)
+            last = y_lab
+            x_end = sx(CURVES[k][-1][xi])
+            col = c["series"][k]
+            s.circle(x_end, y_true, 3.2, col)
+            s.path([(x_end + 4, y_true), (x1 + 6, y_true), (x1 + 12, y_lab)], col, sw=1, join="round")
+            s.text(x1 + 15, y_lab + 3.5, f"{CURVES[k][-1][3]:.4f}", 10.5, c["ink2"], 600 if k in ("T0", "C5") else 400, tabular=True)
 
-    # Connectors between mHC rails and branches
-    # Rails -> Attention Branch
-    p.append(line_path([(634, 603), (688, 603)], c["line_blue"], "arr-b"))
-    p.append(line_path([(888, 560), (888, 544)], c["line_blue"], "arr-b"))
-    p.append(line_path([(690, 519), (638, 519)], c["line_blue"], "arr-b"))
-    # Rails -> FFN Branch
-    p.append(line_path([(634, 422), (688, 422)], c["line_blue"], "arr-b"))
-    p.append(line_path([(888, 380), (888, 364)], c["line_blue"], "arr-b"))
-    p.append(line_path([(690, 339), (638, 339)], c["line_blue"], "arr-b"))
-    # Side taps
-    p.append(line_path([(1118, 586), (1088, 586)], c["line_green"], "arr-g", dash="4,3"))
-    p.append(line_path([(1118, 418), (1088, 418)], c["line_amber"], "arr-a", dash="4,3"))
-
-    # Bottom right summary caption
-    card(p, 964, 678, 358, 48, "Identical KV Cache Footprint", ["13.25 MiB BF16 KV (main + CopyDoc + MTP)  ·  0 extra KV for mHC"], c["card"], c["panel_border"], c["text"], c["muted"], title_size=12, sub_size=10.5)
-
-    p.append("</svg>")
-    return "\n".join(p) + "\n"
+        if xi == 2:
+            # The Transformer's curve ends where it finished; the card lists every
+            # model's probe value interpolated at that moment, best first.
+            s.circle(sx(t_eq), sy(CURVES["T0"][-1][3]), 3.2, c["series"]["T0"])
+            bx0, by0, bx1, by1 = snap
+            s.rect(bx0, by0, bx1 - bx0, by1 - by0, c["card"], c["axis"], sw=1, rx=4)
+            s.text(bx0 + 12, by0 + 19, f"At {t_eq:.1f} s: the Transformer finishes", 11, c["ink"], 600,
+                   max_w=bx1 - bx0 - 24)
+            values = sorted((interp(CURVES[k], 2, t_eq), k) for k in ORDER)
+            for i, (v, k) in enumerate(values):
+                y = by0 + 39 + i * 16
+                strong = k in ("T0", "C5")
+                s.circle(bx0 + 16, y - 4, 4, c["series"][k])
+                s.text(bx0 + 27, y, NAMES[k], 11, c["ink2"] if strong else c["ink3"], 600 if strong else 400,
+                       max_w=bx1 - bx0 - 90)
+                s.text(bx1 - 12, y, f"{v:.4f}", 11, c["ink"] if strong else c["ink3"], 600 if strong else 400,
+                       anchor="end", tabular=True)
+    return s.render()
 
 
-def main() -> None:
-    OUT.mkdir(parents=True, exist_ok=True)
-    for theme in ("light", "dark"):
-        (OUT / f"kora_architecture_{theme}.svg").write_text(build_kora_architecture(theme), encoding="utf-8")
-        (OUT / f"kora_block_anatomy_{theme}.svg").write_text(build_block_anatomy(theme), encoding="utf-8")
-    print("Generated 4 SVG diagrams in", OUT)
+# ---------------------------------------------------------------------------
+# Verification and entry point
+# ---------------------------------------------------------------------------
+
+
+def verify() -> int:
+    """Re-read the benchmark JSON and compare every embedded value exactly."""
+    summary = json.loads((BENCH / "summary.json").read_text(encoding="utf-8"))
+    boot = json.loads((BENCH / "bootstrap.json").read_text(encoding="utf-8"))
+    bad = []
+    for k, run in RUNS.items():
+        r = summary[run]
+        want = {
+            "mix": r["weighted_bpb"],
+            "code": r["domains"]["code"]["bpb"],
+            "wiki": r["domains"]["wiki"]["bpb"],
+            "rare": r["rare_bpb"],
+            "params": r["cost"]["params"],
+            "flops": r["cost"]["matrix_plus_conv_token"],
+            "layers": r["cost"]["logical_layers"],
+            "seconds": r["train"]["seconds"],
+            "tokens": r["train"]["tokens"],
+        }
+        for field, value in want.items():
+            if SUMMARY[k][field] != value:
+                bad.append(f"SUMMARY[{k}][{field}] = {SUMMARY[k][field]!r}, JSON has {value!r}")
+        probes = tuple((p["step"], p["tokens"], p["seconds"], p["mix_bpb"]) for p in r["train"]["validation"])
+        if CURVES[k] != probes:
+            bad.append(f"CURVES[{k}] differs from train.validation")
+        if k != "T0":
+            comp = boot["comparisons"][f"{run}_minus_T0"]
+            for field, (stratum, metric) in {
+                "mix": ("weighted", "bpb"),
+                "code": ("code", "bpb"),
+                "wiki": ("wiki", "bpb"),
+                "rare": ("weighted", "rare_bpb"),
+            }.items():
+                e = comp[stratum][metric]
+                if BOOTSTRAP[k][field] != (e["delta"], e["ci95"][0], e["ci95"][1]):
+                    bad.append(f"BOOTSTRAP[{k}][{field}] differs from bootstrap.json")
+    if boot["draws"] != BOOTSTRAP_DRAWS:
+        bad.append("BOOTSTRAP_DRAWS differs from bootstrap.json")
+    for line in bad:
+        print("MISMATCH", line)
+    print("verify:", "OK, every embedded value matches" if not bad else f"{len(bad)} mismatches")
+    return 1 if bad else 0
+
+
+FIGURES = {
+    "kora_architecture": build_architecture,
+    "kora_block_anatomy": build_block_anatomy,
+    "kora_vs_transformer": build_vs_transformer,
+    "kora_learning_curves": build_learning_curves,
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--verify", action="store_true", help="check embedded data against the benchmark JSON")
+    args = parser.parse_args()
+    if args.verify and verify():
+        return 1
+    for name, build in FIGURES.items():
+        for theme in ("light", "dark"):
+            (OUT / f"{name}_{theme}.svg").write_text(build(theme), encoding="utf-8", newline="\n")
+    print(f"wrote {2 * len(FIGURES)} SVG files to {OUT.name}/")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

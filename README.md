@@ -13,20 +13,20 @@ In a controlled `60.31M`-parameter comparison on **131.8M tokens** (identical da
 | Model (`60.31M` Params, `131.8M` Tokens) | Overall Mix BPB ↓ | Code BPB ↓ | Held-Out Wiki ↓ | Repeat-Rare ↓ | HumanEval / MBPP BPB ↓ | Equal GPU Time (`478 s`) ↓ | Inference FLOPs/tok |
 |---|---:|---:|---:|---:|---|---:|---:|
 | Standard Transformer *(Llama/Qwen-style)* | `1.0377` | `0.7778` | `1.5331` | `0.8350` | `0.9132 / 1.2606` | `1.0566` *(finished)* | `138.4M` |
-| **Kora** *(Fast Backbone + NorMuon + CWD)* | **`0.9800`** *(−5.57%)* | **`0.7136`** *(−8.25%)* | **`1.4399`** *(−6.08%)* | **`0.6927`** *(−17.0%)* | **`0.8147 / 1.1756`** | **`1.0501`** *(at 67% steps!)* | **`119.9M`** *(−13.4%)* |
+| **Kora** *(Fast Backbone + NorMuon + CWD)* | **`0.9800`** *(−5.57%)* | **`0.7136`** *(−8.25%)* | **`1.4399`** *(−6.08%)* | **`0.6927`** *(−17.0%)* | **`0.8147 / 1.1756`** | **`1.0500`** *(at 67% steps!)* | **`119.9M`** *(−13.4%)* |
 
-*Lower BPB (bits per byte) is better. At `478 s` (the exact wall-clock time when the Standard Transformer finished all 131.8M tokens), Kora had only processed 88M tokens and was already ahead on the fixed validation probe (`1.0501` vs `1.0566`), before dropping all the way to `0.9800` at 131.8M tokens (`95% CI: [−0.0595, −0.0559]`, exact Git code digest `be153540`).*
+*Lower BPB (bits per byte) is better. At `478 s` (the exact wall-clock time when the Standard Transformer finished all 131.8M tokens), Kora had only processed 88M tokens and was already ahead on the fixed validation probe (`1.0500` vs `1.0566`), before dropping all the way to `0.9800` at 131.8M tokens (`95% CI: [−0.0595, −0.0559]`, exact Git code digest `be153540`).*
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v23_512/v9_bpb_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v23_512/v9_bpb.png">
-  <img alt="Kora vs Standard Transformer Compression (131.8M tokens)" src="benchmarks/kora_v23_512/v9_bpb.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_vs_transformer_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_vs_transformer_light.svg">
+  <img alt="Kora vs Standard Transformer (60.31M params, 131.8M tokens): change in BPB with 95% paired bootstrap intervals, and the relative gains of Kora + NorMuon + CWD" src="docs/diagrams/kora_vs_transformer_light.svg">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_v23_512/v9_learning_curve_dark.png">
-  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_v23_512/v9_learning_curve.png">
-  <img alt="Kora vs Standard Transformer Learning Curves (Equal Tokens & Equal Wall-Clock Time)" src="benchmarks/kora_v23_512/v9_learning_curve.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_learning_curves_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_learning_curves_light.svg">
+  <img alt="Learning curves at equal training tokens and at equal GPU wall-clock time (131.8M tokens)" src="docs/diagrams/kora_learning_curves_light.svg">
 </picture>
 
 ---
@@ -44,8 +44,10 @@ Instead of relying purely on dense feed-forward weights to memorize facts and re
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_block_anatomy_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_block_anatomy_light.svg">
-  <img alt="Inside One Decoder Layer: Standard Transformer vs Kora v2.x" src="docs/diagrams/kora_block_anatomy_light.svg">
+  <img alt="Inside One Decoder Layer: Standard Transformer vs Kora" src="docs/diagrams/kora_block_anatomy_light.svg">
 </picture>
+
+*Diagram note: the architecture overview illustrates the 16-layer `Kora-150M` tri-memory layout together with the promoted v2 `Latin-Square XOR` semantic bank; the block anatomy shows the promoted v2.x multi-stream decoder block (`50% Partial RoPE` was promoted from the 65.8M-token ablation, while the 131.8M-token headline run above used full RoPE at identical FLOPs).*
 
 - **Tri-Memory Stack:**
   - **Static Engram:** Fast bigram & trigram embedding tables injected into early and late layers for common lexical patterns.

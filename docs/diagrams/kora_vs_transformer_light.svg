@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560" role="img" aria-labelledby="vs-t vs-d">
+<title id="vs-t">Kora vs Standard Transformer (60.31M Params, 131.8M Tokens)</title>
+<desc id="vs-d">Change in bits per byte for three Kora variants relative to a matched Standard Transformer, with 95% paired bootstrap intervals, plus headline deltas for the best variant.</desc>
+<defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+</defs>
+<rect width="1000" height="560" fill="#ffffff"/>
+<text x="32" y="45" font-size="22" fill="#17212b" font-weight="700">Kora vs Standard Transformer (60.31M Params, 131.8M Tokens)</text>
+<text x="32" y="68" font-size="13" fill="#3b4855">Equal parameters, data, tokenizer, schedule and GPU. Lower bits per byte (BPB) is better.</text>
+<rect x="24" y="84" width="952" height="430" rx="8" fill="#f7f9fc"/>
+<text x="32" y="543" font-size="10.5" fill="#5c6b7a">Data: benchmarks/kora_v23_512 (summary.json, bootstrap.json)  ·  run arena_v9_512_top4  ·  code digest be153540  ·  Overall Mix intervals are narrower than the dots</text>
+<rect x="42" y="104" width="578" height="390" rx="5" fill="#e9eef4"/>
+<text x="604" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">95% paired bootstrap CI, 5,000 draws</text>
+<text x="58" y="128" font-size="14" fill="#17212b" font-weight="600">Change in BPB vs Standard Transformer</text>
+<circle cx="63" cy="147" r="4.5" fill="#8bb7e2"/>
+<text x="74" y="151" font-size="12" fill="#3b4855">Kora (Fast Backbone)</text>
+<circle cx="228.6" cy="147" r="4.5" fill="#5797d6"/>
+<text x="239.6" y="151" font-size="12" fill="#3b4855">Kora + NorMuon</text>
+<circle cx="366.64" cy="147" r="4.5" fill="#1d74c6"/>
+<text x="377.64" y="151" font-size="12" fill="#3b4855">Kora + NorMuon + CWD</text>
+<rect x="56" y="166" width="550" height="314" rx="4" fill="#ffffff"/>
+<text x="72" y="188" font-size="10.5" fill="#5c6b7a">BPB: Transformer → best Kora</text>
+<text x="584" y="188" font-size="10.5" fill="#5c6b7a" text-anchor="end">Standard Transformer = 0</text>
+<path d="M252,194 L252,432" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M335,194 L335,432" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M418,194 L418,432" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M501,194 L501,432" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M72,258 L584,258" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M72,316 L584,316" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M72,374 L584,374" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M584,194 L584,432" fill="none" stroke="#3e4a57" stroke-width="1.5"/>
+<text x="252" y="450" font-size="10.5" fill="#5c6b7a" text-anchor="middle" class="n">−0.16</text>
+<text x="335" y="450" font-size="10.5" fill="#5c6b7a" text-anchor="middle" class="n">−0.12</text>
+<text x="418" y="450" font-size="10.5" fill="#5c6b7a" text-anchor="middle" class="n">−0.08</text>
+<text x="501" y="450" font-size="10.5" fill="#5c6b7a" text-anchor="middle" class="n">−0.04</text>
+<text x="584" y="450" font-size="10.5" fill="#5c6b7a" text-anchor="middle" class="n">0</text>
+<text x="418" y="468" font-size="11" fill="#3b4855" text-anchor="middle">Δ BPB vs Standard Transformer  (further left is better)</text>
+<text x="72" y="226" font-size="13" fill="#17212b" font-weight="600">Overall Mix</text>
+<text x="72" y="243" font-size="11" fill="#5c6b7a" class="n">1.0377 → 0.9800</text>
+<path d="M499.93,214 L506.99,214" fill="none" stroke="#8bb7e2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="503.29" cy="214" r="4.5" fill="#8bb7e2"/>
+<path d="M481.25,229 L488.38,229" fill="none" stroke="#5797d6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="484.74" cy="229" r="4.5" fill="#5797d6"/>
+<path d="M460.53,244 L468.1,244" fill="none" stroke="#1d74c6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="464.17" cy="244" r="4.5" fill="#1d74c6"/>
+<text x="477.1" y="248" font-size="11" fill="#3b4855" font-weight="500" class="n" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">−0.0577</text>
+<text x="72" y="284" font-size="13" fill="#17212b" font-weight="600">Code</text>
+<text x="72" y="301" font-size="11" fill="#5c6b7a" class="n">0.7778 → 0.7136</text>
+<path d="M476.59,272 L492.44,272" fill="none" stroke="#8bb7e2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="483.94" cy="272" r="4.5" fill="#8bb7e2"/>
+<path d="M461.92,287 L475.17,287" fill="none" stroke="#5797d6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="468.2" cy="287" r="4.5" fill="#5797d6"/>
+<path d="M444.17,302 L458.11,302" fill="none" stroke="#1d74c6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="450.9" cy="302" r="4.5" fill="#1d74c6"/>
+<text x="467.11" y="306" font-size="11" fill="#3b4855" font-weight="500" class="n" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">−0.0641</text>
+<text x="72" y="342" font-size="13" fill="#17212b" font-weight="600">Held-Out Wiki</text>
+<text x="72" y="359" font-size="11" fill="#5c6b7a" class="n">1.5331 → 1.4399</text>
+<path d="M421.29,330 L439.2,330" fill="none" stroke="#8bb7e2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="430.43" cy="330" r="4.5" fill="#8bb7e2"/>
+<path d="M406.67,345 L423.27,345" fill="none" stroke="#5797d6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="415.04" cy="345" r="4.5" fill="#5797d6"/>
+<path d="M381.38,360 L399.59,360" fill="none" stroke="#1d74c6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="390.58" cy="360" r="4.5" fill="#1d74c6"/>
+<text x="408.59" y="364" font-size="11" fill="#3b4855" font-weight="500" class="n" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">−0.0932</text>
+<text x="72" y="400" font-size="13" fill="#17212b" font-weight="600">Repeat-Rare</text>
+<text x="72" y="417" font-size="11" fill="#5c6b7a" class="n">0.8350 → 0.6927</text>
+<path d="M296.82,388 L339.64,388" fill="none" stroke="#8bb7e2" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="320.52" cy="388" r="4.5" fill="#8bb7e2"/>
+<path d="M284.48,403 L327.65,403" fill="none" stroke="#5797d6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="308.18" cy="403" r="4.5" fill="#5797d6"/>
+<path d="M264.75,418 L308.14,418" fill="none" stroke="#1d74c6" stroke-width="1.8" stroke-linecap="round"/>
+<circle cx="288.67" cy="418" r="4.5" fill="#1d74c6"/>
+<text x="317.14" y="422" font-size="11" fill="#3b4855" font-weight="500" class="n" stroke="#ffffff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">−0.1423</text>
+<rect x="640" y="104" width="318" height="390" rx="5" fill="#e9eef4"/>
+<text x="656" y="128" font-size="14" fill="#17212b" font-weight="600">Kora + NorMuon + CWD</text>
+<text x="656" y="151" font-size="12" fill="#3b4855">Relative change vs Standard Transformer</text>
+<rect x="654" y="166" width="290" height="56.8" rx="4" fill="#ffffff"/>
+<rect x="654" y="176" width="3" height="36.8" rx="1.5" fill="#1d74c6"/>
+<text x="672" y="202.4" font-size="22" fill="#17212b" font-weight="700">−5.57%</text>
+<text x="778" y="191.4" font-size="12" fill="#3b4855" font-weight="600">Overall Mix BPB</text>
+<text x="778" y="208.4" font-size="11" fill="#5c6b7a" class="n">1.0377 → 0.9800</text>
+<rect x="654" y="230.3" width="290" height="56.8" rx="4" fill="#ffffff"/>
+<rect x="654" y="240.3" width="3" height="36.8" rx="1.5" fill="#1d74c6"/>
+<text x="672" y="266.7" font-size="22" fill="#17212b" font-weight="700">−8.25%</text>
+<text x="778" y="255.7" font-size="12" fill="#3b4855" font-weight="600">Code BPB</text>
+<text x="778" y="272.7" font-size="11" fill="#5c6b7a" class="n">0.7778 → 0.7136</text>
+<rect x="654" y="294.6" width="290" height="56.8" rx="4" fill="#ffffff"/>
+<rect x="654" y="304.6" width="3" height="36.8" rx="1.5" fill="#1d74c6"/>
+<text x="672" y="331" font-size="22" fill="#17212b" font-weight="700">−6.08%</text>
+<text x="778" y="320" font-size="12" fill="#3b4855" font-weight="600">Held-Out Wiki BPB</text>
+<text x="778" y="337" font-size="11" fill="#5c6b7a" class="n">1.5331 → 1.4399</text>
+<rect x="654" y="358.9" width="290" height="56.8" rx="4" fill="#ffffff"/>
+<rect x="654" y="368.9" width="3" height="36.8" rx="1.5" fill="#1d74c6"/>
+<text x="672" y="395.3" font-size="22" fill="#17212b" font-weight="700">−17.04%</text>
+<text x="778" y="384.3" font-size="12" fill="#3b4855" font-weight="600">Repeat-Rare BPB</text>
+<text x="778" y="401.3" font-size="11" fill="#5c6b7a" class="n">0.8350 → 0.6927</text>
+<rect x="654" y="423.2" width="290" height="56.8" rx="4" fill="#ffffff"/>
+<rect x="654" y="433.2" width="3" height="36.8" rx="1.5" fill="#1d74c6"/>
+<text x="672" y="459.6" font-size="22" fill="#17212b" font-weight="700">−13.36%</text>
+<text x="778" y="448.6" font-size="12" fill="#3b4855" font-weight="600">Inference FLOPs / token</text>
+<text x="778" y="465.6" font-size="11" fill="#5c6b7a" class="n">138.4M → 119.9M</text>
+</svg>
