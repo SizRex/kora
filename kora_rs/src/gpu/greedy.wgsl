@@ -1,11 +1,16 @@
 // Parallel log-sum-exp. Each workgroup emits (peak, relative mass, id)
 // for 512 logits. The top token outside CopyDoc is bounded by the LM peak.
+var<workgroup> echo: f32;
 const PARTS = (V + 511u) / 512u;
 @compute @workgroup_size(128)
 fn lm_part(invocation: Invocation) {
     init_wave(invocation);
     let g = invocation.g;
     let t = invocation.t;
+    if g.x == PARTS {
+        copy_one(t, g.y);
+        return;
+    }
     let b = (g.y + p.a) * STRIDE;
     let base = g.x * 512u + t;
     var val = vec4f(LOW);
@@ -39,9 +44,32 @@ fn lm_part(invocation: Invocation) {
 
 // Each source token competes with the unmodified LM winner. All equal IDs
 // are accumulated in causal order, without racing floating-point atomics.
-// For longer prefixes the planner uses the general distribution kernel.
-var<workgroup> sources: array<u32, 512>;
-var<workgroup> credit: array<f32, 512>;
+const CAPACITY = select(min(T, 512u), T, BUCKETS > 0u);
+var<workgroup> sources: array<u32, CAPACITY>;
+var<workgroup> credit: array<f32, CAPACITY>;
+var<workgroup> member: array<atomic<u32>, max(1u, BUCKETS * ((CAPACITY + 31u) / 32u))>;
+fn bucket_base(id: u32, words: u32) -> u32 {
+    return (((id * 2654435769u) >> 16u) & (max(1u, BUCKETS) - 1u)) * words;
+}
+
+// The bit set only narrows the search. Check full IDs after collisions,
+// visit positions in time order and let the first occurrence own the sum.
+fn add_credit(i: u32, candidate: u32, initial: f32, words: u32) -> f32 {
+    let base = bucket_base(candidate, words);
+    var v = initial;
+    for (var k = 0u; k < words; k++) {
+        var mask = atomicLoad(&member[base + k]);
+        while mask != 0u {
+            let j = k * 32u + firstTrailingBit(mask);
+            if candidate == sources[j] {
+                if j < i { return LOW; }
+                v += credit[j];
+            }
+            mask &= mask - 1u;
+        }
+    }
+    return v;
+}
 @compute @workgroup_size(128)
 fn greedy(invocation: Invocation) {
     init_wave(invocation);
@@ -66,9 +94,32 @@ fn greedy(invocation: Invocation) {
     let count = pos + 1u - start;
     let correction = (clamp(log(max(1e-30, inv)), -12.0, 0.0) + 3.0) / 3.0;
     let gate = sigmoid(x[b + MIX_GATE] + scalar(p.a) * correction);
-    let mix = select(0.0, gate, count > 0u);
+    var mix = select(0.0, gate, count > 0u);
+    var fence = 0u;
+    if (p.flags & (ECHO | PREFILL)) == ECHO {
+        if t == 0u {
+            let s = lane_base(lane);
+            let limit = state[s + 4u];
+            fence = state[s + 9u];
+            if limit != 0u {
+                if g.x >= p.batch {
+                    fence = advance_fence(p.d, u32(x[b - p.batch * STRIDE + ID]), fence);
+                }
+                fence = advance_fence(p.d, u32(x[b + ID]), fence);
+            }
+            echo = echo_scale(lane, state[s], pos, limit, fence);
+        }
+        mix *= workgroupUniformLoad(&echo);
+    }
+    let words = (count + 31u) / 32u;
+    if BUCKETS != 0u {
+        for (var i = t; i < BUCKETS * words; i += 128u) { atomicStore(&member[i], 0u); }
+        workgroupBarrier();
+    }
     for (var i = t; i < count; i += 128u) {
-        sources[i] = state[ids_offset(lane) + start + i];
+        let token = state[ids_offset(lane) + start + i];
+        sources[i] = token;
+        if BUCKETS != 0u { atomicOr(&member[bucket_base(token, words) + i / 32u], 1u << (i & 31u)); }
         credit[i] = mix * x[b + ALPHA + start + i];
     }
     workgroupBarrier();
@@ -77,8 +128,12 @@ fn greedy(invocation: Invocation) {
     for (var i = t; i < count; i += 128u) {
         let candidate = sources[i];
         var v = (exp(x[b + LOGITS + candidate] - peak) * inv) * (1.0 - mix);
-        for (var j = 0u; j < count; j++) {
-            v += select(0.0, credit[j], candidate == sources[j]);
+        if BUCKETS != 0u {
+            v = add_credit(i, candidate, v, words);
+        } else {
+            for (var j = 0u; j < count; j++) {
+                v += select(0.0, credit[j], candidate == sources[j]);
+            }
         }
         if v > value || (v == value && candidate < id) {
             value = v;
@@ -89,6 +144,10 @@ fn greedy(invocation: Invocation) {
     if t == 0u {
         x[b + NEXT_ID] = f32(next);
         x[b + LAMBDA] = mix;
-        x[b + FENCE] = 0.0;
+        x[b + FENCE] = f32(fence);
+    }
+    if p.c != 0u {
+        storageBarrier();
+        commit_row(invocation);
     }
 }

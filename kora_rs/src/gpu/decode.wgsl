@@ -24,30 +24,6 @@ fn confidence(invocation: Invocation) {
     }
 }
 
-fn echo_scale(lane: u32, length: u32, pos: u32, limit: u32, fence: u32) -> f32 {
-    if limit == 0u || (fence & 8u) != 0u || pos + 1u < length + limit { return 1.0; }
-    let ids = ids_offset(lane);
-    var start = 0u;
-    for (var j = 0u; j < length; j++) {
-        let id = state[ids + j];
-        if id == 3u { start = j + 1u; }
-        if id == 5u && start != 0u {
-            for (var k = start; k + limit <= j; k++) {
-                var same = true;
-                for (var i = 0u; i < limit; i++) {
-                    if state[ids + k + i] != state[ids + pos + 1u - limit + i] {
-                        same = false;
-                        break;
-                    }
-                }
-                if same { return 0.15; }
-            }
-            start = 0u;
-        }
-    }
-    return 1.0;
-}
-
 fn gate_bin(gate: f32) -> u32 {
     return u32(gate >= 0.05) + u32(gate >= 0.15) + u32(gate >= 0.35);
 }
@@ -89,8 +65,7 @@ fn choose(invocation: Invocation) {
                 mix *= bayes_factor(evidence, gate);
             }
             if !prefill && state[s + 4u] != 0u {
-                let v = (w[p.a + id] >> ((fence & 7u) * 4u)) & 15u;
-                fence = (fence & 8u) ^ v;
+                fence = advance_fence(p.a,id,fence);
                 mix *= echo_scale(lane, length, pos, state[s + 4u], fence);
             }
             lambda = select(0.0, mix, POINTER);
@@ -116,13 +91,15 @@ fn choose(invocation: Invocation) {
         }
         storageBarrier();
         var next = 0u;
-        if uniform_flag(t, (p.flags & SAMPLE) != 0u && bitcast<f32>(state[s + 2u]) > 0.0 && !teacher) {
+        if uniform_flag(t, (p.flags & SAMPLE) != 0u && bitcast<f32>(state[s + 2u]) > 0.0
+                && !teacher && pos + 1u < length + state[s + 1u]) {
             next = draw(t, b + MIXED, lane, pos + 1u);
         } else {
             next = argmax(t, b + MIXED);
         }
         if t == 0u {
-            x[b + NEXT_ID] = f32(next);
+            x[b + NEXT_ID] = f32(next & 0x7fffu);
+            x[b + NEAR_CDF] = f32(next >> 15u);
             if bayes {
                 var target_id = next;
                 if teacher { target_id = state[ids + pos + 1u]; }
@@ -138,53 +115,5 @@ fn choose(invocation: Invocation) {
             }
         }
         workgroupBarrier();
-    }
-}
-
-@compute @workgroup_size(128)
-fn commit(invocation: Invocation) {
-    init_wave(invocation);
-    let g = invocation.g;
-    let t = invocation.t;
-    let lane = g.x;
-    let s = lane_base(lane);
-    let prefill = (p.flags & PREFILL) != 0u;
-    let first = lane * STRIDE;
-    if x[first + VALID] == 0.0 {
-        if t == 0u && !prefill { state[lane] = 0xffffffffu; }
-        return;
-    }
-    var b = first;
-    var result = u32(x[b + ID]);
-    if prefill {
-        let count = min(p.steps, state[s] - u32(x[b + POS]));
-        b += (count - 1u) * p.batch * STRIDE;
-    } else if (p.flags & SPEC) != 0u {
-        let trial = first + p.batch * STRIDE;
-        if x[trial + VALID] != 0.0 && x[first + NEXT_ID] == x[trial + ID] {
-            b = trial;
-            // Each token fits in 15 bits. A zero high half means one ID.
-            result |= (u32(x[b + ID]) + 1u) << 16u;
-        }
-    }
-    let pos = u32(x[b + POS]);
-    if (p.flags & (SPEC | TRACE)) != 0u {
-        for (var j = t; j < D; j += 128u) { history[tail(lane) + j] = x[b + HIDDEN + j]; }
-    }
-    if WITNESS && POINTER {
-        for (var j = t; j <= pos; j += 128u) { history[tail(lane) + D + j] = x[b + RAW + j]; }
-    }
-    if t == 0u {
-        state[s + 5u] = pos + 1u;
-        state[s + 6u] = u32(x[b + START]);
-        if pos + 1u >= state[s] { state[s + 7u] = u32(x[b + NEXT_ID]); }
-        if !prefill {
-            state[lane] = result;
-            state[s + 8u] = u32(pos + 1u >= state[s] + state[s + 1u] || stop(lane, u32(x[b + ID])));
-            state[s + 9u] = u32(x[b + FENCE]);
-        }
-        if (p.flags & BAYES) != 0u {
-            for (var j = 0u; j < 4u; j++) { state[s + 10u + j] = bitcast<u32>(x[b + EVIDENCE + j]); }
-        }
     }
 }

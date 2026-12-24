@@ -1,0 +1,4173 @@
+{
+  "before": "f372b0305e447e5f6b7c769392bdc70f5f152aec241093130d354ae2286d1c9d",
+  "after": "1e99df6082926ffbf209251be13f9958ad9e05bc8f228a7b0a6faa9be72c62b9",
+  "fixtures": {
+    "bf16.bin": "326f4ef98e38ee292e642904a224f34189e587c56b602caf5a54b93949608224",
+    "q8.bin": "a0c4200cb3ccbc7292f113b948f99bc7b3eeb9dc4eb8fc75695551e9b8a37169",
+    "q4_0.bin": "bcd25568fe99d73bea3fbab6f80623e973dbdb7291639311fa7bbb9f8326d418",
+    "kora-150m-rlvr-bf16.bin": "fa94ac09eca67c30ecbca6ba4c0625a6dc0f00f29a97b1bc5831875f748cf94e",
+    "kora-150m-rlvr-q8.bin": "59195d14acb334a6da4fed18fada20b985aaa6d6d4a2ec93ea168f002950f4de",
+    "kora-150m-rlvr-q4.bin": "c54cadb0ced4cf67fd880a667562d904744db65a0fe6fe613f3357dd3590dcac"
+  },
+  "measurements": {
+    "synthetic": {
+      "bf16": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1452.170769678981,
+            "median_tok_s": 1452.4723803298928,
+            "aggregate_tok_s": 1452.0593529260507,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0445544,
+                "including_prefill_tok_s": 1399.6290982889534,
+                "offered": 0,
+                "prefill_s": 0.001172,
+                "tok_s": 1436.4462320219775,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0440628,
+                "including_prefill_tok_s": 1414.4584171326276,
+                "offered": 0,
+                "prefill_s": 0.0011842,
+                "tok_s": 1452.4723803298928,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0436088,
+                "including_prefill_tok_s": 1429.391414271133,
+                "offered": 0,
+                "prefill_s": 0.0011655,
+                "tok_s": 1467.5936966850727,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.10152709360630639,
+            "system_copy_max_percent": 9.465221675832186,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385530016,
+              "resident_mib": 367.6700744628906,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 398.25,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1735.6492340353723,
+            "median_tok_s": 1727.1623262717583,
+            "aggregate_tok_s": 1735.5665494857933,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.037055,
+                "including_prefill_tok_s": 1674.0210246578067,
+                "offered": 0,
+                "prefill_s": 0.0011763,
+                "tok_s": 1727.1623262717583,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0370552,
+                "including_prefill_tok_s": 1662.8041112831652,
+                "offered": 0,
+                "prefill_s": 0.001434,
+                "tok_s": 1727.1530041667565,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0365165,
+                "including_prefill_tok_s": 1698.5183081696075,
+                "offered": 0,
+                "prefill_s": 0.0011634,
+                "tok_s": 1752.6323716676022,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.07936046510682544,
+            "system_copy_max_percent": 11.38039408981859,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385553056,
+              "resident_mib": 367.6920471191406,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 398.5,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.189118877344488
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1476.3336295035147,
+            "median_tok_s": 1476.6890784998684,
+            "aggregate_tok_s": 1476.2508150134709,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0433402,
+                "including_prefill_tok_s": 1438.687197931887,
+                "offered": 63,
+                "prefill_s": 0.0011448,
+                "tok_s": 1476.6890784998684,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0429619,
+                "including_prefill_tok_s": 1450.1718680252966,
+                "offered": 63,
+                "prefill_s": 0.0011708,
+                "tok_s": 1489.6920294493493,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0437571,
+                "including_prefill_tok_s": 1424.4855715191916,
+                "offered": 63,
+                "prefill_s": 0.0011714,
+                "tok_s": 1462.619780561326,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.10034482759633485,
+            "system_copy_max_percent": 9.067438421960539,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 15,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385553056,
+              "resident_mib": 367.6920471191406,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 398.5,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1233.3526152854515,
+            "median_tok_s": 1231.9229740160497,
+            "aggregate_tok_s": 1233.3474012021284,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0517415,
+                "including_prefill_tok_s": 1207.4104818322453,
+                "offered": 63,
+                "prefill_s": 0.0012645,
+                "tok_s": 1236.9181411439558,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0519811,
+                "including_prefill_tok_s": 1202.9148129561443,
+                "offered": 63,
+                "prefill_s": 0.001223,
+                "tok_s": 1231.2167306963493,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0519513,
+                "including_prefill_tok_s": 1203.1205940407933,
+                "offered": 63,
+                "prefill_s": 0.0012437,
+                "tok_s": 1231.9229740160497,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.09783251232514532,
+            "system_copy_max_percent": 8.759458128962923,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385530016,
+              "resident_mib": 367.6700744628906,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 398.25,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "speedup": 1.1986862081854721
+        },
+        "b32": {
+          "before": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 18859.23803659577,
+            "median_tok_s": 18815.513795363833,
+            "aggregate_tok_s": 18858.832908151846,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6473706,
+                "including_prefill_tok_s": 18164.563136934907,
+                "offered": 0,
+                "prefill_s": 0.0291114,
+                "tok_s": 18981.39952602111,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6530781,
+                "including_prefill_tok_s": 18567.52342510366,
+                "offered": 0,
+                "prefill_s": 0.0087226,
+                "tok_s": 18815.513795363833,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6542852,
+                "including_prefill_tok_s": 18516.693504419865,
+                "offered": 0,
+                "prefill_s": 0.0093322,
+                "tok_s": 18780.800788402365,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.08921182266910281,
+            "system_copy_max_percent": 11.58940886816481,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 384,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808
+              },
+              "profile": null,
+              "resident_buffer_bytes": 854443840,
+              "resident_mib": 814.8611450195312,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 853.765625,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 21306.376644209242,
+            "median_tok_s": 21248.935218761315,
+            "aggregate_tok_s": 21305.88967058519,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5728746,
+                "including_prefill_tok_s": 20452.26332222451,
+                "offered": 0,
+                "prefill_s": 0.0279391,
+                "tok_s": 21449.72041001643,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5790634,
+                "including_prefill_tok_s": 20932.194713700963,
+                "offered": 0,
+                "prefill_s": 0.0079749,
+                "tok_s": 21220.474303849976,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5782878,
+                "including_prefill_tok_s": 20971.834968998788,
+                "offered": 0,
+                "prefill_s": 0.0076409,
+                "tok_s": 21248.935218761315,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.07837438424436365,
+            "system_copy_max_percent": 13.053842365849563,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 384,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 192,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 854466880,
+              "resident_mib": 814.8831176757812,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 860.515625,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.1293305859124123
+        }
+      },
+      "q8": {
+        "b1": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2393.223364950259,
+            "median_tok_s": 2400.4921008806805,
+            "aggregate_tok_s": 2393.128729136467,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0266612,
+                "including_prefill_tok_s": 2312.322511182247,
+                "offered": 0,
+                "prefill_s": 0.0010166,
+                "tok_s": 2400.4921008806805,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.026978,
+                "including_prefill_tok_s": 2286.4982279638734,
+                "offered": 0,
+                "prefill_s": 0.0010124,
+                "tok_s": 2372.3033582919415,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0265905,
+                "including_prefill_tok_s": 2283.6671412412443,
+                "offered": 0,
+                "prefill_s": 0.0014346,
+                "tok_s": 2406.8746356781558,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.09710784312439842,
+            "system_copy_max_percent": 8.83645320286232,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199052768,
+              "resident_mib": 189.83151245117188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 220.2421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1875.846027377847,
+            "median_tok_s": 1882.6962563761629,
+            "aggregate_tok_s": 1875.7876842814853,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0339748,
+                "including_prefill_tok_s": 1831.1193002835375,
+                "offered": 0,
+                "prefill_s": 0.0009765,
+                "tok_s": 1883.7491317093845,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0343884,
+                "including_prefill_tok_s": 1809.693737611374,
+                "offered": 0,
+                "prefill_s": 0.0009767,
+                "tok_s": 1861.092694047993,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0339938,
+                "including_prefill_tok_s": 1827.3914558028243,
+                "offered": 0,
+                "prefill_s": 0.0010288,
+                "tok_s": 1882.6962563761629,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.06798029555387133,
+            "system_copy_max_percent": 8.90955665114556,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199029728,
+              "resident_mib": 189.80953979492188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 219.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.2750288809205885
+        },
+        "spec": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1573.3644803379855,
+            "median_tok_s": 1577.360927291055,
+            "aggregate_tok_s": 1573.2933454608028,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0404084,
+                "including_prefill_tok_s": 1544.323284775627,
+                "offered": 63,
+                "prefill_s": 0.0010337,
+                "tok_s": 1583.829104839588,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0410545,
+                "including_prefill_tok_s": 1521.6249051956356,
+                "offered": 63,
+                "prefill_s": 0.0010058,
+                "tok_s": 1558.9034088833137,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0405741,
+                "including_prefill_tok_s": 1509.9503367897041,
+                "offered": 63,
+                "prefill_s": 0.0018114,
+                "tok_s": 1577.360927291055,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.05280788177872899,
+            "system_copy_max_percent": 8.734433495914038,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199029728,
+              "resident_mib": 189.80953979492188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 219.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1959.675008399678,
+            "median_tok_s": 1956.4027866512192,
+            "aggregate_tok_s": 1959.5615889186788,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0327131,
+                "including_prefill_tok_s": 1896.931417037408,
+                "offered": 63,
+                "prefill_s": 0.0010256,
+                "tok_s": 1956.4027866512192,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0323335,
+                "including_prefill_tok_s": 1894.4775978024059,
+                "offered": 63,
+                "prefill_s": 0.0014489,
+                "tok_s": 1979.3712403544312,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0329345,
+                "including_prefill_tok_s": 1884.1095963000798,
+                "offered": 63,
+                "prefill_s": 0.0010338,
+                "tok_s": 1943.250998193384,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.09650246303625648,
+            "system_copy_max_percent": 8.865566503357869,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 15,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199052768,
+              "resident_mib": 189.83151245117188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 220.2421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "speedup": 1.2403012860291442
+        },
+        "b32": {
+          "after": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 19747.067860365012,
+            "median_tok_s": 19009.439281873878,
+            "aggregate_tok_s": 19609.869769165383,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5565775,
+                "including_prefill_tok_s": 21019.507704244857,
+                "offered": 0,
+                "prefill_s": 0.0280223,
+                "tok_s": 22077.787909141138,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6768765,
+                "including_prefill_tok_s": 17938.743744870422,
+                "offered": 0,
+                "prefill_s": 0.0081213,
+                "tok_s": 18153.97639008002,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6464157,
+                "including_prefill_tok_s": 18791.628549695506,
+                "offered": 0,
+                "prefill_s": 0.0074925,
+                "tok_s": 19009.439281873878,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 4.692266008980367,
+            "system_copy_max_percent": 12.981674874435221,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 384,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 192,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 667966592,
+              "resident_mib": 637.0225830078125,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 682.1328125,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "before": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 18990.86227821406,
+            "median_tok_s": 19030.886782330515,
+            "aggregate_tok_s": 18978.683834659954,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6282913,
+                "including_prefill_tok_s": 18510.24744350556,
+                "offered": 0,
+                "prefill_s": 0.0355572,
+                "tok_s": 19557.80702358922,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6456872,
+                "including_prefill_tok_s": 18787.76129023972,
+                "offered": 0,
+                "prefill_s": 0.0083556,
+                "tok_s": 19030.886782330515,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6684112,
+                "including_prefill_tok_s": 18110.385808107432,
+                "offered": 0,
+                "prefill_s": 0.0100945,
+                "tok_s": 18383.89302872244,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 3.8561576358571883,
+            "system_copy_max_percent": 12.372118227849722,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 384,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808
+              },
+              "profile": null,
+              "resident_buffer_bytes": 667943552,
+              "resident_mib": 637.0006103515625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 675.5078125,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 0.9988730162339807
+        }
+      },
+      "q4_0": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2460.01046762589,
+            "median_tok_s": 2503.7458385005693,
+            "aggregate_tok_s": 2457.266598067974,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0255617,
+                "including_prefill_tok_s": 2430.3643647825015,
+                "offered": 0,
+                "prefill_s": 0.0007718,
+                "tok_s": 2503.7458385005693,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0252946,
+                "including_prefill_tok_s": 2450.811448352978,
+                "offered": 0,
+                "prefill_s": 0.0008192,
+                "tok_s": 2530.184308113194,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0272793,
+                "including_prefill_tok_s": 2275.709292361084,
+                "offered": 0,
+                "prefill_s": 0.0008438,
+                "tok_s": 2346.101256263907,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.04482758619856733,
+            "system_copy_max_percent": 5.945270934855926,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113801440,
+              "resident_mib": 108.52951049804688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 138.7421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 3616.158287485092,
+            "median_tok_s": 3632.524718195543,
+            "aggregate_tok_s": 3615.873685479254,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0175607,
+                "including_prefill_tok_s": 3473.861903133532,
+                "offered": 0,
+                "prefill_s": 0.0008626,
+                "tok_s": 3644.5016428730064,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0176186,
+                "including_prefill_tok_s": 3469.0039080497145,
+                "offered": 0,
+                "prefill_s": 0.0008305,
+                "tok_s": 3632.524718195543,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0179199,
+                "including_prefill_tok_s": 3410.804790048977,
+                "offered": 0,
+                "prefill_s": 0.000844,
+                "tok_s": 3571.4485013867265,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.05226600985749204,
+            "system_copy_max_percent": 4.9587684734068995,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113824480,
+              "resident_mib": 108.55148315429688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 138.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.4508360482671718
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2628.484848195484,
+            "median_tok_s": 2639.5888840313123,
+            "aggregate_tok_s": 2627.991393328187,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.024806,
+                "including_prefill_tok_s": 2489.69112269509,
+                "offered": 63,
+                "prefill_s": 0.0009,
+                "tok_s": 2580.0209626703218,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0242462,
+                "including_prefill_tok_s": 2547.0812041326394,
+                "offered": 63,
+                "prefill_s": 0.0008806,
+                "tok_s": 2639.5888840313123,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0240074,
+                "including_prefill_tok_s": 2572.492021255215,
+                "offered": 63,
+                "prefill_s": 0.0008712,
+                "tok_s": 2665.8446978848187,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.05044117646391013,
+            "system_copy_max_percent": 6.5041379316909556,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 15,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113824480,
+              "resident_mib": 108.55148315429688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 138.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1944.5167559723955,
+            "median_tok_s": 1940.8113197820226,
+            "aggregate_tok_s": 1944.1915757773982,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0323716,
+                "including_prefill_tok_s": 1927.3973510332655,
+                "offered": 63,
+                "prefill_s": 0.0008338,
+                "tok_s": 1977.041604369262,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0334082,
+                "including_prefill_tok_s": 1868.2204033020794,
+                "offered": 63,
+                "prefill_s": 0.000849,
+                "tok_s": 1915.697343765902,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0329759,
+                "including_prefill_tok_s": 1889.739599788585,
+                "offered": 63,
+                "prefill_s": 0.0008912,
+                "tok_s": 1940.8113197820226,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.1738916256333147,
+            "system_copy_max_percent": 5.180541872444063,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113801440,
+              "resident_mib": 108.52951049804688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 138.7421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 189,
+            "acceptance": 0.0
+          },
+          "speedup": 1.3600440481395024
+        },
+        "b32": {
+          "before": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 19949.971122892137,
+            "median_tok_s": 19928.977069999237,
+            "aggregate_tok_s": 19949.864492558605,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6139705,
+                "including_prefill_tok_s": 19082.727693296092,
+                "offered": 0,
+                "prefill_s": 0.0299626,
+                "tok_s": 20013.990900214263,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6165896,
+                "including_prefill_tok_s": 19662.190510112876,
+                "offered": 0,
+                "prefill_s": 0.0083662,
+                "tok_s": 19928.977069999237,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.617272,
+                "including_prefill_tok_s": 19640.56550379537,
+                "offered": 0,
+                "prefill_s": 0.0083719,
+                "tok_s": 19906.945398462914,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.27240506319800994,
+            "system_copy_max_percent": 12.57078817860869,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 384,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808
+              },
+              "profile": null,
+              "resident_buffer_bytes": 582715264,
+              "resident_mib": 555.7205810546875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 594.2578125,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 22312.332183196915,
+            "median_tok_s": 22238.6792309413,
+            "aggregate_tok_s": 22311.789217990066,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5469067,
+                "including_prefill_tok_s": 21374.36766625929,
+                "offered": 0,
+                "prefill_s": 0.0279875,
+                "tok_s": 22468.18332999029,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5527632,
+                "including_prefill_tok_s": 21951.265261426026,
+                "offered": 0,
+                "prefill_s": 0.0070223,
+                "tok_s": 22230.13398865916,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5525508,
+                "including_prefill_tok_s": 21956.925258540647,
+                "offered": 0,
+                "prefill_s": 0.0070904,
+                "tok_s": 22238.6792309413,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 2.6997044337700222,
+            "system_copy_max_percent": 10.340246306462376,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 384,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 192,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 582738304,
+              "resident_mib": 555.7425537109375,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 600.8828125,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.1158966741157554
+        }
+      }
+    },
+    "rlvr": {
+      "bf16": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1481.2597488177594,
+            "median_tok_s": 1483.7311201010791,
+            "aggregate_tok_s": 1481.2506075441945,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0431345,
+                "including_prefill_tok_s": 1444.8779078167895,
+                "offered": 0,
+                "prefill_s": 0.0011599,
+                "tok_s": 1483.7311201010791,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0433586,
+                "including_prefill_tok_s": 1437.2139607371112,
+                "offered": 0,
+                "prefill_s": 0.001172,
+                "tok_s": 1476.0624189895432,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0431271,
+                "including_prefill_tok_s": 1444.405074375577,
+                "offered": 0,
+                "prefill_s": 0.0011818,
+                "tok_s": 1483.9857073626558,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0175980392133564,
+            "system_copy_max_percent": 8.901034481104757,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385530016,
+              "resident_mib": 367.6700744628906,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 398.25,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1753.604051475461,
+            "median_tok_s": 1753.7561895262393,
+            "aggregate_tok_s": 1753.6040215985563,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.036503,
+                "including_prefill_tok_s": 1682.4616517041495,
+                "offered": 0,
+                "prefill_s": 0.0015365,
+                "tok_s": 1753.280552283374,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0364927,
+                "including_prefill_tok_s": 1699.8355940261401,
+                "offered": 0,
+                "prefill_s": 0.001158,
+                "tok_s": 1753.7754126167697,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0364931,
+                "including_prefill_tok_s": 1699.8085059480018,
+                "offered": 0,
+                "prefill_s": 0.0011582,
+                "tok_s": 1753.7561895262393,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.018669950735447274,
+            "system_copy_max_percent": 8.973054188097782,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385553056,
+              "resident_mib": 367.6920471191406,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 398.5,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.1819905680799934
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2807.1498892934796,
+            "median_tok_s": 2801.7948998577212,
+            "aggregate_tok_s": 2806.9559878072846,
+            "runs": [
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0228425,
+                "including_prefill_tok_s": 2656.692998368624,
+                "offered": 34,
+                "prefill_s": 0.0012476,
+                "tok_s": 2801.7948998577212,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0225506,
+                "including_prefill_tok_s": 2657.685903052601,
+                "offered": 34,
+                "prefill_s": 0.0015305,
+                "tok_s": 2838.06195844013,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0230084,
+                "including_prefill_tok_s": 2647.669637021041,
+                "offered": 34,
+                "prefill_s": 0.0011638,
+                "tok_s": 2781.5928095825875,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.036256157639127366,
+            "system_copy_max_percent": 8.943546798932243,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 34,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 136,
+                "decode_submissions": 6,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385553056,
+              "resident_mib": 367.6920471191406,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 398.5,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 90,
+            "offered": 102,
+            "acceptance": 0.8823529411764706
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2388.08999338575,
+            "median_tok_s": 2384.980584767427,
+            "aggregate_tok_s": 2388.080493238125,
+            "runs": [
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0268404,
+                "including_prefill_tok_s": 2285.0206187407393,
+                "offered": 34,
+                "prefill_s": 0.0011681,
+                "tok_s": 2384.4652091623075,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0267243,
+                "including_prefill_tok_s": 2291.697252469841,
+                "offered": 34,
+                "prefill_s": 0.0012026,
+                "tok_s": 2394.824186227516,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0268346,
+                "including_prefill_tok_s": 2283.3982674715644,
+                "offered": 34,
+                "prefill_s": 0.0011938,
+                "tok_s": 2384.980584767427,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.016650246307099253,
+            "system_copy_max_percent": 8.976600983553771,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 136,
+                "decode_submissions": 34,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 385530016,
+              "resident_mib": 367.6700744628906,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 398.25,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 90,
+            "offered": 102,
+            "acceptance": 0.8823529411764706
+          },
+          "speedup": 1.1747663346831565
+        }
+      },
+      "q8": {
+        "b1": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2411.1432256194444,
+            "median_tok_s": 2410.918446916473,
+            "aggregate_tok_s": 2411.142492242275,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.02656,
+                "including_prefill_tok_s": 2320.4716358599885,
+                "offered": 0,
+                "prefill_s": 0.0010206,
+                "tok_s": 2409.6385542168673,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0265459,
+                "including_prefill_tok_s": 2323.5550392099913,
+                "offered": 0,
+                "prefill_s": 0.0009981,
+                "tok_s": 2410.918446916473,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0265244,
+                "including_prefill_tok_s": 2323.8081405903927,
+                "offered": 0,
+                "prefill_s": 0.0010166,
+                "tok_s": 2412.872675724993,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 9.106502463973321,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199052768,
+              "resident_mib": 189.83151245117188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 220.2421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1917.9798345850352,
+            "median_tok_s": 1929.7859445246847,
+            "aggregate_tok_s": 1917.6642849009907,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0329847,
+                "including_prefill_tok_s": 1884.7920838732477,
+                "offered": 0,
+                "prefill_s": 0.0009713,
+                "tok_s": 1940.29353003059,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0331643,
+                "including_prefill_tok_s": 1873.662453853743,
+                "offered": 0,
+                "prefill_s": 0.0009934,
+                "tok_s": 1929.7859445246847,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0339728,
+                "including_prefill_tok_s": 1831.4651434981558,
+                "offered": 0,
+                "prefill_s": 0.0009719,
+                "tok_s": 1883.8600291998307,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.06729064040088041,
+            "system_copy_max_percent": 9.294975370396283,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199029728,
+              "resident_mib": 189.80953979492188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 219.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.2493191038917497
+        },
+        "spec": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2835.51355599043,
+            "median_tok_s": 2836.1125759435618,
+            "aggregate_tok_s": 2835.279142091786,
+            "runs": [
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0228274,
+                "including_prefill_tok_s": 2677.8242677824264,
+                "offered": 36,
+                "prefill_s": 0.0010726,
+                "tok_s": 2803.648247281775,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0223247,
+                "including_prefill_tok_s": 2738.4716760730316,
+                "offered": 36,
+                "prefill_s": 0.001046,
+                "tok_s": 2866.779844745954,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0225661,
+                "including_prefill_tok_s": 2714.2681442463877,
+                "offered": 36,
+                "prefill_s": 0.001013,
+                "tok_s": 2836.1125759435618,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.014362745096137676,
+            "system_copy_max_percent": 9.203431371330542,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 144,
+                "decode_submissions": 36,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199029728,
+              "resident_mib": 189.80953979492188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 219.9921875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 84,
+            "offered": 108,
+            "acceptance": 0.7777777777777778
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 3556.2448920920524,
+            "median_tok_s": 3557.5121872585482,
+            "aggregate_tok_s": 3556.233874238975,
+            "runs": [
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0179614,
+                "including_prefill_tok_s": 3302.492866099395,
+                "offered": 36,
+                "prefill_s": 0.0014179,
+                "tok_s": 3563.1966327791824,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0180382,
+                "including_prefill_tok_s": 3353.10266781231,
+                "offered": 36,
+                "prefill_s": 0.0010486,
+                "tok_s": 3548.025856238427,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.7777777777777778,
+                "accepted": 28,
+                "decode_s": 0.0179901,
+                "including_prefill_tok_s": 3313.143862918673,
+                "offered": 36,
+                "prefill_s": 0.0013269,
+                "tok_s": 3557.5121872585482,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.015467980297127709,
+            "system_copy_max_percent": 9.146748769396101,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 36,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 144,
+                "decode_submissions": 6,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 199052768,
+              "resident_mib": 189.83151245117188,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 220.2421875,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 84,
+            "offered": 108,
+            "acceptance": 0.7777777777777778
+          },
+          "speedup": 1.2543621213889862
+        },
+        "b32": {
+          "after": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 22075.94880586566,
+            "median_tok_s": 22044.96865032514,
+            "aggregate_tok_s": 22075.684433648268,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5539835,
+                "including_prefill_tok_s": 21089.72142105042,
+                "offered": 0,
+                "prefill_s": 0.02867,
+                "tok_s": 22181.16604555912,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5574061,
+                "including_prefill_tok_s": 21754.07065611679,
+                "offered": 0,
+                "prefill_s": 0.0074537,
+                "tok_s": 22044.96865032514,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.558502,
+                "including_prefill_tok_s": 21710.30105021461,
+                "offered": 0,
+                "prefill_s": 0.0074966,
+                "tok_s": 22001.711721712723,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.03709359606285721,
+            "system_copy_max_percent": 13.129753695906487,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 384,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 192,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 667966592,
+              "resident_mib": 637.0225830078125,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 682.1328125,
+            "other_process_peak_dedicated_mib": 1648.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "before": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 20212.152042104895,
+            "median_tok_s": 20280.253027844417,
+            "aggregate_tok_s": 20211.666546319964,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6058011,
+                "including_prefill_tok_s": 19302.55689761665,
+                "offered": 0,
+                "prefill_s": 0.0307985,
+                "tok_s": 20283.885255408088,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6059096,
+                "including_prefill_tok_s": 19990.5285760604,
+                "offered": 0,
+                "prefill_s": 0.0087815,
+                "tok_s": 20280.253027844417,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6121864,
+                "including_prefill_tok_s": 19789.322945227155,
+                "offered": 0,
+                "prefill_s": 0.0087545,
+                "tok_s": 20072.317843062177,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.05679802956238296,
+            "system_copy_max_percent": 11.189362743616636,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 384,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808
+              },
+              "profile": null,
+              "resident_buffer_bytes": 667943552,
+              "resident_mib": 637.0006103515625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 675.5078125,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.0870164499455603
+        }
+      },
+      "q4_0": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2519.8001897510844,
+            "median_tok_s": 2518.445646827349,
+            "aggregate_tok_s": 2519.734640445678,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0254125,
+                "including_prefill_tok_s": 2442.216769634087,
+                "offered": 0,
+                "prefill_s": 0.0007932,
+                "tok_s": 2518.445646827349,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0255512,
+                "including_prefill_tok_s": 2427.1844660194174,
+                "offered": 0,
+                "prefill_s": 0.0008168,
+                "tok_s": 2504.7747268230064,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0252348,
+                "including_prefill_tok_s": 2457.606291472106,
+                "offered": 0,
+                "prefill_s": 0.0008068,
+                "tok_s": 2536.1801956028976,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 5.445172414342693,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113801440,
+              "resident_mib": 108.52951049804688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 138.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 3654.788537605035,
+            "median_tok_s": 3658.982802780827,
+            "aggregate_tok_s": 3654.7759546198654,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0174912,
+                "including_prefill_tok_s": 3496.713635544095,
+                "offered": 0,
+                "prefill_s": 0.0008117,
+                "tok_s": 3658.982802780827,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0175572,
+                "including_prefill_tok_s": 3416.8321694748756,
+                "offered": 0,
+                "prefill_s": 0.0011736,
+                "tok_s": 3645.2281685006724,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0174856,
+                "including_prefill_tok_s": 3496.8282674855072,
+                "offered": 0,
+                "prefill_s": 0.0008167,
+                "tok_s": 3660.1546415336047,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 5.513054187748559,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113824480,
+              "resident_mib": 108.55148315429688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 138.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.4528734449323089
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 4286.623836928454,
+            "median_tok_s": 4318.867377030374,
+            "aggregate_tok_s": 4285.666454615462,
+            "runs": [
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0148187,
+                "including_prefill_tok_s": 4084.602325670449,
+                "offered": 39,
+                "prefill_s": 0.0008499,
+                "tok_s": 4318.867377030374,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0152469,
+                "including_prefill_tok_s": 3975.772635502407,
+                "offered": 39,
+                "prefill_s": 0.0008506,
+                "tok_s": 4197.574588932832,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0147349,
+                "including_prefill_tok_s": 4026.8034101991375,
+                "offered": 39,
+                "prefill_s": 0.0011586,
+                "tok_s": 4343.4295448221565,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 6.457684729715823,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 39,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 156,
+                "decode_submissions": 7,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113824480,
+              "resident_mib": 108.55148315429688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 138.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 75,
+            "offered": 117,
+            "acceptance": 0.6410256410256411
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 3337.2100316916785,
+            "median_tok_s": 3328.0292866577224,
+            "aggregate_tok_s": 3337.1455586416428,
+            "runs": [
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0192443,
+                "including_prefill_tok_s": 3187.060534231022,
+                "offered": 39,
+                "prefill_s": 0.0008369,
+                "tok_s": 3325.6600655778598,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0190593,
+                "including_prefill_tok_s": 3212.883663490597,
+                "offered": 39,
+                "prefill_s": 0.0008605,
+                "tok_s": 3357.9407428394534,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.6410256410256411,
+                "accepted": 25,
+                "decode_s": 0.0192306,
+                "including_prefill_tok_s": 3191.2241336325105,
+                "offered": 39,
+                "prefill_s": 0.0008244,
+                "tok_s": 3328.0292866577224,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 5.074532020216614,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2506752,
+              "last_request": {
+                "decode_readback_bytes": 156,
+                "decode_submissions": 39,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 113801440,
+              "resident_mib": 108.52951049804688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 138.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 75,
+            "offered": 117,
+            "acceptance": 0.6410256410256411
+          },
+          "speedup": 1.297725171573755
+        },
+        "b32": {
+          "before": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 20203.75189200635,
+            "median_tok_s": 20177.267011514898,
+            "aggregate_tok_s": 20203.645556677733,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6062469,
+                "including_prefill_tok_s": 19346.297304790616,
+                "offered": 0,
+                "prefill_s": 0.0289134,
+                "tok_s": 20268.969622772503,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6090022,
+                "including_prefill_tok_s": 19904.71073294464,
+                "offered": 0,
+                "prefill_s": 0.0083391,
+                "tok_s": 20177.267011514898,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.6093721,
+                "including_prefill_tok_s": 19892.30505484387,
+                "offered": 0,
+                "prefill_s": 0.0083542,
+                "tok_s": 20165.019041731644,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.1210837438545857,
+            "system_copy_max_percent": 11.977586208105468,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 384,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808
+              },
+              "profile": null,
+              "resident_buffer_bytes": 582715264,
+              "resident_mib": 555.7205810546875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 594.2578125,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 32,
+            "max_tokens_per_lane": 384,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 22386.461112210287,
+            "median_tok_s": 22367.817719760442,
+            "aggregate_tok_s": 22386.140025597342,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5461717,
+                "including_prefill_tok_s": 21401.807972068964,
+                "offered": 0,
+                "prefill_s": 0.0279854,
+                "tok_s": 22498.41945307675,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5493607,
+                "including_prefill_tok_s": 22081.425977086925,
+                "offered": 0,
+                "prefill_s": 0.0071251,
+                "tok_s": 22367.817719760442,
+                "tokens": 12288
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.5512008,
+                "including_prefill_tok_s": 22013.839983675934,
+                "offered": 0,
+                "prefill_s": 0.0069935,
+                "tok_s": 22293.146163793666,
+                "tokens": 12288
+              }
+            ],
+            "other_process_max_engine_percent": 0.03699507389535958,
+            "system_copy_max_percent": 14.220788178775226,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 436731904,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 384,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 49152,
+                "decode_submissions": 192,
+                "prefill_submissions": 4,
+                "request_upload_bytes": 919808,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 582738304,
+              "resident_mib": 555.7425537109375,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 600.8828125,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 1,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.1085652832465083
+        }
+      }
+    },
+    "rlvr_text": {
+      "bf16": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 1482.4286660792213,
+            "median_tok_s": 1483.7242405766124,
+            "aggregate_tok_s": 1482.3667838662907,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0431347,
+                "including_prefill_tok_s": 1423.886587433311,
+                "offered": 0,
+                "prefill_s": 0.0018127,
+                "tok_s": 1483.7242405766124,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0428538,
+                "including_prefill_tok_s": 1432.2159065479123,
+                "offered": 0,
+                "prefill_s": 0.0018322,
+                "tok_s": 1493.4498224194822,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0435341,
+                "including_prefill_tok_s": 1411.2738731308891,
+                "offered": 0,
+                "prefill_s": 0.001815,
+                "tok_s": 1470.1119352415692,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.3112315271250091,
+            "system_copy_max_percent": 10.038472904538734,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 388247232,
+              "resident_mib": 370.26141357421875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 406.25,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 1745.1654409150658,
+            "median_tok_s": 1749.3317006237462,
+            "aggregate_tok_s": 1745.1309029961717,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0369025,
+                "including_prefill_tok_s": 1640.9877720770546,
+                "offered": 0,
+                "prefill_s": 0.0020984,
+                "tok_s": 1734.2998441839984,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0365325,
+                "including_prefill_tok_s": 1668.6786411741239,
+                "offered": 0,
+                "prefill_s": 0.0018212,
+                "tok_s": 1751.8647779374528,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0365854,
+                "including_prefill_tok_s": 1666.1112962345885,
+                "offered": 0,
+                "prefill_s": 0.0018274,
+                "tok_s": 1749.3317006237462,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.01738916255834535,
+            "system_copy_max_percent": 9.310443350693411,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 388270272,
+              "resident_mib": 370.28338623046875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 406.5,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.1790140329202359
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 2695.0380231914182,
+            "median_tok_s": 2701.299578344019,
+            "aggregate_tok_s": 2694.7330600237756,
+            "runs": [
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0236923,
+                "including_prefill_tok_s": 2476.9047978419967,
+                "offered": 34,
+                "prefill_s": 0.0021464,
+                "tok_s": 2701.299578344019,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.023473,
+                "including_prefill_tok_s": 2528.4450063211125,
+                "offered": 34,
+                "prefill_s": 0.001839,
+                "tok_s": 2726.5368721509817,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0240848,
+                "including_prefill_tok_s": 2447.044429150417,
+                "offered": 34,
+                "prefill_s": 0.0020692,
+                "tok_s": 2657.2776190792533,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.017783251228222864,
+            "system_copy_max_percent": 9.493186273252965,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 35,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 140,
+                "decode_submissions": 6,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 388270272,
+              "resident_mib": 370.28338623046875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379081280,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 406.5,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 87,
+            "offered": 102,
+            "acceptance": 0.8529411764705882
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 2294.6703001352175,
+            "median_tok_s": 2291.9680843444257,
+            "aggregate_tok_s": 2294.627822123319,
+            "runs": [
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0280192,
+                "including_prefill_tok_s": 2138.715768016174,
+                "offered": 34,
+                "prefill_s": 0.0019053,
+                "tok_s": 2284.1480127912287,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0279236,
+                "including_prefill_tok_s": 2145.016523330406,
+                "offered": 34,
+                "prefill_s": 0.001913,
+                "tok_s": 2291.9680843444257,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0277309,
+                "including_prefill_tok_s": 2161.7020701674983,
+                "offered": 34,
+                "prefill_s": 0.0018754,
+                "tok_s": 2307.8948032699986,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.06428571427376963,
+            "system_copy_max_percent": 11.171280789304873,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 140,
+                "decode_submissions": 35,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 388247232,
+              "resident_mib": 370.26141357421875,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 379058752
+            },
+            "peak_dedicated_mib": 406.25,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 87,
+            "offered": 102,
+            "acceptance": 0.8529411764705882
+          },
+          "speedup": 1.17859388915386
+        }
+      },
+      "q8": {
+        "b1": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 2377.0506380293655,
+            "median_tok_s": 2386.3055888022614,
+            "aggregate_tok_s": 2376.961302574794,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.026797,
+                "including_prefill_tok_s": 2246.6467042745962,
+                "offered": 0,
+                "prefill_s": 0.0016899,
+                "tok_s": 2388.3270515356194,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0268197,
+                "including_prefill_tok_s": 2223.1253669025264,
+                "offered": 0,
+                "prefill_s": 0.0019686,
+                "tok_s": 2386.3055888022614,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0271587,
+                "including_prefill_tok_s": 2195.5252451098104,
+                "offered": 0,
+                "prefill_s": 0.0019915,
+                "tok_s": 2356.519273750216,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0463054187238855,
+            "system_copy_max_percent": 9.241379311277575,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 201769984,
+              "resident_mib": 192.4228515625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 228.2421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 1916.5564852448765,
+            "median_tok_s": 1926.8576865062757,
+            "aggregate_tok_s": 1916.2747618629387,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0332147,
+                "including_prefill_tok_s": 1817.5054170180986,
+                "offered": 0,
+                "prefill_s": 0.0019984,
+                "tok_s": 1926.8576865062757,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0339615,
+                "including_prefill_tok_s": 1795.9366932315636,
+                "offered": 0,
+                "prefill_s": 0.0016745,
+                "tok_s": 1884.486845398466,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0330182,
+                "including_prefill_tok_s": 1844.3538277546436,
+                "offered": 0,
+                "prefill_s": 0.0016823,
+                "tok_s": 1938.324923829888,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.014088669948121161,
+            "system_copy_max_percent": 9.380788178286718,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 201746944,
+              "resident_mib": 192.40087890625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 227.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.2384441287561012
+        },
+        "spec": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 2944.115754856206,
+            "median_tok_s": 2944.9659488312163,
+            "aggregate_tok_s": 2944.0808640877335,
+            "runs": [
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0216503,
+                "including_prefill_tok_s": 2734.072957028063,
+                "offered": 34,
+                "prefill_s": 0.001758,
+                "tok_s": 2956.079130543226,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0218333,
+                "including_prefill_tok_s": 2715.834588699582,
+                "offered": 34,
+                "prefill_s": 0.0017322,
+                "tok_s": 2931.3021851941758,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.021732,
+                "including_prefill_tok_s": 2727.501310479145,
+                "offered": 34,
+                "prefill_s": 0.0017327,
+                "tok_s": 2944.9659488312163,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.1066995073999319,
+            "system_copy_max_percent": 9.044532018023908,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 140,
+                "decode_submissions": 35,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 201746944,
+              "resident_mib": 192.40087890625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192558464
+            },
+            "peak_dedicated_mib": 227.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 87,
+            "offered": 102,
+            "acceptance": 0.8529411764705882
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 3584.797390554876,
+            "median_tok_s": 3597.9514164122807,
+            "aggregate_tok_s": 3584.6777430719562,
+            "runs": [
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0177879,
+                "including_prefill_tok_s": 3235.689656915781,
+                "offered": 34,
+                "prefill_s": 0.0019915,
+                "tok_s": 3597.9514164122807,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0179997,
+                "including_prefill_tok_s": 3243.7582994597115,
+                "offered": 34,
+                "prefill_s": 0.0017305,
+                "tok_s": 3555.6148158024857,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8529411764705882,
+                "accepted": 29,
+                "decode_s": 0.0177737,
+                "including_prefill_tok_s": 3283.364627902443,
+                "offered": 34,
+                "prefill_s": 0.0017185,
+                "tok_s": 3600.8259394498614,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.31000000003128875,
+            "system_copy_max_percent": 9.342167488627648,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 35,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 140,
+                "decode_submissions": 6,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 201769984,
+              "resident_mib": 192.4228515625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 192580992,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 228.2421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 87,
+            "offered": 102,
+            "acceptance": 0.8529411764705882
+          },
+          "speedup": 1.2217293778354952
+        }
+      },
+      "q4_0": {
+        "b1": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 2537.1055497526536,
+            "median_tok_s": 2546.3009011518034,
+            "aggregate_tok_s": 2536.9174339080155,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0251345,
+                "including_prefill_tok_s": 2383.728076219705,
+                "offered": 0,
+                "prefill_s": 0.0017142,
+                "tok_s": 2546.3009011518034,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0250197,
+                "including_prefill_tok_s": 2396.9229501627287,
+                "offered": 0,
+                "prefill_s": 0.0016812,
+                "tok_s": 2557.9843083650085,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0255282,
+                "including_prefill_tok_s": 2347.4695012360894,
+                "offered": 0,
+                "prefill_s": 0.0017352,
+                "tok_s": 2507.031439741149,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 6.054285713160794,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 256,
+                "decode_submissions": 64,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 116518656,
+              "resident_mib": 111.120849609375,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 146.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 3565.308409793756,
+            "median_tok_s": 3559.589757280474,
+            "aggregate_tok_s": 3565.234507013485,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.01784,
+                "including_prefill_tok_s": 3286.4838217698734,
+                "offered": 0,
+                "prefill_s": 0.0016337,
+                "tok_s": 3587.4439461883403,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0179796,
+                "including_prefill_tok_s": 3225.400025198438,
+                "offered": 0,
+                "prefill_s": 0.0018629,
+                "tok_s": 3559.589757280474,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.0180338,
+                "including_prefill_tok_s": 3216.5168138390636,
+                "offered": 0,
+                "prefill_s": 0.0018635,
+                "tok_s": 3548.8915259124533,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.042758620693970864,
+            "system_copy_max_percent": 4.251280788606428,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 64,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 256,
+                "decode_submissions": 10,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 116541696,
+              "resident_mib": 111.142822265625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 146.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 1.3979454492869698
+        },
+        "spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 4943.996929062047,
+            "median_tok_s": 4946.3246489268795,
+            "aggregate_tok_s": 4943.968358602505,
+            "runs": [
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0129389,
+                "including_prefill_tok_s": 4389.544653328852,
+                "offered": 34,
+                "prefill_s": 0.0016412,
+                "tok_s": 4946.3246489268795,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0129104,
+                "including_prefill_tok_s": 4388.430998779468,
+                "offered": 34,
+                "prefill_s": 0.0016734,
+                "tok_s": 4957.243772462511,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0129859,
+                "including_prefill_tok_s": 4367.82550537106,
+                "offered": 34,
+                "prefill_s": 0.0016667,
+                "tok_s": 4928.422365796749,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.0,
+            "system_copy_max_percent": 5.132610837956466,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 34,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 136,
+                "decode_submissions": 7,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 116541696,
+              "resident_mib": 111.142822265625,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 146.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 90,
+            "offered": 102,
+            "acceptance": 0.8823529411764706
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 64,
+            "prompt_tokens_per_lane": 13,
+            "repeat": 3,
+            "mean_tok_s": 3841.652355191215,
+            "median_tok_s": 3862.14554254093,
+            "aggregate_tok_s": 3841.4213258905797,
+            "runs": [
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0168437,
+                "including_prefill_tok_s": 3447.4585766305404,
+                "offered": 34,
+                "prefill_s": 0.0017207,
+                "tok_s": 3799.6402215665207,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0165711,
+                "including_prefill_tok_s": 3497.535330571738,
+                "offered": 34,
+                "prefill_s": 0.0017275,
+                "tok_s": 3862.14554254093,
+                "tokens": 64
+              },
+              {
+                "acceptance": 0.8823529411764706,
+                "accepted": 30,
+                "decode_s": 0.0165667,
+                "including_prefill_tok_s": 3496.3697848093657,
+                "offered": 34,
+                "prefill_s": 0.001738,
+                "tok_s": 3863.171301466194,
+                "tokens": 64
+              }
+            ],
+            "other_process_max_engine_percent": 0.08571428572293699,
+            "system_copy_max_percent": 6.54482758499083,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 2785280,
+              "last_request": {
+                "decode_readback_bytes": 136,
+                "decode_submissions": 34,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 116518656,
+              "resident_mib": 111.120849609375,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 146.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 90,
+            "offered": 102,
+            "acceptance": 0.8823529411764706
+          },
+          "speedup": 1.2807193810911282
+        }
+      }
+    },
+    "long_context": {
+      "q4_0": {
+        "long": {
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 1984,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 935.7512526665442,
+            "median_tok_s": 940.2562861867159,
+            "aggregate_tok_s": 935.6653072376195,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.1488909,
+                "including_prefill_tok_s": 916.9506602437599,
+                "offered": 0,
+                "prefill_s": 0.0148024,
+                "tok_s": 923.266974605365,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.1022951,
+                "including_prefill_tok_s": 943.1082766735526,
+                "offered": 0,
+                "prefill_s": 0.001387,
+                "tok_s": 943.7304972075518,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.110063,
+                "including_prefill_tok_s": 939.781421241296,
+                "offered": 0,
+                "prefill_s": 0.0010662,
+                "tok_s": 940.2562861867159,
+                "tokens": 1984
+              }
+            ],
+            "other_process_max_engine_percent": 1.8162745095634578,
+            "system_copy_max_percent": 7.937684729865202,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 69353472,
+              "last_request": {
+                "decode_readback_bytes": 7936,
+                "decode_submissions": 1984,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 181638880,
+              "resident_mib": 173.22433471679688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 202.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 1984,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 2047.1679414925036,
+            "median_tok_s": 2047.1036063485801,
+            "aggregate_tok_s": 2047.1664114472924,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.9691742,
+                "including_prefill_tok_s": 2016.4587346050641,
+                "offered": 0,
+                "prefill_s": 0.0147289,
+                "tok_s": 2047.1036063485801,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.9681038,
+                "including_prefill_tok_s": 2046.8085725377507,
+                "offered": 0,
+                "prefill_s": 0.0012101,
+                "tok_s": 2049.3670203546358,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 0.9701554,
+                "including_prefill_tok_s": 2042.4983790757572,
+                "offered": 0,
+                "prefill_s": 0.001204,
+                "tok_s": 2045.0331977742946,
+                "tokens": 1984
+              }
+            ],
+            "other_process_max_engine_percent": 0.03679802956036433,
+            "system_copy_max_percent": 6.208548389474921,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 69353472,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 1984,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 7936,
+                "decode_submissions": 250,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 181661920,
+              "resident_mib": 173.24630737304688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 202.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "retries_external_percent": []
+          },
+          "speedup": 2.1771761980457174
+        },
+        "long_spec": {
+          "after": {
+            "batch": 1,
+            "max_tokens_per_lane": 1984,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 1639.7986997119224,
+            "median_tok_s": 1639.0418445565429,
+            "aggregate_tok_s": 1639.7978949094525,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 1.2087077,
+                "including_prefill_tok_s": 1640.2580165543702,
+                "offered": 1983,
+                "prefill_s": 0.0008581,
+                "tok_s": 1641.422487835562,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 1.2104633,
+                "including_prefill_tok_s": 1637.7395957721885,
+                "offered": 1983,
+                "prefill_s": 0.0009625,
+                "tok_s": 1639.0418445565429,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 1.2105446,
+                "including_prefill_tok_s": 1637.3127736144409,
+                "offered": 1983,
+                "prefill_s": 0.001197,
+                "tok_s": 1638.9317667436624,
+                "tokens": 1984
+              }
+            ],
+            "other_process_max_engine_percent": 0.5131527094113992,
+            "system_copy_max_percent": 6.988866995779288,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 69353472,
+              "last_request": {
+                "cpu_cdf_checks": 0,
+                "decode_cycles": 1984,
+                "decode_idle_cycles": 0,
+                "decode_readback_bytes": 7936,
+                "decode_submissions": 255,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992,
+                "sample_replays": 0
+              },
+              "profile": null,
+              "resident_buffer_bytes": 181661920,
+              "resident_mib": 173.24630737304688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107352704,
+              "workgroup_storage_bytes": 32768
+            },
+            "peak_dedicated_mib": 202.9921875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 5949,
+            "acceptance": 0.0
+          },
+          "before": {
+            "batch": 1,
+            "max_tokens_per_lane": 1984,
+            "prompt_tokens_per_lane": 8,
+            "repeat": 3,
+            "mean_tok_s": 727.6383574864784,
+            "median_tok_s": 728.020816698449,
+            "aggregate_tok_s": 727.6378264871319,
+            "runs": [
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.7299174,
+                "including_prefill_tok_s": 726.489700269171,
+                "offered": 1983,
+                "prefill_s": 0.0010229,
+                "tok_s": 726.7619159466143,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.7251968,
+                "including_prefill_tok_s": 727.7212041379753,
+                "offered": 1983,
+                "prefill_s": 0.001122,
+                "tok_s": 728.020816698449,
+                "tokens": 1984
+              },
+              {
+                "acceptance": 0.0,
+                "accepted": 0,
+                "decode_s": 2.7247794,
+                "including_prefill_tok_s": 727.8413132781258,
+                "offered": 1983,
+                "prefill_s": 0.0010895,
+                "tok_s": 728.1323398143718,
+                "tokens": 1984
+              }
+            ],
+            "other_process_max_engine_percent": 0.06133004926727388,
+            "system_copy_max_percent": 7.119901476509594,
+            "gpu": {
+              "adapter": "AMD Radeon RX 7900 XTX",
+              "backend": "Vulkan",
+              "device_id": 29772,
+              "driver": "AMD proprietary driver",
+              "driver_info": "26.12.1 (LLPC)",
+              "in_pass_timestamps": true,
+              "kv_bytes": 69353472,
+              "last_request": {
+                "decode_readback_bytes": 7936,
+                "decode_submissions": 1984,
+                "prefill_submissions": 1,
+                "request_upload_bytes": 28992
+              },
+              "profile": null,
+              "resident_buffer_bytes": 181638880,
+              "resident_mib": 173.22433471679688,
+              "subgroup_range": [
+                32,
+                64
+              ],
+              "subgroup_reduction": true,
+              "subgroup_supported": true,
+              "tuned": true,
+              "vendor": 4098,
+              "weight_bytes": 107330176
+            },
+            "peak_dedicated_mib": 202.7421875,
+            "other_process_peak_dedicated_mib": 1681.09375,
+            "warmup": {
+              "runs": 3,
+              "tokens_per_lane": 64
+            },
+            "bit_exact": true,
+            "retries_external_percent": [],
+            "accepted": 0,
+            "offered": 5949,
+            "acceptance": 0.0
+          },
+          "speedup": 2.251366728755841
+        }
+      }
+    }
+  },
+  "pass": true
+}

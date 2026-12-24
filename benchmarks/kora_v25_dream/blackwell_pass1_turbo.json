@@ -1,0 +1,137 @@
+{
+  "0_Baseline_BF16": {
+    "label": "0_Baseline_BF16",
+    "dispatch": "grouped",
+    "fp8": null,
+    "med_step_ms": 93.77,
+    "med_opt_ms": 28.3,
+    "opt_pct": 30.2,
+    "tok_s": 130784.4,
+    "peak_vram_gib": 9.99,
+    "sample_losses": [
+      [
+        1,
+        10.78357,
+        6.3807
+      ],
+      [
+        2,
+        10.76132,
+        5.8345
+      ],
+      [
+        3,
+        10.73372,
+        5.046
+      ],
+      [
+        4,
+        10.69956,
+        4.2486
+      ],
+      [
+        5,
+        10.66509,
+        3.4389
+      ],
+      [
+        60,
+        10.5531,
+        0.2666
+      ]
+    ],
+    "speedup_vs_base": 1.0
+  },
+  "1_T1_FastOptim": {
+    "label": "1_T1_FastOptim",
+    "dispatch": "grouped",
+    "fp8": null,
+    "med_step_ms": 77.93,
+    "med_opt_ms": 13.18,
+    "opt_pct": 16.9,
+    "tok_s": 157367.4,
+    "peak_vram_gib": 9.98,
+    "sample_losses": [
+      [
+        1,
+        10.78357,
+        6.3807
+      ],
+      [
+        2,
+        10.76173,
+        5.8185
+      ],
+      [
+        3,
+        10.73235,
+        5.0475
+      ],
+      [
+        4,
+        10.69962,
+        4.2535
+      ],
+      [
+        5,
+        10.66832,
+        3.4443
+      ],
+      [
+        60,
+        10.55691,
+        0.2644
+      ]
+    ],
+    "speedup_vs_base": 1.2033
+  },
+  "2_T1_T2_FastCE": {
+    "label": "2_T1_T2_FastCE",
+    "dispatch": "grouped",
+    "fp8": null,
+    "med_step_ms": 76.71,
+    "med_opt_ms": 12.86,
+    "opt_pct": 16.8,
+    "tok_s": 159868.0,
+    "peak_vram_gib": 10.55,
+    "sample_losses": [
+      [
+        1,
+        10.78374,
+        6.3769
+      ],
+      [
+        2,
+        10.76188,
+        5.8294
+      ],
+      [
+        3,
+        10.73235,
+        5.0498
+      ],
+      [
+        4,
+        10.70008,
+        4.2368
+      ],
+      [
+        5,
+        10.66489,
+        3.4132
+      ],
+      [
+        60,
+        10.55449,
+        0.267
+      ]
+    ],
+    "speedup_vs_base": 1.2224
+  },
+  "3_T1_T2_T3_CG": {
+    "error": "RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True."
+  },
+  "4_T123_FP8_tensor": {
+    "error": "RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True."
+  }
+}

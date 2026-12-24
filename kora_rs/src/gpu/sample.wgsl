@@ -58,6 +58,12 @@ fn find_interval(t: u32) {
 
 fn draw(t: u32, begin: u32, lane: u32, pos: u32) -> u32 {
     let s = lane_base(lane);
+    let rng = random_offset(lane) + 2u * pos;
+    // The top eleven bits of a 53-bit numerator are unused. A reference
+    // decision occupies this position only on replay of an ambiguous draw.
+    if uniform_flag(t, (state[rng + 1u] & 0x80000000u) != 0u) {
+        return state[rng];
+    }
     let temperature = bitcast<f32>(state[s + 2u]);
     let top_p = bitcast<f32>(state[s + 3u]);
     var peak = LOW;
@@ -162,8 +168,7 @@ fn draw(t: u32, begin: u32, lane: u32, pos: u32) -> u32 {
     if t == 0u {
         var total = vec2u(0);
         for (var k = 0u; k < 128u; k++) { total = add64(total, mass_parts[k]); }
-        let at = random_offset(lane) + 2u * pos;
-        need = fraction(total, vec2u(state[at], state[at + 1u]), 53u, false);
+        need = fraction(total, vec2u(state[rng], state[rng + 1u]), 53u, false);
         sampled = 0u;
     }
     find_interval(t);
@@ -174,7 +179,12 @@ fn draw(t: u32, begin: u32, lane: u32, pos: u32) -> u32 {
             if key < cutoff || (key == cutoff && j > last_tie) { continue; }
             let m = mass(v);
             if less64(need, m) {
-                sampled = j;
+                // Each mass is relative to the peak and scaled by 2^46.
+                // Within 32 FP32 epsilons of an endpoint (2^28 mass
+                // units), a tiny change in earlier logits can change the ID.
+                let margin = vec2u(1u << 28u, 0u);
+                let near = less64(need, margin) || less64(sub64(m, need), margin);
+                sampled = j | select(0u, CHECK_DRAW, near);
                 break;
             }
             need = sub64(need, m);

@@ -1,6 +1,8 @@
 //! Resident native inference using wgpu compute. Only request data enters the
-//! device after model loading. Normal decode reads one word per lane per cycle.
+//! device after model loading. Decode reads one word per lane per cycle,
+//! possibly grouping several cycles into a single submission and readback.
 mod audit;
+mod boundary;
 mod device;
 mod kernels;
 mod layout;
@@ -15,6 +17,7 @@ use crate::generate::{
 use crate::sampling::mix64;
 use crate::tokenizer::Tokenizer;
 use anyhow::{Result, ensure};
+use boundary::{CHECK_DRAW, Correction, Decisions};
 use device::{Batch, Runtime};
 use layout::{BAYES, HEADER, LANES, Layout, PREFILL, SAMPLE, SPEC, TILE, lane_words};
 use plan::Planner;
@@ -25,6 +28,7 @@ use weights::Weights;
 /// serve many sequential requests, each with up to 64 independent lanes.
 pub struct Gpu<'a> {
     c: &'a Config,
+    image: &'a Image,
     runtime: Runtime,
     layout: Layout,
     weights: Weights,
@@ -44,6 +48,7 @@ impl<'a> Gpu<'a> {
         weights.bytes = Vec::new();
         Ok(Self {
             c,
+            image,
             runtime,
             layout,
             weights,
@@ -65,6 +70,15 @@ impl<'a> Gpu<'a> {
     }
 
     fn initialize(&mut self, requests: &[Request], opt: Options) -> Result<u32> {
+        self.initialize_with(requests, opt, &[])
+    }
+
+    fn initialize_with(
+        &mut self,
+        requests: &[Request],
+        opt: Options,
+        corrections: &[Correction],
+    ) -> Result<u32> {
         validate(self.c, requests, opt)?;
         ensure!(!opt.graph, "--cuda-graph requires --device cuda");
         let batch = requests.len();
@@ -87,6 +101,9 @@ impl<'a> Gpu<'a> {
                     .allocate(self.c, &self.layout, batch, pitch, rows)?,
             );
         }
+        // Allocation pitch may outlive a long request. Select the decode
+        // algorithm from the current limit so cache reuse cannot change it.
+        self.cache.as_mut().unwrap().limit = capacity;
         let mut flags = if opt.spec { SPEC } else { 0 };
         if opt.bayes {
             flags |= BAYES;
@@ -135,8 +152,18 @@ impl<'a> Gpu<'a> {
                 }
             }
         }
-        self.runtime
-            .upload_request(self.cache.as_ref().unwrap(), &control);
+        for fix in corrections {
+            let start = LANES + fix.lane * words;
+            let random = start + HEADER + self.c.context + self.c.vocab.div_ceil(32);
+            let at = random + 2 * (requests[fix.lane].prompt.len() + fix.position);
+            control[at] = fix.id;
+            control[at + 1] = 1 << 31;
+        }
+        self.runtime.upload_request(
+            self.cache.as_ref().unwrap(),
+            &control,
+            !corrections.is_empty(),
+        );
         Ok(flags)
     }
 
@@ -149,21 +176,60 @@ impl<'a> Gpu<'a> {
             k: &self.runtime.kernels,
             batch: b.batch as u32,
             pitch: b.pitch as u32,
+            limit: b.limit as u32,
         }
     }
 
     fn run(
         &mut self,
+        tok: &Tokenizer,
         requests: &[Request],
         opt: Options,
         mut emit: Option<&mut TokenSink<'_>>,
     ) -> Result<BatchResult> {
+        let mut draws = Decisions::new(tok);
+        let mut replay_s = 0.;
+        loop {
+            let start = Instant::now();
+            if let Some(mut result) = self.attempt(requests, opt, &mut emit, &mut draws)? {
+                result.decode_s += replay_s;
+                self.cache
+                    .as_ref()
+                    .unwrap()
+                    .record_checks(draws.checks, draws.corrections.len());
+                return Ok(result);
+            }
+            // Discard the speculative suffix. Submit the same prompt and
+            // random stream with the corrected decision before any new work.
+            self.runtime
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())?;
+            replay_s += start.elapsed().as_secs_f64();
+        }
+    }
+
+    fn attempt(
+        &mut self,
+        requests: &[Request],
+        opt: Options,
+        emit: &mut Option<&mut TokenSink<'_>>,
+        draws: &mut Decisions<'_>,
+    ) -> Result<Option<BatchResult>> {
         let start = Instant::now();
-        let flags = self.initialize(requests, opt)?;
+        let flags = self.initialize_with(requests, opt, &draws.corrections)?;
         let planner = self.planner();
         let b = self.cache.as_ref().unwrap();
         let max_prompt = requests.iter().map(|r| r.prompt.len()).max().unwrap();
         let chunk = TILE / b.batch;
+        let mut pending = self.runtime.decoder(
+            b.batch,
+            emit.is_some(),
+            opt.spec,
+            requests.iter().any(|r| !r.stops.is_empty()),
+        );
+        let mut budget = requests.iter().map(|r| r.max_tokens).max().unwrap();
+        let steps = if opt.spec && budget > 1 { 2 } else { 1 };
+        let decode = planner.tile(steps, flags, 0, None);
         for offset in (0..max_prompt).step_by(chunk) {
             let count = chunk.min(max_prompt - offset);
             // A plain prefill only needs logits on the last row of each
@@ -183,79 +249,104 @@ impl<'a> Gpu<'a> {
                 }
             }
             let plan = planner.tile(count as u32, tile_flags, offset as u32, None);
-            self.runtime.execute(b, &plan, None)?;
+            let last = offset + count == max_prompt;
+            let stream = (last && emit.is_some()).then_some((&decode, &mut pending));
+            self.runtime.prefill(b, &plan, last, stream)?;
         }
-        let decode = planner.tile(if opt.spec { 2 } else { 1 }, flags, 0, None);
         let mut answers = vec![Answer::default(); b.batch];
-        let mut output = vec![0u32; b.batch];
+        let mut output = [0u32; LANES];
+        let mut idle = 0;
         let prefill_s = start.elapsed().as_secs_f64();
         let start = Instant::now();
         let mut remaining = b.batch;
-        let mut pending = None;
-        let mut budget = requests.iter().map(|r| r.max_tokens).max().unwrap();
         'decode: while remaining > 0 {
-            budget -= 1;
-            self.runtime
-                .replay(b, &decode, Some(&mut output), &mut pending, budget > 0)?;
-            let mut progressed = false;
-            for ((req, answer), &word) in requests.iter().zip(&mut answers).zip(&output) {
-                if word == u32::MAX {
+            let words = self
+                .runtime
+                .decode(b, &decode, &mut pending, budget, &mut output)?;
+            for cycle in output[..words].chunks_exact(b.batch) {
+                if remaining == 0 {
+                    ensure!(
+                        cycle.iter().all(|&word| word == u32::MAX),
+                        "GPU advanced a finished lane"
+                    );
+                    idle += 1;
                     continue;
                 }
-                progressed = true;
-                let id = word & 0xffff;
-                let other = word >> 16;
-                ensure!(
-                    (id as usize) < self.c.vocab && answer.ids.len() < req.max_tokens,
-                    "invalid GPU token or cursor"
-                );
-                let offered =
-                    opt.spec && answer.ids.len() + 2 <= req.max_tokens && !req.stops.contains(&id);
-                ensure!(
-                    other == 0 || (offered && other as usize <= self.c.vocab),
-                    "invalid speculative result"
-                );
-                answer.stats.main_calls += 1;
-                answer.stats.offered += usize::from(offered);
-                answer.ids.push(id);
-                if let Some(sink) = &mut emit
-                    && !sink(id)?
+                budget = 0;
+                let mut progressed = false;
+                for (lane, ((req, answer), &word)) in
+                    requests.iter().zip(&mut answers).zip(cycle).enumerate()
                 {
-                    break 'decode;
-                }
-                if other != 0 {
-                    answer.stats.accepted += 1;
-                    answer.ids.push(other - 1);
-                    if let Some(sink) = &mut emit
-                        && !sink(other - 1)?
+                    let done = answer.ids.len() == req.max_tokens
+                        || answer.ids.last().is_some_and(|id| req.stops.contains(id));
+                    ensure!(done == (word == u32::MAX), "GPU lane completion mismatch");
+                    if done {
+                        continue;
+                    }
+                    progressed = true;
+                    let id = word & 0x7fff;
+                    let other = word >> 16;
+                    ensure!(
+                        (id as usize) < self.c.vocab && answer.ids.len() < req.max_tokens,
+                        "invalid GPU token or cursor"
+                    );
+                    let offered = opt.spec
+                        && answer.ids.len() + 2 <= req.max_tokens
+                        && !req.stops.contains(&id);
+                    ensure!(
+                        other == 0 || (offered && other as usize <= self.c.vocab),
+                        "invalid speculative result"
+                    );
+                    if word & CHECK_DRAW != 0
+                        && !draws.agrees(self.image, lane, req, &answer.ids, id, other)?
+                    {
+                        return Ok(None);
+                    }
+                    answer.stats.main_calls += 1;
+                    answer.stats.offered += usize::from(offered);
+                    answer.ids.push(id);
+                    if let Some(sink) = emit
+                        && !draws.send(*sink, answer.ids.len() - 1, id)?
                     {
                         break 'decode;
                     }
+                    if other != 0 {
+                        answer.stats.accepted += 1;
+                        answer.ids.push(other - 1);
+                        if let Some(sink) = emit
+                            && !draws.send(*sink, answer.ids.len() - 1, other - 1)?
+                        {
+                            break 'decode;
+                        }
+                    }
+                    if answer.ids.len() == req.max_tokens
+                        || req.stops.contains(answer.ids.last().unwrap())
+                    {
+                        remaining -= 1;
+                    } else {
+                        budget = budget.max(req.max_tokens - answer.ids.len());
+                    }
                 }
-                if answer.ids.len() == req.max_tokens
-                    || req.stops.contains(answer.ids.last().unwrap())
-                {
-                    remaining -= 1;
-                }
+                ensure!(progressed, "GPU stopped before completing the batch");
             }
-            ensure!(progressed, "GPU stopped before completing the batch");
         }
-        Ok(BatchResult {
+        self.runtime.finish_decode(b, pending, idle)?;
+        Ok(Some(BatchResult {
             answers,
             prefill_s,
             decode_s: start.elapsed().as_secs_f64(),
-        })
+        }))
     }
 }
 
 impl Engine for Gpu<'_> {
     fn generate(
         &mut self,
-        _: &Tokenizer,
+        tok: &Tokenizer,
         requests: &[Request],
         opt: Options,
     ) -> Result<BatchResult> {
-        self.run(requests, opt, None)
+        self.run(tok, requests, opt, None)
     }
     fn gpu_info(&self) -> Option<serde_json::Value> {
         Some(self.info())
@@ -265,11 +356,11 @@ impl Engine for Gpu<'_> {
 impl StreamingEngine for Gpu<'_> {
     fn generate_stream(
         &mut self,
-        _: &Tokenizer,
+        tok: &Tokenizer,
         request: &Request,
         opt: Options,
         emit: &mut TokenSink<'_>,
     ) -> Result<BatchResult> {
-        self.run(std::slice::from_ref(request), opt, Some(emit))
+        self.run(tok, std::slice::from_ref(request), opt, Some(emit))
     }
 }

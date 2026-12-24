@@ -34,9 +34,9 @@ In controlled `60.31M`-active-parameter comparisons on **131.8M tokens** (identi
 
 ---
 
-## Approved `Kora v2` Architecture (`510M-A160M` Sparse MoE + `KoraFlash`)
+## Approved `Kora v2` → `Kora v2.5` Architecture (`510M-A160M` Sparse MoE + `KoraFlash`)
 
-After seven controlled ablation waves, the **`Kora v2`** flagship architecture is frozen for our upcoming `1,000 CU` full pretraining run (`23.5B–26.1B` tokens on single Colab G4 Blackwell GPUs; see [`docs/kora_v2_architecture_freeze.md`](docs/kora_v2_architecture_freeze.md)). Rather than forcing dense feed-forward weights to do everything, Kora separates **sparse expert computation**, **tri-memory lookup and copying**, **multi-stream residual flow**, and **post-pretraining block-diffusion speculation**:
+After nine controlled ablation waves, the **`Kora v2`** flagship architecture (`docs/kora_v2_architecture_freeze.md`) has been upgraded to **`Kora v2.5`** (Wave 9 verified at `256 MiB` with all 6 real downstream benchmarks, [`kora_v25/`](kora_v25/)) for our upcoming `1,000 CU` full pretraining run on single Colab G4 Blackwell GPUs. Rather than forcing dense feed-forward weights to do everything, Kora separates **sparse expert computation**, **tri-memory lookup and copying**, **multi-stream residual flow**, and **post-pretraining block-diffusion speculation**:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_architecture_dark.svg">
@@ -65,6 +65,11 @@ After seven controlled ablation waves, the **`Kora v2`** flagship architecture i
   - **Per-Expert 3D `NorMuon + CWD`** + **Head-Wise `Q/K` `NorMuon`** + **Calibrated `Sinkhorn-Balanced Nesterov Momentum`** (`gamma = 0.98`, `K = 11`, `5×` Engram LR) on vocabulary & Engram embeddings — worth **`−0.0296 Mix BPB`** at `131.8M` tokens while adding **zero** inference weights, KV memory, or latency.
 - **Post-Pretraining `KoraFlash` Block-Diffusion Speculation:**
   - Drops joint MTP pretraining overhead (`+11.7%–12.8%` faster pretraining, better equal-time Mix/Wiki/ARC/MBPP) in favor of a **`6.89M` 1-layer post-pretrain block-diffusion sidecar** (`≤ 30 CU`, [`docs/kora_v2_koraflash_spec.md`](docs/kora_v2_koraflash_spec.md)) that reads the 5 existing `DepthRoute` checkpoints and optional `CopyDoc` suffix hints to verify `2–8` tokens in parallel with exact transactional rollback.
+
+- **Wave 9 `Kora v2.5` Upgrade (Verified at `256 MiB` / `65.83M` Tokens, `+0` Params / `+0` FLOPs / `+0` KV):**
+  - Screened `24` arms at `64 MiB` and validated finalists at `256 MiB` with all 6 real benchmarks ([`benchmarks/kora_v25_dream/`](benchmarks/kora_v25_dream/)). **`Kora v2.5`** adds **`N2_SkipHashEngram`** (`8` sub-tables: `3× bigram + 3× trigram + 2× skip-bigram (x_{t−2}, x_t)`), **`N4_DualCopyDoc`** (`2×32` exact n-gram + semantic copy heads), **`G3_DepthBackout`** (`4` checkpoint-subtraction scalars), and four zero-inference-cost training upgrades (**`C1_CanonFast`**, **`H2_TriMemNorMuon`**, **`H3_RegAnneal`**, **`H5_ControlWake`** — while killing `H1`, `H4`, `G1`, `G2`, `G4`, `N1`, `N3`, `N5`).
+  - Swept **5/5 language domains** vs frozen `Kora v2` (`F0`): **`0.99680 → 0.99129 Mix BPB` (`−0.00551`, `p = 1.000`, `CI95 = [−0.00651, −0.00452]`)**, `Code −1.41%`, `Wiki −1.14%`, `Rare −1.26%`, **`LAMBADA +1.06 pp` (`14.54% → 15.60%`)**, `PIQA +0.16 pp`, and lower HumanEval/MBPP BPB — reaching **`−10.42%` below Standard Transformer (`1.1066`)** at `65.83M` tokens.
+  - **Blackwell `sm_120` Pass 2 Training Engine:** Custom zero-host-sync Triton 3.8 grouped GEMM + CUDA Graphs (`skips = 0`) + fused Triton `mHC2`/`CanonConv` + 5-bucket Consolidated NorMuon pushed `103M` exact BF16 from **`132.9K → 185.3K tok/s` (`1.394×`)** (and sustained `168.4K tok/s` / `9.72 GiB` VRAM end-to-end on `Kora v2.5` vs `158.7K` / `10.55 GiB` for `F0`), while our Triton 3.8 **`FlashDualCopyDoc + FusedLinearCopyCE`** sped up `4K` `B16×4096` `N4_DualCopyDoc` by **`7.93×` (`560.7 → 70.7 ms`)** and cut VRAM by **`20.84×` (`26.30 → 1.26 GiB`)**.
 
 ### Architecture Progression (`60.31M` Active Params, Controlled `131.8M`-Token Scale)
 
@@ -122,9 +127,9 @@ All code evaluations run zero-shot greedy decoding inside a strict `libseccomp2`
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `BF16` (362 MiB) | **180.4** | — | Synthetic weights, AVX-512 |
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `Q8` (184 MiB) | **351.2** | — | Recommended CPU format |
 | **`kora-rs` CPU (Ryzen 7 9800X3D, 8T)** | **1** | **`Q4_0` (102.8 MiB)** | **519.0** | — | `1,113.9 tok/s` at batch 32 |
-| `kora-rs` **Vulkan** (AMD RX 7900 XTX) | 1 / 32 | `BF16` (398 MiB VRAM) | **1,470 / 18,918** | — | Split-K GEMV + tiled GEMM (`+42.6%` B1), 32/32 CPU parity |
-| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q8` (220 MiB VRAM)** | **1,896 / 20,191** | — | **Recommended AMD GPU format (`+55.6%` B1, `3.34e-6` max err)** |
-| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q4_0` (139 MiB VRAM)** | **2,494 / 20,017** | — | **Pure-Rust WGSL (`+90.8%` B1, DX12 fallback, `audit_vulkan_rdna3.json`)** |
+| `kora-rs` **Vulkan Pass 2** (AMD RX 7900 XTX) | 1 / 32 | `BF16` (398 MiB VRAM) | **1,754 / 21,249** | **2,802** *(88.2% acc)* | Clean idle RX 7900 XTX (`audit_vulkan_pass2_clean.json`), 64/64 CPU parity |
+| **`kora-rs` Vulkan Pass 2 (AMD RX 7900 XTX)** | **1 / 32** | **`Q8` (220 MiB VRAM)** | **2,411 / 22,045** | **3,598** *(85.3% acc)* | **Recommended AMD GPU format (`0` quality loss, 64/64 CPU parity)** |
+| **`kora-rs` Vulkan Pass 2 (AMD RX 7900 XTX)** | **1 / 32** | **`Q4_0` (139 MiB VRAM)** | **3,659 / 22,368** | **4,946** *(88.2% acc)* | **Pure-Rust WGSL (`102` dispatches/tok, `2,047 tok/s` long-2048 `2.18×`)** |
 | `kora-rs` CUDA + Graph (A100-80GB) | 1 / 32 | `BF16` | 459.0 / 9,073.8 | **607.1 / 11,313.5** | `9,506 tok/s` B32 incl. prefill |
 | **`kora-rs` CUDA + Graph (G4 Blackwell)** | **1 / 64** | **`BF16`** | **544.9 / 22,038.5** | **748.9 / 25,544.2** | `19,689 tok/s` B64 incl. prefill |
 | **`kora-rs serve` OpenAI API (G4 Blackwell)** | **1** | **`Q4_0`** | — | **824.5** | Live JSON = SSE (`97.9%` MTP) |
@@ -169,8 +174,9 @@ KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 - [`kora_rs/`](kora_rs/) — Native Rust + AVX2/AVX-512 + Vulkan/wgpu + CUDA inference engine (`BF16`/`Q8`/`Q4_0`, MTP speculation, seeded sampling, OpenAI-compatible `serve`).
 - [`kora_v2/`](kora_v2/), [`kora_v21/`](kora_v21/), [`kora_v22/`](kora_v22/), [`kora_v23/`](kora_v23/) — Waves 1–4 CPU-audited dense architecture suites (`LatinXOR`, `mHC`, `CanonConv`, `ReLU²`, `Partial RoPE`, `NorMuon + CWD`, and matched `Standard Transformer` control).
 - [`kora_moe/`](kora_moe/), [`kora_v2_frontier/`](kora_v2_frontier/), [`kora_v2_freeze/`](kora_v2_freeze/) — Waves 5–7 CPU-audited `Kora v2` suites (Sparse `ReLU²` MoE, `Head-Wise NorMuon`, calibrated `Sinkhorn`, `16 KiB` Online `FastWeight`, `3:1 SWA`, and `No-MTP` freeze arena).
-- [`benchmarks/`](benchmarks/) — Machine-readable evaluation JSON reports, paired bootstrap CIs, `510M-A160M` G4 throughput preflights, and light/dark charts.
-- [`docs/`](docs/) — Complete ablation history ([`RESEARCH_LOG.md`](docs/RESEARCH_LOG.md)), [`Kora v2` Architecture Freeze](docs/kora_v2_architecture_freeze.md), and [`KoraFlash` Spec](docs/kora_v2_koraflash_spec.md).
+- [`kora_v25/`](kora_v25/) — Wave 9 CPU-audited **`Kora v2.5` Unified Dream Portfolio** (`G1–G5`, `C1`, `H1–H5`, `N1–N5`, dynamic `CUSTOM:...` stacks) and **Blackwell `sm_120` Pass 2 Triton 3.8 acceleration** (`blackwell_triton_ops.py`, `blackwell_flash_copydoc_ce.py`, `bench_blackwell_pass2.py`).
+- [`benchmarks/`](benchmarks/) — Machine-readable evaluation JSON reports, paired bootstrap CIs, `510M-A160M` G4 throughput preflights, Wave 9 `Kora v2.5` results ([`benchmarks/kora_v25_dream/`](benchmarks/kora_v25_dream/)), and light/dark charts.
+- [`docs/`](docs/) — Complete ablation history ([`RESEARCH_LOG.md`](docs/RESEARCH_LOG.md)), [`Kora v2` Architecture Freeze](docs/kora_v2_architecture_freeze.md), [`KoraFlash` Spec](docs/kora_v2_koraflash_spec.md), `Kora v2.5` challenger designs ([G](docs/kora_v25_challengers_design.md), [H](docs/kora_v25_hydrogen_ideas.md), [N](docs/kora_v25_neon_ideas.md)), and Blackwell `sm_120` kernel audits ([training audit](docs/blackwell_sm120_training_audit.md), [FlashCopyDoc design](docs/blackwell_flash_copydoc_design.md), [510M compute multipliers](docs/blackwell_510m_compute_multipliers.md)).
 
 ## Model Weights
 

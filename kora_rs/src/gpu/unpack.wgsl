@@ -6,6 +6,6 @@ fn unpack_i8(a: u32) -> vec4f {
     return vec4f(bitcast<vec4i>(vec4u(a) << vec4u(24,16,8,0)) >> vec4u(24));
 }
 fn unpack_i4(a: u32) -> vec4f {
-    return vec4f(vec4i((vec4u(a) >> vec4u(0,8,16,24)) & vec4u(15)) - vec4i(8));
+    return vec4f(unpack4xU8(a & 0x0f0f0f0fu)) - vec4f(8.0);
 }
 

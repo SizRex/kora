@@ -47,7 +47,9 @@ fn project(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) t: 
         if FUSED { v = (v * (1.0 / (1.0 + exp(-v)))) * horizontal(z[n]); }
         if t == 0u {
             let dest = (g.y * ROWS + p.g + n) * STRIDE + p.d + r;
-            if p.i != 0u { v += planes[dest / 4u][dest & 3u]; }
+            // The route or injection prologue may have published the
+            // residual in a different slot while leaving H immutable.
+            if p.i != 0u { v += planes[(dest + p.k) / 4u][dest & 3u]; }
             planes[dest / 4u][dest & 3u] = v;
         }
     }

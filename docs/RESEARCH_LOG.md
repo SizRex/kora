@@ -246,3 +246,68 @@ Exact same schedule (`cd745aac...`), tokenizer, seed (`4829`), and local RX 7900
 1. **Cross-Hardware Reproducibility (`RX 7900 XTX` Pass 2 HIP == `G4 Blackwell` CUDA):** Local `T0_VanillaTransformer` (`1.106572`) matched archived G4 Blackwell `T0` (`1.106781`) within `Δ = −0.000209` (`95% CI [−0.00110, +0.00073]`), and local `F0_KoraV2_Freeze` (`0.996094`) matched G4 Blackwell `E4` (`0.99582`) to 4 significant digits at `0` cloud CU.
 2. **Exact 50/50 Decomposition of Optimizer vs Kora v2 Architecture at `256 MiB`:** Upgrading `T0` to the full `D2` optimizer (`Head-Wise NorMuon + CWD + Sinkhorn` on tied `emb.weight`) contributed **`−0.05456` Mix BPB (`49.4%` of the `−0.11048` total gap, 95% CI `[−0.05655, −0.05259]`)**. At **identical `D2` optimizer** (with fewer active params `56.64M` vs `60.31M` and `13.4%` fewer FLOPs/tok), **pure `Kora v2` architecture** delivered another **`−0.05592` Mix BPB (`50.6%` of total gap, `−5.32%` vs `T0 + D2`, 95% CI `[−0.05765, −0.05407]`)**, **`−0.10298` Held-Out Wiki (`−6.54%`)**, **`−0.12546` Repeat-Rare (`−15.06%`)**, **`−7.85%` HumanEval BPB**, **`−5.94%` MBPP BPB**, statistically significant paired McNemar gains on **HellaSwag norm (`+83` net tasks, `p = 0.0068`)** and **ARC-Easy norm (`+37` net tasks, `p = 0.039`)**, and beat `T0 + D2` at **strictly equal RX 7900 XTX wall-clock time** (`982.9 s`: `1.02639` probe at `51.0M` tokens vs `1.05513` probe at `65.8M` tokens, `−0.02874 BPB`).
 3. **Frozen `Kora v2` Held Against 6 Post-Freeze Challengers (`F1–F6`):** None of `F1–F6` beat `F0` on Mix BPB at `64 MiB`. Diagnostic telemetry on `F5_MobiusPool` revealed a clean mechanistic explanation: even with conjugate quarter-turn twisting `J^T E(Jx)` across mirrored layer pairs (`L2↔L9`, `L3↔L8`, `L4↔L7`, `L5↔L6`) and perfectly uniform pair utilization (`24.00/24`, `max/mean = 1.01`), each layer spontaneously partitioned the shared 24-expert pool back into two complementary ~12-expert subsets (`L2` `eff = 14.33/24`, `L9` `eff = 14.39/24`), incurring a `+0.00365 BPB` interference tax while attempting to recreate `F0`'s dedicated per-layer pools. `F6_SignedMobius` regressed across all domains (`+0.00739 BPB`). Both are dropped; the frozen `Kora v2` architecture remains unchanged.
+
+---
+
+## Wave 9: `Kora v2.5` Unified Dream Portfolio & Blackwell `sm_120` Pass 2 Acceleration
+
+Following Wave 8, three independent design tracks were unified under an exact zero-delta iso-cost contract against `F0_KoraV2_Freeze` (`103,823,888` stored / `56,637,968` active params, `+0` matrix FLOPs, `0 B` KV delta, `0.0` causal/cross-BOS leakage) in [`kora_v25/`](../kora_v25/) and evaluated on Colab G4 Blackwell (`RTX PRO 6000 Blackwell`, `sm_120`):
+
+- **Track G (Probe-Backed Architecture, [`kora_v25_challengers_design.md`](kora_v25_challengers_design.md)):** `G1_FineMoE18x384`, `G2_NoPEKeyShift`, `G3_DepthBackout`, `G4_LateSemReader`, `G5_Stack`, plus `C1_CanonFast`.
+- **Track H (Zero-Inference-Cost Optimization & Dynamics, [`kora_v25_hydrogen_ideas.md`](kora_v25_hydrogen_ideas.md)):** `H1_CleanSinkhorn`, `H2_TriMemNorMuon`, `H3_RegAnneal`, `H4_ZeroFloorTailEMA`, `H5_ControlWake`.
+- **Track N (Original Kora-Native Architecture, [`kora_v25_neon_ideas.md`](kora_v25_neon_ideas.md)):** `N1_CrossBus`, `N2_SkipHashEngram`, `N3_OddsRoute`, `N4_DualCopyDoc`, `N5_SemModMOLS`.
+
+### Stage 1 (`64 MiB`, `24` Arms, Exact Paired Seed `4829` + Seed Control `F0r` `9059`)
+
+Raw reports: [`stage1_64m_24arms_summary.json`](../benchmarks/kora_v25_dream/stage1_64m_24arms_summary.json), [`stage1_64m_24arms_bootstrap.json`](../benchmarks/kora_v25_dream/stage1_64m_24arms_bootstrap.json).
+
+| Arm (`64 MiB`, `16.86M` tokens) | Mix BPB ↓ | ΔMix vs `F0` | Bootstrap `p` | Code ↓ | Wiki ↓ | Rare ↓ | Screening Verdict |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `CUSTOM:g1+g3+c1+h2..h5+n1..n5` | `1.15416` | `−0.01343` | `1.000` | `0.89432` | `1.63992` | `0.83261` | Best `64 MiB` stack |
+| `CUSTOM:c1+h2+h3+h4+h5` *(0 inf cost)* | `1.15559` | `−0.01199` | `1.000` | `0.89632` | `1.65145` | `0.84065` | Promoted to `256 MiB` |
+| `CUSTOM:g1+g3+c1+h2+h3+h4+h5` | `1.15682` | `−0.01076` | `1.000` | `0.89674` | `1.64754` | `0.83846` | Strong Wiki/Rare |
+| `C1_CanonFast` | `1.16199` | `−0.00559` | `1.000` | `0.90406` | `1.66416` | `0.86931` | **PROMOTE** |
+| `H5_ControlWake` | `1.16236` | `−0.00522` | `1.000` | `0.90147` | `1.67074` | `0.87585` | **PROMOTE** |
+| `H4_ZeroFloorTailEMA` | `1.16350` | `−0.00408` | `1.000` | `0.90948` | `1.65857` | `0.84906` | Tested at `256 MiB` (later **KILLED**) |
+| `H3_RegAnneal` | `1.16360` | `−0.00399` | `1.000` | `0.90484` | `1.67369` | `0.87243` | **PROMOTE** |
+| `N_Stack` (`N1..N5`) | `1.16402` | `−0.00356` | `1.000` | `0.90606` | `1.65747` | `0.86180` | Driven by `N2+N4` |
+| **`N4_DualCopyDoc`** | **`1.16435`** | **`−0.00323`** | **`1.000`** | `0.90596` | `1.66267` | `0.86409` | **PROMOTE (#1 arch)** |
+| **`N2_SkipHashEngram`** | **`1.16449`** | **`−0.00309`** | **`1.000`** | `0.90518` | `1.66783` | `0.87076` | **PROMOTE (#2 arch)** |
+| `H2_TriMemNorMuon` | `1.16536` | `−0.00223` | `1.000` | `0.90539` | `1.66873` | `0.86567` | **PROMOTE** |
+| `G5_Stack` (`G1+G2+G3+G4`) | `1.16579` | `−0.00180` | `1.000` | `0.90165` | `1.67169` | `0.87280` | Driven by `G1+G3` |
+| `G1_FineMoE18x384` | `1.16629` | `−0.00130` | `0.999` | `0.90732` | `1.66916` | `0.87159` | Tested at `256 MiB` (later **KILLED**) |
+| **`G3_DepthBackout`** *(4 scalars)* | **`1.16664`** | **`−0.00095`** | **`0.987`** | `0.90835` | `1.66897` | `0.86896` | **PROMOTE** |
+| `F0r` *(seed `9059`)* / `F0` *(ref)* | `1.16689` / `1.16758` | `−0.00070` / `0` | `0.923` | `0.90777` | `1.67680` | `0.87324` | Seed noise floor |
+| `G1_N3` / `N1` / `G2` / `G4` / `N5` / `N3` | `1.16690`–`1.16827` | `−0.00068`..`+0.00069` | `<0.93` | — | — | — | **KILL (neutral/worse)** |
+| `H_Stack` (`H1..H5`) / `H1_CleanSinkhorn` | `1.18302` / `1.19573` | `+0.01543` / `+0.02814` | `0.000` | — | — | — | **HARD KILL** (masking starved Engram momentum) |
+
+### Stage 2 (`256 MiB`, `65.83M` Tokens + All 6 Real Downstream Benchmarks)
+
+Raw reports: [`stage2a_256m_summary.json`](../benchmarks/kora_v25_dream/stage2a_256m_summary.json), [`stage2b_256m_champion_summary.json`](../benchmarks/kora_v25_dream/stage2b_256m_champion_summary.json), [`stage2b_256m_champion_bootstrap.json`](../benchmarks/kora_v25_dream/stage2b_256m_champion_bootstrap.json).
+
+| Arm (`256 MiB`, `65.83M` tokens) | Mix BPB ↓ | ΔMix vs `F0` | `p` | en ↓ | cosmo ↓ | Code ↓ | Wiki ↓ | Rare ↓ | ARC | Hella | PIQA | LAMBADA | HE ↓ | MBPP ↓ | tok/s | VRAM |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`Kora v2.5` (`c1+h2+h3+h5+n2+n4+g3`)** | **`0.99129`** | **`−0.00551`** | **`1.000`** | **`1.23192`** | **`0.85110`** | **`0.72639`** | `1.46054` | `0.70370` | `34.81%` | `27.85%` | **`57.29%`** | **`15.60%`** | `0.8489` | `1.2133` | **`168,425`** | **`9.72 G`** |
+| `Apex` no-H3 (`c1+h2+h5+n2+n4+g3`) | `0.99459` | `−0.00220` | `1.000` | `1.23536` | `0.85417` | `0.72971` | **`1.45839`** | `0.70480` | `35.19%` | **`28.38%`** | `56.64%` | `14.92%` | **`0.8466`** | **`1.2073`** | `162,005` | `9.71 G` |
+| `Apex + H4` (`c1+h2+h3+h4+h5+n2+n4+g3`) | `0.99539` | `−0.00140` | `0.976` | `1.23568` | `0.85651` | `0.72953` | `1.45893` | **`0.69803`** | `34.89%` | `27.82%` | `57.02%` | `15.56%` | `0.8512` | `1.2193` | `152,708` | — |
+| `F0` *(Kora v2 Freeze ref)* | `0.99680` | `0.00000` | ref | `1.23697` | `0.85324` | `0.73676` | `1.47744` | `0.71267` | `35.31%` | `28.02%` | `57.13%` | `14.54%` | `0.8503` | `1.2199` | `158,720` | `10.55 G` |
+| `Apex-FineMoE + H4` (`+g1`) | `0.99858` | `+0.00179` | `0.005` | `1.23801` | `0.85972` | `0.73426` | `1.46578` | `0.70184` | **`35.69%`** | `27.69%` | `56.42%` | `14.71%` | `0.8531` | `1.2090` | `148,804` | — |
+| `ZeroCost + H4` (`c1+h2+h3+h4+h5`) | `0.99995` | `+0.00315` | `0.000` | `1.23897` | `0.85932` | `0.73844` | `1.48027` | `0.70952` | `35.61%` | `28.14%` | `56.09%` | `14.87%` | `0.8596` | `1.2398` | `157,191` | — |
+
+#### Key Wave 9 Mechanistic Findings
+1. **Why `256 MiB` Validation Caught a Classic Short-Horizon Trap (`H4_ZeroFloorTailEMA`):** At `64 MiB` (`1,372` steps), `H4` won by `−0.00408 BPB`. At `256 MiB` (`5,368` steps), validation trajectories showed every `H4` arm leading `F0` by `−0.014` to `−0.019 BPB` at step `3,758` (`70%`), then stalling during steps `3,758 → 5,368` as `zero_floor = 0.005` starved late learning while `TailEMA` averaged in stale step-4,562 weights (`+0.00078` to `+0.00088` probe regression on all three `H4` arms). Removing `H4` immediately gained **`−0.00410 Mix BPB`** (`0.99539 → 0.99129`).
+2. **`H3_RegAnneal` Shines Once `H4` Is Removed:** Without `H4`'s premature LR freeze, cosine annealing of `Static.dropout` (`0.15 → 0`), `pointer_dropout` (`0.10 → 0`), and `base_anchor` (`0.08 → 0.01`) over the final 20% contributed **`−0.00330 Mix BPB`** (`0.99459 → 0.99129`), accelerating the final 20% probe drop from `−0.0258` to `−0.0280 BPB`.
+3. **`G1_FineMoE18x384` Dropped in Favor of Native `12×576 top-2`:** At `256 MiB`, `G1` trailed native `12×576 top-2` by `+0.00319 Mix BPB` (`0.99858` vs `0.99539`).
+4. **Confirmed `Kora v2.5` Champion (`c1+h2+h3+h5+n2+n4+g3`):** Swept **5/5 language domains** at `p = 1.000` (`CI95 = [−0.00651, −0.00452]`): `en −0.00506`, `cosmo −0.00214`, `Code −0.01036 (−1.41%)`, `Wiki −0.01690 (−1.14%)`, `Rare −0.00897 (−1.26%)`, plus **`LAMBADA +1.06 pp` (`14.54% → 15.60%`)**, `PIQA +0.16 pp`, and lower HumanEval/MBPP BPB. Against the `256 MiB` Standard Transformer (`1.1066`) and `T0 + D2` (`1.0520`) controls, `Kora v2.5` (`0.99129`) reaches **`−10.42%`** below Standard Transformer and **`−5.77%`** below `T0 + D2`.
+
+### Live Blackwell `sm_120` Training Acceleration (Pass 1 + Pass 2)
+
+Deep kernel audits ([`blackwell_sm120_training_audit.md`](blackwell_sm120_training_audit.md), [`blackwell_flash_copydoc_design.md`](blackwell_flash_copydoc_design.md), [`blackwell_510m_compute_multipliers.md`](blackwell_510m_compute_multipliers.md)) diagnosed and fixed two root `PyTorch 2.14.1+cu130` bottlenecks on `RTX PRO 6000 Blackwell` (`sm_120`):
+- **Root cause of `sm_120` CUDA Graph failures:** `F.grouped_mm` and `torch._scaled_grouped_mm` only dispatch to the CUDA fast path on compute capabilities `9.x` and `10.x`, falling back on `sm_120` to `_grouped_mm_fallback` which invokes `offs.cpu()` (`48` host syncs/step on `103M`, `144` on `510M`). Replacing the ragged product with zero-host-sync Triton 3.8 grouped GEMM kernels (`blackwell_triton_ops.py`) restored full CUDA Graph capture (`graph_skips = 0`) and enabled live `triton_fp8` MoE + `70`-layer `rowwise` FP8 trunk training.
+- **Measured Pass 2 Throughput on Live `RTX PRO 6000 Blackwell` (`sm_120`)** ([`blackwell_pass2_astra.json`](../benchmarks/kora_v25_dream/blackwell_pass2_astra.json), [`blackwell_pass2_neon_4k.json`](../benchmarks/kora_v25_dream/blackwell_pass2_neon_4k.json)):
+  - **`103M` Arena (`B12 × 1024`, exact BF16):** `132,887 → 160,377` (Pass 1) → **`185,275 tok/s` (`1.394×`, `66.19 ms/step`, `9.59 GiB`, `skips = 0`)** via 5-bucket Consolidated NorMuon (`28.0 → 12.1 ms`) + Triton grouped GEMM + CUDA Graphs + fused Triton `mHC2`/`CanonConv`. In full end-to-end `256 MiB` training of `Kora v2.5` (including `N4_DualCopyDoc`), `--turbo pass2` sustained `168,425 tok/s` (`~173.7K` steady, `9.72 GiB` VRAM — faster and leaner than `F0` on Pass 1).
+  - **Triton 3.8 `FlashCopyDoc / FlashDualCopyDoc` + `FusedLinearCopyCE` (`block_m=32, block_n=32`, `O(B·T)` memory):**
+    - `1K` `B12×1024` `CopyDoc`: `18.87 → 6.37 ms` (`2.96×`, `3.11×` less VRAM); `N4_DualCopyDoc`: `24.25 → 6.45 ms` (`3.76×`, `4.56×` less VRAM, CUDA BF16 `loss_diff = 3.81e-6`).
+    - **`4K` Production `B16×4096` (`d=768, V=32,768`) `CopyDoc`:** `390.08 → 76.18 ms` (**`5.12×`**), `14.49 → 1.22 GiB` (**`11.84×` less VRAM**).
+    - **`4K` Production `B16×4096` `N4_DualCopyDoc`:** `560.66 → 70.73 ms` (**`7.93×`**, saving `490 ms/microbatch`!), `26.30 → 1.26 GiB` (**`20.84×` less VRAM**, saving `25.04 GiB`!), making two-head `N4_DualCopyDoc` faster than single-head `CopyDoc` at `4K`.
+  - **`510.4M / A160.1M` `4K` Production (`B16×4096`):** Astra Pass 2 cut optimizer overhead in half (`138.2 → 70.3 ms`) and qualified `70`-layer `rowwise` FP8 + `triton_fp8` MoE (`skips = 0`, `35.15 GiB`, `L8` delta `0.00018`); combining Astra Pass 2 with Neon's `FlashDualCopyDoc + FusedLinearCopyCE` and `50/30/20` (`1K→2K→4K`) context progression scales `1,000 CU` pretraining from `23.5B` to an estimated `45B–47B` tokens.

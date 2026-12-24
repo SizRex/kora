@@ -1,4 +1,4 @@
-// Shared by the register-only and LDS-backed 8x8 tiles.
+// Common 4-feature microtile and SwiGLU stores for batched projections.
 @group(0) @binding(1) var<storage, read_write> planes: array<vec4f>;
 
 fn fma4(a: vec4f, b0: vec4f, b1: vec4f, b2: vec4f, b3: vec4f, sum: vec4f) -> vec4f {

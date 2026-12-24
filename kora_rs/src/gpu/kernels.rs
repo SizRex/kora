@@ -52,6 +52,15 @@ fn unpack8(i: u32, row: u32) -> Pair {
 }"#,
 ];
 
+const Q8_DENSE: &str = r#"
+@group(0) @binding(0) var<storage, read> w: array<vec2u>;
+fn row_gain(row: u32) -> f32 { return bitcast<f32>(w[p.b / 2u + row / 2u][row & 1u]); }
+fn unpack8(i: u32, row: u32) -> Pair {
+    let v = w[p.a / 2u + i];
+    return Pair(vec4f(unpack4xI8(v.x)), vec4f(unpack4xI8(v.y)));
+}
+"#;
+
 const HEAD_WAVE: &str = r#"
 // Keep the same pairwise tree as the shared implementation for seeded draws.
 fn head_sum(t: u32, value: f32) -> f32 {
@@ -65,10 +74,21 @@ fn head_sum(t: u32, value: f32) -> f32 {
 }
 "#;
 
+pub const SEGMENT: u32 = 128;
+pub const ROUTED: [[&str; 2]; 4] = [
+    ["mv_route_1", "mv_route_1p"],
+    ["mv_route_2", "mv_route_2p"],
+    ["mv_route_3", "mv_route_3p"],
+    ["mv_route_4", "mv_route_4p"],
+];
+
 pub struct Kernels {
     pub pipelines: HashMap<&'static str, ComputePipeline>,
     pub tuned: bool,
     pub fuse_norm: bool,
+    pub waves: u32,
+    pub panel_rows: u32,
+    pub panel_wide: bool,
 }
 
 impl Kernels {
@@ -131,10 +151,42 @@ impl Kernels {
                 Ok(())
             };
         let loader = format!("{}\n{}", include_str!("unpack.wgsl"), LOADERS[format]);
+        let waves = if mode == "q4_0" { 8 } else { 4 };
+        let panel_rows = if mode == "q4_0" { 32 } else { 16 };
+        // At Q8 the older register tile wins on the large FFN and LM grids.
+        let panel_wide = mode != "q8";
         let fuse_norm = tuned && matches!(mode, "bf16" | "q8");
         if tuned {
             let quantized = matches!(mode, "q8" | "q4_0");
+            let ordered_loader = if format == 2 {
+                format!("{}\n{Q8_DENSE}", include_str!("unpack.wgsl"))
+            } else {
+                format!("{loader}\nfn row_gain(row:u32)->f32{{return 1.0;}}")
+            };
+            for (name, rows) in [("mv_ordered", 1), ("mv_ordered2", 2), ("mv_ordered4", 4)] {
+                let src = include_str!("ordered.wgsl");
+                compile(
+                    format!("{params}\nconst ROWS = {rows}u;\n{ordered_loader}\n{src}"),
+                    &[name],
+                    Some("ordered"),
+                )?;
+            }
             let io = include_str!("tile_io.wgsl");
+            if layout.full_shape {
+                let panel = include_str!("panel.wgsl");
+                for (name, gated) in [("mm_panel", false), ("mm_panel_up", true)] {
+                    if gated && !panel_wide {
+                        continue;
+                    }
+                    compile(
+                        format!(
+                            "{params}\nconst TM = {panel_rows}u; const GATED = {gated};\n{loader}\n{io}\n{panel}"
+                        ),
+                        &[name],
+                        Some("panel"),
+                    )?;
+                }
+            }
             for (name, inner, gate, wide) in [
                 ("mm_d", "D", false, false),
                 ("mm_up", "D", true, true),
@@ -165,6 +217,7 @@ impl Kernels {
                 )?;
             }
             let project = include_str!("project.wgsl");
+            let route_src = include_str!("route_pre.wgsl");
             let gains = match format {
                 2 => "fn gain(i:u32)->vec4f {return bitcast<vec4f>(vec4u(w[2u*i],w[2u*i+1u]));}",
                 3 => {
@@ -172,6 +225,38 @@ impl Kernels {
                 }
                 _ => "fn gain(i:u32)->vec4f {return bitcast<vec4f>(w[i]);}",
             };
+            if layout.full_shape {
+                let source = include_str!("rms_project.wgsl");
+                let mut projection = |names: [&'static str; 2],
+                                      inner: u32,
+                                      gate: bool,
+                                      inject: bool,
+                                      anchors: usize|
+                 -> Result<()> {
+                    for (n, name) in names.into_iter().enumerate() {
+                        let rows = n + 1;
+                        let variant = format!(
+                            "const ROWS = {rows}u; const WAVES = {waves}u; const INNER = {inner}u;
+                             const GATED = {gate}; const INJECT = {inject}; const ANCHORS = {anchors}u;"
+                        );
+                        compile(
+                            format!(
+                                "{params}\n{variant}\n{loader}\n{gains}\n{HEAD_WAVE}\n{route_src}\n{source}"
+                            ),
+                            &[name],
+                            Some("rms_project"),
+                        )?;
+                    }
+                    Ok(())
+                };
+                projection(["mv_rms_up", "mv_rms_up2"], 768, true, false, 0)?;
+                projection(["mv_rms_d", "mv_rms_d2"], 768, false, false, 0)?;
+                projection(["mv_rms_read", "mv_rms_read2"], 512, false, false, 0)?;
+                projection(["mv_inject", "mv_inject2"], 768, false, true, 0)?;
+                for (i, names) in ROUTED.into_iter().enumerate() {
+                    projection(names, 768, false, false, i + 1)?;
+                }
+            }
             for (name, rows, fused) in [
                 ("mv_d", 1, false),
                 ("mv_d2", 2, false),
@@ -235,12 +320,38 @@ impl Kernels {
         };
         let base = format!("{base}\n{WEIGHTS}\n{reduction}\n{REDUCE}\n");
         if subgroup {
-            compile(
-                base.clone() + include_str!("attention64.wgsl"),
-                &["attention64"],
-                None,
-            )?;
+            let rotary = include_str!("rotary.wgsl");
+            if tuned && layout.full_shape {
+                let gqa = include_str!("attention_gqa.wgsl");
+                compile(
+                    format!("{base}\n{HEAD_WAVE}\n{rotary}\n{gqa}"),
+                    &["attention_gqa"],
+                    None,
+                )?;
+            }
+            for (name, fold, part) in [
+                ("attention64", false, false),
+                ("attention_rotary", true, false),
+                ("attention_split", false, true),
+            ] {
+                if (fold || part) && !tuned {
+                    continue;
+                }
+                let att = include_str!("attention64.wgsl");
+                let src = format!(
+                    "{base}\nconst FOLD = {fold}; const PARTIAL = {part}; const SEGMENT = {SEGMENT}u;\n{HEAD_WAVE}\n{rotary}\n{att}"
+                );
+                if part {
+                    compile(src.clone(), &["attention_merge"], None)?;
+                }
+                compile(src, &[name], Some("attention64"))?;
+            }
         }
+        compile(
+            base.clone() + include_str!("input.wgsl"),
+            &["prepare", "embed"],
+            None,
+        )?;
         let head = if tuned {
             HEAD_WAVE
         } else {
@@ -254,8 +365,6 @@ impl Kernels {
         compile(
             base.clone() + head + include_str!("block.wgsl"),
             &[
-                "prepare",
-                "embed",
                 "norm",
                 "swiglu",
                 "rotate",
@@ -267,28 +376,47 @@ impl Kernels {
         )?;
         compile(
             base.clone() + include_str!("memory.wgsl") + ranks,
-            &["route", "engram", "inject", "semantic"],
+            &["route", "inject", "semantic"],
             None,
         )?;
+        let base = base + include_str!("echo.wgsl");
+        let greedy = base.clone()
+            + include_str!("pointer.wgsl")
+            + include_str!("commit.wgsl")
+            + include_str!("greedy.wgsl");
         compile(
-            base.clone() + include_str!("pointer.wgsl"),
-            &["copy_store", "copy_raw", "copy_gate"],
+            format!("{greedy}\nconst BUCKETS = 0u;"),
+            &[
+                "copy_store",
+                "copy_raw",
+                "copy_gate",
+                "lm_part",
+                "greedy",
+                "commit",
+            ],
             None,
         )?;
-        compile(
-            base.clone() + include_str!("greedy.wgsl"),
-            &["lm_part", "greedy"],
-            None,
-        )?;
+        // The 2K path uses 24 KiB for ordered candidate lists, plus
+        // subgroup exchange slots. Keep the general chooser on smaller LDS.
+        if tuned && device.limits().max_compute_workgroup_storage_size >= 25 * 1024 {
+            compile(
+                format!("{greedy}\nconst BUCKETS = 32u;"),
+                &["greedy_long"],
+                Some("greedy"),
+            )?;
+        }
         compile(
             base + include_str!("sample.wgsl") + include_str!("decode.wgsl"),
-            &["confidence", "choose", "commit"],
+            &["confidence", "choose"],
             None,
         )?;
         Ok(Self {
             pipelines: kernels,
             tuned,
             fuse_norm,
+            waves,
+            panel_rows,
+            panel_wide,
         })
     }
 }

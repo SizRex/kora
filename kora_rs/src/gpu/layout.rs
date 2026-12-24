@@ -58,6 +58,7 @@ macro_rules! slots {
         pub struct Layout {
             $(pub $name: u32,)+
             pub stride: u32,
+            pub full_shape: bool,
             pub shader: String,
         }
 
@@ -72,7 +73,8 @@ macro_rules! slots {
                     cursor += ($size as u32).next_multiple_of(8);
                 )+
                 writeln!(shader, "const STRIDE: u32 = {cursor}u;").unwrap();
-                Self { $($name,)+ stride: cursor, shader }
+                let full_shape = $c.d == 768 && $c.ff == 2560 && $c.head() == 64;
+                Self { $($name,)+ stride: cursor, full_shape, shader }
             }
         }
     };
@@ -129,6 +131,7 @@ fn constants(c: &Config) -> String {
         ("SPEC", SPEC as usize),
         ("BAYES", BAYES as usize),
         ("SAMPLE", SAMPLE as usize),
+        ("ECHO", ECHO as usize),
         ("TRACE", TRACE as usize),
     ] {
         writeln!(shader, "const {name}: u32 = {value}u;").unwrap();

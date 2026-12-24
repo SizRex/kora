@@ -112,6 +112,17 @@ impl Weights {
                     && name != "pointer.v.weight"
                 {
                     packed.project(image, name, std::slice::from_ref(name));
+                    // A fused QKV group reads the small injection gate as
+                    // aligned FP32 vectors. Keep the packed row for fallback.
+                    if c.d == 768
+                        && rec.shape[0] == 1
+                        && (name.starts_with("memory.gates.")
+                            || (name.starts_with("semantic.") && name.ends_with(".gate.weight")))
+                    {
+                        let mut gate = vec![0.0; rec.shape[1]];
+                        image.matrix(name).read(0, &mut gate);
+                        packed.insert(name, bytemuck::cast_slice(&gate));
+                    }
                 }
                 continue;
             }

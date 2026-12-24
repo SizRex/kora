@@ -65,52 +65,6 @@ fn route(invocation: Invocation) {
     }
 }
 
-// Exact 32x32 -> 64 using 16-bit limbs. Fold at bit 31 since 2^31 = 1
-// modulo the Engram prime. This path also runs on devices without int64.
-fn mul_prime(a: u32, b: u32) -> u32 {
-    let m = 2147483647u;
-    let al = a & 65535u;
-    let bl = b & 65535u;
-    let ah = a >> 16u;
-    let bh = b >> 16u;
-    let z = al * bl;
-    let u = ah * bl + (z >> 16u);
-    let v = al * bh + (u & 65535u);
-    let hi = ah * bh + (u >> 16u) + (v >> 16u);
-    let lo = (v << 16u) | (z & 65535u);
-    let top = (hi << 1u) | (lo >> 31u);
-    return ((lo & m) + (top & m) + (top >> 31u)) % m;
-}
-fn hash_step(a: u32, b: u32, j: u32) -> u32 {
-    return (mul_prime(a, 1000003u) + b + 9176u * j) % 2147483647u;
-}
-fn bucket(a: u32, n: u32) -> u32 {
-    let v = mul_prime(a ^ (a >> 16u), 2246822519u);
-    return (v ^ (v >> 13u)) % n;
-}
-@compute @workgroup_size(128)
-fn engram(invocation: Invocation) {
-    init_wave(invocation);
-    let g = invocation.g;
-    let t = invocation.t;
-    let b = g.x * STRIDE;
-    let id = u32(x[b + ID]);
-    let pos = u32(x[b + POS]);
-    let at = ids_offset(g.x % p.batch) + pos;
-    var prev = 32768u;
-    var prev2 = 32768u;
-    if id != 0u && pos > 0u {
-        prev = state[at - 1u];
-        if prev != 0u && pos > 1u { prev2 = state[at - 2u]; }
-    }
-    let bi = bucket(hash_step(prev ^ 7639u, id, 1u), BI);
-    let tri = bucket(hash_step(hash_step(prev2 ^ 9157u, prev, 1u), id, 2u), TRI);
-    for (var j = t; j < MEMORY; j += 128u) {
-        x[b + MEM + j] = weight(p.a, p.b, MEMORY, bi, j);
-        x[b + MEM + MEMORY + j] = weight(p.c, p.d, MEMORY, tri, j);
-    }
-}
-
 // The same gated residual is used by Static Engram and the semantic reader.
 @compute @workgroup_size(128)
 fn inject(invocation: Invocation) {

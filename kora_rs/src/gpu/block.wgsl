@@ -3,48 +3,6 @@ fn kv4(i: u32) -> vec4f {
     return vec4f(kv[i], kv[i + 1u], kv[i + 2u], kv[i + 3u]);
 }
 
-// Time-major tiles. The history cursor is advanced only by commit.
-// Invalid padding in ragged batches may use scratch but never writes a KV.
-@compute @workgroup_size(64)
-fn prepare(@builtin(global_invocation_id) g: vec3u) {
-    let r = g.x;
-    if r >= p.b { return; }
-    let lane = r % p.batch;
-    let s = lane_base(lane);
-    var pos = state[s + 5u];
-    var start = state[s + 6u];
-    var id = state[s + 7u];
-    var valid = state[s + 8u] == 0u;
-    if (p.flags & PREFILL) != 0u {
-        pos = p.a + r / p.batch;
-        valid = pos < state[s];
-        if valid {
-            id = state[ids_offset(lane) + pos];
-            start = state[random_offset(lane) + 2u * pos];
-        }
-    } else if valid {
-        state[ids_offset(lane) + pos] = id;
-        if id == 0u { start = pos; }
-    }
-    let b = r * STRIDE;
-    x[b + POS] = select(0.0, f32(pos), valid);
-    x[b + START] = select(0.0, f32(start), valid);
-    x[b + ID] = select(0.0, f32(id), valid);
-    x[b + VALID] = select(0.0, 1.0, valid);
-}
-
-@compute @workgroup_size(128)
-fn embed(invocation: Invocation) {
-    init_wave(invocation);
-    let g = invocation.g;
-    let t = invocation.t;
-    let b = g.x * STRIDE;
-    let id = u32(x[b + ID]);
-    for (var j = t; j < D; j += 128u) {
-        x[b + H + j] = weight(p.a, p.b, D, id, j);
-    }
-}
-
 @compute @workgroup_size(128)
 fn norm(invocation: Invocation) {
     init_wave(invocation);

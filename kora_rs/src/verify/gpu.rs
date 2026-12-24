@@ -70,6 +70,7 @@ pub fn verify_gpu(
         actual.ids,
         expected.ids
     );
+    let stops = gpu.check_stops(tok, &req, expected.ids[0])?;
     let mut spec_stats = None;
     let mut rollback = None;
     if c.mtp {
@@ -217,6 +218,7 @@ pub fn verify_gpu(
     };
     let requests = std::slice::from_ref(&req);
     let sampled = model.generate(tok, requests, plain)?.answers.remove(0);
+    let mut draw_traffic = Vec::new();
     for use_spec in [false, true] {
         if use_spec && !c.mtp {
             continue;
@@ -232,6 +234,7 @@ pub fn verify_gpu(
             )?
             .answers
             .remove(0);
+        draw_traffic.push(gpu.info()["last_request"].clone());
         ensure!(
             sampled.ids == out.ids,
             "GPU seeded sampling diverged: {:?} vs CPU {:?}",
@@ -243,12 +246,13 @@ pub fn verify_gpu(
         json!({"pass":true, "backend":gpu.backend(), "gpu":gpu.info(), "mode":image.header.mode,
         "prefill_rows":req.prompt.len(), "compared_rows":rows.len(), "scores_per_head":rows.len()*c.vocab,
         "argmax_exact":true, "decode_exact":true, "decode_ids":actual.ids, "matched_tokens":req.max_tokens,
-        "spec_bit_exact":c.mtp.then_some(true), "spec":spec_stats, "rollback":rollback, "guarded_rollback":guarded_rollback,
+        "stops":stops, "spec_bit_exact":c.mtp.then_some(true), "spec":spec_stats, "rollback":rollback, "guarded_rollback":guarded_rollback,
         "bayes_decode_checked": c.pointer_heads() > 0, "lm_max_abs_diff":raw, "max_abs_diff":mixed,
         "mtp_max_abs_diff":draft, "lambda_max_abs_diff":lambda, "lift_max_abs_diff":lift, "tolerance":tolerance,
         "semantic_slot_count":trace.slots.len(), "semantic_slots_exact":true,
         "reference_max_abs_diff":reference.map(|_| dump_error),
         "sampling":{"seed":req.sampling.seed,"temperature":req.sampling.temperature,"top_p":req.sampling.top_p,
-            "ids":sampled.ids,"cpu_exact":true,"spec_bit_exact":c.mtp.then_some(true)}}),
+            "ids":sampled.ids,"cpu_exact":true,"spec_bit_exact":c.mtp.then_some(true),
+            "traffic":draw_traffic}}),
     )
 }

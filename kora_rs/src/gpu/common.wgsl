@@ -12,11 +12,16 @@ const EVIDENCE = META + 6u;
 const MIX_GATE = META + 10u;
 const LIFT = META + 11u;
 const LAMBDA = META + 12u;
+const NEAR_CDF = META + 13u;
+// Token IDs fit in 15 bits. A tagged choice requests a reference check
+// before delivery. The flag never enters the embedding or stop tables.
+const CHECK_DRAW = 0x8000u;
 
-// The first LANES words are the only range copied to the host. Lane headers
+// The first LANES words hold time-major output IDs, one per cycle and
+// lane. Only the occupied prefix is copied to the host. Lane headers
 // contain prompt length, output limit, temperature, top-p, EchoGuard limit,
 // cursor, document start, pending ID, finished flag, fence and four Bayes
-// bins. The tail holds token IDs, a stop bitset and two RNG words per token.
+// bins, plus the pending CDF flag. The tail contains IDs, stops and RNG words.
 // Prompt positions reuse their RNG slots for document starts.
 fn lane_base(lane: u32) -> u32 { return LANES + lane * LANE; }
 fn ids_offset(lane: u32) -> u32 { return lane_base(lane) + HEADER; }

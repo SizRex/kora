@@ -95,10 +95,101 @@ impl Gpu<'_> {
         Ok(trace)
     }
 
+    /// Compare a stop with queued work to a stream that cannot have run ahead.
+    /// Then cancel a live stream at the first ID and inject an output error.
+    pub(crate) fn check_stops(
+        &mut self,
+        tok: &crate::tokenizer::Tokenizer,
+        req: &Request,
+        first: u32,
+    ) -> Result<Value> {
+        let opt = Options {
+            spec: self.c.mtp,
+            ..Options::default()
+        };
+        let mut stop = req.clone();
+        stop.stops = vec![first];
+        let stopped = std::slice::from_ref(&stop);
+        let serial = self.run(tok, stopped, opt, Some(&mut |_| Ok(true)))?;
+        ensure!(
+            serial.answers[0].ids == [first],
+            "stream did not honor stop token"
+        );
+        let reference = self.snapshot(stop.prompt.len() + 1)?;
+        let queued = self.run(tok, stopped, opt, None)?;
+        ensure!(
+            queued.answers[0].ids == [first],
+            "queued decode passed stop token"
+        );
+        ensure!(
+            reference == self.snapshot(stop.prompt.len() + 1)?,
+            "queued stop changed committed state"
+        );
+        let traffic = self.info()["last_request"].clone();
+        ensure!(
+            traffic["decode_idle_cycles"].as_u64().unwrap() <= 1,
+            "too much stop lookahead"
+        );
+
+        if opt.spec {
+            let mut single = req.clone();
+            single.max_tokens = 1;
+            let flags = SPEC | if req.echo_limit > 0 { ECHO } else { 0 };
+            self.audit_prefill(&single, flags)?;
+            let plan = self.planner().tile(2, flags, 0, None);
+            ensure!(self.audit_step(&plan)? == first, "invalid terminal pair");
+            let paired = self.snapshot(single.prompt.len() + 1)?;
+            self.audit_prefill(&single, flags)?;
+            let plan = self.planner().tile(1, flags, 0, None);
+            ensure!(
+                self.audit_step(&plan)? == first
+                    && paired == self.snapshot(single.prompt.len() + 1)?,
+                "singleton draft state differs"
+            );
+        }
+        let requests = std::slice::from_ref(req);
+        let mut seen = Vec::new();
+        let cancelled = self.run(
+            tok,
+            requests,
+            opt,
+            Some(&mut |id| {
+                seen.push(id);
+                Ok(false)
+            }),
+        )?;
+        ensure!(
+            seen == [first] && cancelled.answers[0].ids == [first],
+            "stream emitted after cancellation"
+        );
+        ensure!(
+            self.info()["last_request"]["decode_cycles"] == 1,
+            "stream ran ahead"
+        );
+        let failed = self.run(
+            tok,
+            requests,
+            opt,
+            Some(&mut |_| anyhow::bail!("closed sink")),
+        );
+        ensure!(
+            failed.err().is_some_and(|e| e.to_string() == "closed sink"),
+            "lost stream error"
+        );
+        ensure!(
+            self.info()["last_request"]["decode_cycles"] == 1,
+            "stream ran after error"
+        );
+        Ok(json!({"stop_snapshot_exact":true, "stop_traffic":traffic,
+                  "cancel_after_first_id":true, "sink_error_propagated":true,
+                  "stream_cycles":1, "terminal_pair_snapshot_exact":opt.spec, "snapshot_words":reference.len()}))
+    }
+
     fn snapshot(&self, n: usize) -> Result<Vec<u32>> {
         let b = self.cache.as_ref().unwrap();
         let mut spans = vec![
-            (&b.state, LANES + 5, 9), // cursor, document boundary, pending, stop, fence, evidence
+            // Cursor, document boundary, pending ID, stop, fence, evidence and CDF flag.
+            (&b.state, LANES + 5, 10),
             (&b.state, LANES + super::layout::HEADER, n),
             (&b.history, b.pitch * 128, self.c.d),
         ];
