@@ -1,0 +1,156 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="792" viewBox="0 0 1000 792" role="img" aria-labelledby="v25arch-t v25arch-d">
+<title id="v25arch-t">The Kora v2.5 Architecture (Wave 9 Verified)</title>
+<desc id="v25arch-d">Kora v2.5 upgrades the frozen 510M-A160M Kora v2 sparse ReLU-squared MoE at exact zero added parameters, FLOPs and KV bytes: N2 SkipHashEngram replaces single-hash Engram with 8 sub-tables (including skip-bigrams), N4 DualCopyDoc splits the pointer into two 32-dim specialists accelerated 7.93x by Triton FlashDualCopyDoc, G3 DepthBackout adds 4 checkpoint-subtraction scalars before final norm, and C1+H2+H3+H5 upgrade optimization and cooldown annealing with zero inference cost.</desc>
+<defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+<marker id="v25arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+<marker id="v25arch-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#b45309"/></marker>
+<marker id="v25arch-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
+<marker id="v25arch-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+</defs>
+<rect width="1000" height="792" fill="#ffffff"/>
+<text x="32" y="45" font-size="22" fill="#17212b" font-weight="700">The Kora v2.5 Architecture (Wave 9 Verified)</text>
+<text x="32" y="68" font-size="13" fill="#3b4855">510M-A160M sparse ReLU² MoE · +0 params, +0 FLOPs, +0 KV vs Kora v2 · Amber highlights verified Wave 9 upgrades.</text>
+<rect x="24" y="84" width="952" height="662" rx="8" fill="#f7f9fc"/>
+<text x="32" y="775" font-size="10.5" fill="#5c6b7a">Kora v2.5 · 14L × d=768 · 24×864 top-2 ReLU² MoE + 1 shared (1,440) · Wave 9 256 MiB: 0.9913 Mix BPB (−0.00551 vs v2, p=1.000, 5/5 domains) · Blackwell Pass 2 ready</text>
+<rect x="246" y="104" width="258" height="384.5" rx="5" fill="#e9eef4"/>
+<text x="488" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">L2–L13</text>
+<text x="262" y="128" font-size="14" fill="#17212b" font-weight="600">Sparse MoE Core</text>
+<text x="262" y="146" font-size="10" fill="#5c6b7a">1 shared ReLU² (1,440) + top-2 of 24 (864)</text>
+<text x="262" y="159.5" font-size="10" fill="#5c6b7a">Triton zero-sync grouped GEMM + CG</text>
+<text x="262" y="173" font-size="10" fill="#5c6b7a">loss-free EMA bias · 0 aux loss · 50% pRoPE</text>
+<rect x="246" y="500.5" width="258" height="90.5" rx="5" fill="#e9eef4"/>
+<text x="262" y="521.5" font-size="13" fill="#17212b" font-weight="600">Dense Prelude</text>
+<text x="488" y="521.5" font-size="11" fill="#5c6b7a" font-weight="500" text-anchor="end">d_ff 3,168 · mHC2</text>
+<path d="M375,569.5 L375,544.5" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M375,467 L375,192" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M375,536 L375,475.5" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<rect x="262" y="561" width="226" height="17" rx="3" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="573.3" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L0</text>
+<rect x="262" y="536" width="226" height="17" rx="3" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="548.3" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L1</text>
+<rect x="262" y="458.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="470.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L2</text>
+<rect x="262" y="433.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="445.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L3</text>
+<rect x="262" y="408.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="420.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L4</text>
+<rect x="262" y="383.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="395.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L5</text>
+<rect x="262" y="358.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="370.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L6</text>
+<rect x="262" y="333.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="345.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L7</text>
+<rect x="262" y="308.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="320.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L8</text>
+<rect x="262" y="283.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="295.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L9</text>
+<rect x="262" y="258.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="270.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L10</text>
+<rect x="262" y="233.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="245.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L11</text>
+<rect x="262" y="208.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="220.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L12</text>
+<rect x="262" y="183.5" width="226" height="17" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.2"/>
+<text x="375" y="195.8" font-size="10.5" fill="#1d74c6" font-weight="600" text-anchor="middle">L13</text>
+<path d="M170,624 L190,624" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<path d="M324,624 L344,624" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<path d="M424,605 L424,578" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<rect x="44" y="605" width="126" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="107" y="620.82" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">Byte-Level BPE</text>
+<text x="107" y="635.82" font-size="10.5" fill="#5c6b7a" text-anchor="middle">V = 32,768</text>
+<rect x="190" y="605" width="134" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="257" y="620.82" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">Input Embedding</text>
+<text x="257" y="635.82" font-size="10.5" fill="#5c6b7a" text-anchor="middle">d = 768 (tied)</text>
+<rect x="344" y="605" width="160" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="424" y="620.82" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">2-Stream mHC Seed</text>
+<text x="424" y="635.82" font-size="10.5" fill="#5c6b7a" text-anchor="middle">fused Triton mHC2</text>
+<path d="M218,165 L232,165 L232,262 L262,262" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<path d="M218,272 L262,272" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<path d="M218,442 L262,442" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<path d="M218,342 L262,342" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<path d="M218,544.5 L262,544.5" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<rect x="44" y="114" width="174" height="102" rx="3" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+<text x="131" y="147.57" font-size="12" fill="#b45309" font-weight="600" text-anchor="middle">N2 SkipHashEngram</text>
+<text x="131" y="162.07" font-size="10" fill="#3b4855" text-anchor="middle">8 sub-tables (0 extra params)</text>
+<text x="131" y="176.57" font-size="10" fill="#3b4855" text-anchor="middle">3×bi + 3×tri + 2×skip(x<tspan dy="3" font-size="7.2">t−2</tspan><tspan dy="-3">,x_t)</tspan></text>
+<text x="131" y="191.07" font-size="10" fill="#3b4855" text-anchor="middle">49.9× fewer rare collisions · L10</text>
+<rect x="44" y="259" width="174" height="195" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="131" y="331" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">SharedSemBank</text>
+<text x="131" y="346" font-size="10.5" fill="#5c6b7a" text-anchor="middle">Latin-Square XOR</text>
+<text x="131" y="361" font-size="10.5" fill="#5c6b7a" text-anchor="middle">4×128×128×128</text>
+<text x="131" y="376" font-size="10.5" fill="#5c6b7a" text-anchor="middle">0% dead slots</text>
+<text x="131" y="391" font-size="10.5" fill="#5c6b7a" text-anchor="middle">reads at L3, L7, L10</text>
+<rect x="44" y="502.5" width="174" height="84" rx="3" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+<text x="131" y="527.07" font-size="12" fill="#b45309" font-weight="600" text-anchor="middle">N2 SkipHash #1</text>
+<text x="131" y="541.57" font-size="10" fill="#3b4855" text-anchor="middle">same 8-table split</text>
+<text x="131" y="556.07" font-size="10" fill="#3b4855" text-anchor="middle">injected at L1</text>
+<text x="131" y="570.57" font-size="10" fill="#3b4855" text-anchor="middle">Δ = 0 params / FLOPs</text>
+<path d="M526,217 L526,569.5" fill="none" stroke="#13865b" stroke-width="1.6"/>
+<path d="M488,569.5 L526,569.5" fill="none" stroke="#13865b" stroke-width="1.4"/>
+<circle cx="526" cy="569.5" r="2.6" fill="#13865b"/>
+<path d="M488,442 L526,442" fill="none" stroke="#13865b" stroke-width="1.4"/>
+<circle cx="526" cy="442" r="2.6" fill="#13865b"/>
+<path d="M488,367 L526,367" fill="none" stroke="#13865b" stroke-width="1.4"/>
+<circle cx="526" cy="367" r="2.6" fill="#13865b"/>
+<path d="M488,292 L526,292" fill="none" stroke="#13865b" stroke-width="1.4"/>
+<circle cx="526" cy="292" r="2.6" fill="#13865b"/>
+<path d="M488,217 L526,217" fill="none" stroke="#13865b" stroke-width="1.4"/>
+<circle cx="526" cy="217" r="2.6" fill="#13865b"/>
+<rect x="548" y="104" width="410" height="256" rx="5" fill="#e9eef4"/>
+<text x="942" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">Wave 9 upgraded head</text>
+<text x="564" y="128" font-size="14" fill="#17212b" font-weight="600">Output, Backout &amp; Dual Copy</text>
+<path d="M488,192 L564,192" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<path d="M742,192 L756,192" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<path d="M776,212 L776,224 L631,224 L631,234" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<path d="M849,212 L849,234" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<path d="M631,278 L631,300" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a0)"/>
+<path d="M744,278 L744,300" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<path d="M870,278 L870,300" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<path d="M796,322 L776,322" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<text x="786" y="315" font-size="12" fill="#13865b" font-weight="700" text-anchor="middle">λ</text>
+<text x="637" y="293" font-size="10.5" fill="#5c6b7a">P<tspan dy="3.15" font-size="7.56">LM</tspan></text>
+<text x="750" y="293" font-size="10.5" fill="#b45309">P<tspan dy="3.15" font-size="7.56">dual</tspan></text>
+<path d="M670,344 L670,374" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v25arch-a3)"/>
+<rect x="564" y="172" width="178" height="40" rx="3" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+<text x="653" y="189.07" font-size="12" fill="#b45309" font-weight="600" text-anchor="middle">G3 DepthBackout</text>
+<text x="653" y="203.57" font-size="10" fill="#3b4855" text-anchor="middle">4 scalars · L3/6/9 subtract</text>
+<rect x="756" y="172" width="186" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="849" y="189.07" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">Final RMSNorm</text>
+<text x="849" y="203.57" font-size="10" fill="#5c6b7a" text-anchor="middle">folded norm</text>
+<rect x="564" y="234" width="134" height="44" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="631" y="253.07" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">Tied LM Head</text>
+<text x="631" y="267.57" font-size="10" fill="#5c6b7a" text-anchor="middle">FusedLinearCopyCE</text>
+<rect x="712" y="234" width="230" height="44" rx="3" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+<text x="827" y="252.89" font-size="11.5" fill="#b45309" font-weight="600" text-anchor="middle">N4 DualCopyDoc + Witness</text>
+<text x="827" y="267.39" font-size="10" fill="#3b4855" text-anchor="middle">2×32 exact + semantic · 7.93× Flash</text>
+<rect x="564" y="300" width="212" height="44" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="670" y="318.57" font-size="12" fill="#1d74c6" font-weight="600" text-anchor="middle">Calibrated Mix</text>
+<text x="670" y="334.07" font-size="11" fill="#5c6b7a" text-anchor="middle">(1 − λ)·P<tspan dy="3.3" font-size="7.92">LM</tspan><tspan dy="-3.3"> + λ·P</tspan><tspan dy="3.3" font-size="7.92">dual</tspan></text>
+<rect x="796" y="300" width="146" height="44" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="869" y="318.89" font-size="11.5" fill="#13865b" font-weight="600" text-anchor="middle">ConfidenceGuard</text>
+<text x="869" y="333.39" font-size="10" fill="#5c6b7a" text-anchor="middle">+ sharpness guard</text>
+<rect x="564" y="374" width="378" height="36" rx="3" fill="#212b34" stroke="#212b34" stroke-width="1"/>
+<text x="753" y="397" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">Next-Token Distribution</text>
+<path d="M526,494.5 L564,494.5" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<path d="M714,522.5 L714,540.5" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v25arch-a2)"/>
+<text x="721" y="534.5" font-size="10" fill="#5c6b7a">read-only</text>
+<path d="M942,256 L967,256 L967,590.5 L942,590.5" fill="none" stroke="#b45309" stroke-width="1.4" marker-end="url(#v25arch-a1)"/>
+<text x="959" y="498.5" font-size="10" fill="#5c6b7a" text-anchor="end">suffix hints</text>
+<rect x="564" y="466.5" width="306" height="56" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="717" y="491.57" font-size="12" fill="#13865b" font-weight="600" text-anchor="middle">DepthRoute Bus (stride 3)</text>
+<text x="717" y="506.07" font-size="10" fill="#5c6b7a" text-anchor="middle">L0, L3, L6, L9, L12 · tapped by G3 &amp; KoraFlash</text>
+<rect x="564" y="540.5" width="378" height="102.5" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4" stroke-dasharray="6 4"/>
+<text x="578" y="562.5" font-size="12.5" fill="#1d74c6" font-weight="600">KoraFlash Sidecar</text>
+<rect x="840.63" y="549.5" width="89.37" height="18" rx="9" fill="#edf4fc"/>
+<text x="885.31" y="562" font-size="10" fill="#1d74c6" font-weight="600" text-anchor="middle">0 pretrain cost</text>
+<text x="578" y="582.5" font-size="10.5" fill="#3b4855">6.89M 1-layer block-diffusion drafter (post-pretrain)</text>
+<text x="578" y="597.5" font-size="10.5" fill="#5c6b7a">reads 5 DepthRoute taps + optional N4 suffix hints</text>
+<text x="578" y="612.5" font-size="10.5" fill="#5c6b7a">drafts 2–8 tokens; exact transactional rollback</text>
+<rect x="44" y="657" width="898" height="77" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.4"/>
+<text x="60" y="678" font-size="12.5" fill="#b45309" font-weight="700">Zero-Inference-Cost Wave 9 Training Stack (0 params / 0 FLOPs / 0 kora-rs changes)</text>
+<rect x="795.95" y="665" width="134.05" height="18" rx="9" fill="#ffffff"/>
+<text x="862.97" y="677.5" font-size="10" fill="#b45309" font-weight="600" text-anchor="middle">Blackwell Pass 2 Ready</text>
+<text x="60" y="697" font-size="10" fill="#17212b">C1 CanonFast (10× LR, 49× lag energy) · H2 TriMemNorMuon (11 mem mats) · H3 RegAnneal (last 20% WSD, −0.0033 BPB) · H5 ControlWake (8× LR)</text>
+<text x="60" y="714" font-size="10" fill="#3b4855">Blackwell Pass 2: 5-bucket ConsolidatedMuon + Triton MoE/mHC/Canon + CG (185.3K tok/s @ 103M) · 4K FlashDualCopyDoc (7.93×, 20.8× VRAM) · Killed: H1, H4, G1</text>
+</svg>

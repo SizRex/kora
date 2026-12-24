@@ -8,7 +8,7 @@
 </defs>
 <rect width="1000" height="682" fill="#ffffff"/>
 <text x="32" y="45" font-size="22" fill="#17212b" font-weight="700">Training Efficiency: Equal Tokens &amp; Equal GPU Wall-Clock (131.8M Tokens)</text>
-<text x="32" y="68" font-size="13" fill="#3b4855">Lower is better. Fixed validation probe at every 5% of training (the final full evaluation scores a little lower); values between probes are interpolated.</text>
+<text x="32" y="68" font-size="13" fill="#3b4855">Lower is better. Fixed validation probe every 5% (final full eval scores slightly lower); lines interpolate between probes.</text>
 <rect x="24" y="84" width="952" height="552" rx="8" fill="#f7f9fc"/>
 <text x="32" y="665" font-size="10.5" fill="#5c6b7a">Data: benchmarks/kora_v23_512, kora_v2_frontier_512 and kora_v2_freeze_512 (summary.json train.validation, wall_clock.json)  ·  kora_v2_preflight (510M-A160M throughput)</text>
 <path d="M42,107 L64,107" fill="none" stroke="#3e4a57" stroke-width="2"/>
@@ -150,5 +150,5 @@
 <rect x="42" y="556" width="916" height="64" rx="5" fill="#dbe3eb"/>
 <text x="58" y="575" font-size="12.5" fill="#17212b" font-weight="600">Why the MoE trails on wall-clock at this scale</text>
 <text x="58" y="592" font-size="11" fill="#3b4855">At 60M scale (12K tokens per step) the joint-MTP MoE spends 28% of each step in its optimizer (per-expert NorMuon + CWD).</text>
-<text x="58" y="608" font-size="11" fill="#3b4855">At the production 510M-A160M shape (131K tokens per step, 4K context) the No-MTP MoE runs 38–53% faster than Dense 248M: 109.9K–122.1K vs 79.9K tokens/s.</text>
+<text x="58" y="608" font-size="10.5" fill="#3b4855">At production 510M-A160M (131K tok/step, 4K), No-MTP MoE runs 38–53% faster than Dense 248M (109.9K–122.1K vs 79.9K tok/s); Pass 2 lifts 103M to 185.3K.</text>
 </svg>

@@ -361,6 +361,8 @@ THEMES = {
         "blue_fill": "#edf4fc",
         "green": "#13865b",
         "green_fill": "#e9f6f0",
+        "amber": "#b45309",
+        "amber_fill": "#fef3c7",
         "endpoint": "#212b34",
         "endpoint_stroke": "#212b34",
         "on_endpoint": "#ffffff",
@@ -385,6 +387,8 @@ THEMES = {
         "blue_fill": "#0f2238",
         "green": "#3fb978",
         "green_fill": "#0f211b",
+        "amber": "#f0a73a",
+        "amber_fill": "#2a1f0d",
         "endpoint": "#29323f",
         "endpoint_stroke": "#3c4757",
         "on_endpoint": "#f0f6fc",
@@ -588,6 +592,7 @@ CARD_KINDS = {
     # fill, stroke, title ink, sub ink
     "compute": ("card", "blue", "blue", "ink3"),
     "memory": ("green_fill", "green", "green", "ink3"),
+    "upgrade": ("amber_fill", "amber", "amber", "ink2"),
     "neutral": ("card", "neutral", "ink", "ink3"),
     "state": ("card", "line", "ink", "ink3"),
     "endpoint": ("endpoint", "endpoint_stroke", "on_endpoint", "on_endpoint2"),
@@ -1163,8 +1168,8 @@ def build_learning_curves(theme: str) -> str:
             "against training tokens and against elapsed GPU time, with two equal-time comparisons marked.")
     c = s.c
     surface = c["card"]
-    header(s, title, "Lower is better. Fixed validation probe at every 5% of training (the final full evaluation "
-                     "scores a little lower); values between probes are interpolated.")
+    header(s, title, "Lower is better. Fixed validation probe every 5% (final full eval scores slightly lower); "
+                     "lines interpolate between probes.")
     stage(s, 24, 84, W - 48, H - 130)
     footer(s, "Data: benchmarks/kora_v23_512, kora_v2_frontier_512 and kora_v2_freeze_512 (summary.json "
               "train.validation, wall_clock.json)  \u00b7  kora_v2_preflight (510M-A160M throughput)")
@@ -1270,10 +1275,11 @@ def build_learning_curves(theme: str) -> str:
     s.text(58, ny + 19, "Why the MoE trails on wall-clock at this scale", 12.5, c["ink"], 600)
     s.text(58, ny + 36, f"At 60M scale ({ARENA_STEP_TOKENS / 1000:.0f}K tokens per step) the joint-MTP MoE spends "
                         f"{opt:.0%} of each step in its optimizer (per-expert NorMuon + CWD).", 11, c["ink2"], max_w=884)
-    s.text(58, ny + 52, f"At the production 510M-A160M shape ({THROUGHPUT['step_tokens'] / 1000:.0f}K tokens per step, "
-                        f"4K context) the No-MTP MoE runs {fast:.0f}\u2013{faster:.0f}% faster than Dense 248M: "
-                        f"{THROUGHPUT['moe_global'] / 1000:.1f}K\u2013{THROUGHPUT['moe_swa'] / 1000:.1f}K vs "
-                        f"{THROUGHPUT['dense'] / 1000:.1f}K tokens/s.", 11, c["ink2"], max_w=884)
+    s.text(58, ny + 52, f"At production 510M-A160M ({THROUGHPUT['step_tokens'] / 1000:.0f}K tok/step, 4K), "
+                        f"No-MTP MoE runs {fast:.0f}\u2013{faster:.0f}% faster than Dense 248M "
+                        f"({THROUGHPUT['moe_global'] / 1000:.1f}K\u2013{THROUGHPUT['moe_swa'] / 1000:.1f}K vs "
+                        f"{THROUGHPUT['dense'] / 1000:.1f}K tok/s); Pass 2 lifts 103M to 185.3K.",
+           10.5, c["ink2"], max_w=884)
     return s.render()
 
 
@@ -1388,8 +1394,530 @@ def verify() -> int:
     return 1 if bad else 0
 
 
+# ---------------------------------------------------------------------------
+# Figure 5: Kora v1 Architecture (Kora-150M, 189.1M total / 180.5M core)
+# ---------------------------------------------------------------------------
+
+V1_ARCH = {
+    "layers": 16, "d": 768, "q_heads": 12, "kv_heads": 4, "vocab": 32768,
+    "ff": 2560, "context": 2048, "theta": 50000,
+    "total_params": 189_108_388, "core_params": 180_453_668, "mtp_params": 8_654_720,
+    "engram": ((262_144, 64, 2), (131_072, 64, 12)),
+    "readers": (4, 8, 12), "taps": (0, 4, 8, 12),
+    "kv_mib": 34.5, "main_flops_m": 395.2,
+}
+
+
+def build_v1_architecture(theme: str) -> str:
+    W, H = 1000, 764
+    title = "Kora v1 Architecture (Kora-150M)"
+    taps = V1_ARCH["taps"]
+    s = Svg("v1arch", W, H, theme, title,
+            "Kora v1 (Kora-150M) uses a 16-layer dense SwiGLU backbone (d=768, GQA 12/4, 2K context) with "
+            "Static Engram tables at L2 and L12, SharedSemBank product-key memory at L4, L8 and L12, a "
+            "stride-4 DepthRoute bus (L0, L4, L8, L12) with V0 shortcut, single-head CopyDoc + Witness + "
+            "ConfidenceGuard, and a joint 8.65M 1-step MTP draft head.")
+    c = s.c
+    blue, green, line = c["blue"], c["green"], c["line"]
+    header(s, title,
+           "189.1M total params (180.5M inference core + 8.65M joint MTP) \u00b7 trained on 10B tokens + SFT + "
+           "Dr. GRPO RLVR on single Colab GPUs.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, "Kora v1 (Kora-150M) \u00b7 16L \u00d7 d=768 \u00b7 GQA 12/4 \u00b7 SwiGLU 2,560 \u00b7 Full RoPE "
+              "\u03b8=50K \u00b7 2K Context \u00b7 34.5 MiB BF16 KV \u00b7 Muon + AdamW \u00b7 395.2M main FLOPs/tok")
+
+    mx0, mx1 = 44, 214
+    gx = 230
+    tp0, tp1 = 244, 504
+    sx0, sx1 = 260, 488
+    tcx = (sx0 + sx1) / 2
+    rx = 526
+    op0, op1 = 548, 958
+    cx0, cx1 = 564, 942
+
+    # 16 dense slabs: L15 at top, L0 at bottom
+    P, SH = 25, 17
+    ys = {k: 186 + (15 - k) * P for k in range(16)}
+    trunk_top = 104
+    trunk_bot = ys[0] + SH / 2 + 14
+    in_y0, in_y1 = trunk_bot + 16, trunk_bot + 56
+
+    # ---- Dense Backbone ---------------------------------------------------
+    panel(s, tp0, trunk_top, tp1 - tp0, trunk_bot - trunk_top, "Dense SwiGLU Core", "L0\u2013L15")
+    for i, note in enumerate((
+        "16 SwiGLU layers \u00b7 d_ff 2,560 \u00b7 GQA 12/4",
+        "1-stream RMSNorm \u00b7 full RoPE \u03b8=50K",
+        "V0 value shortcut from L0 across all layers",
+    )):
+        s.text(sx0, trunk_top + 42 + 13.5 * i, note, 10.0, c["ink3"], max_w=sx1 - sx0)
+
+    s.path([(tcx, ys[0]), (tcx, ys[15])], line, sw=1.4)
+    for k in range(16):
+        fill = c["blue_fill"] if k == 0 else c["card"]
+        s.rect(sx0, ys[k] - SH / 2, sx1 - sx0, SH, fill, blue, sw=1.2, rx=3)
+        s.text(tcx, ys[k] + 3.8, f"L{k}", 10.5, blue, 600, anchor="middle")
+
+    # ---- Input Row --------------------------------------------------------
+    bpe = (mx0, in_y0, 124, in_y1 - in_y0)
+    emb = (188, in_y0, 136, in_y1 - in_y0)
+    res = (344, in_y0, tp1 - 344, in_y1 - in_y0)
+    in_mid = (in_y0 + in_y1) / 2
+    arrow(s, [(bpe[0] + bpe[2], in_mid), (emb[0], in_mid)], size=6)
+    arrow(s, [(emb[0] + emb[2], in_mid), (res[0], in_mid)], size=6)
+    res_x = res[0] + res[2] / 2
+    arrow(s, [(res_x, in_y0), (res_x, ys[0] + SH / 2)], size=6)
+    card(s, *bpe, "Byte-Level BPE", "V = 32,768", size=12.5, sub_size=10.5)
+    card(s, *emb, "Input Embedding", "d = 768 (tied)", size=12.5, sub_size=10.5)
+    card(s, *res, "1-Stream Residual", "standard residual path", size=12.5, sub_size=10.5)
+
+    # ---- Tri-Memory v1 Column ---------------------------------------------
+    e2 = (mx0, 120, mx1 - mx0, 78)
+    sem = (mx0, ys[12] - 2, mx1 - mx0, ys[4] - ys[12] + 14)
+    e1 = (mx0, ys[2] - 38, mx1 - mx0, 78)
+    e2_out = e2[1] + e2[3] / 2
+    arrow(s, [(mx1, e2_out), (gx, e2_out), (gx, ys[12] - 5), (sx0, ys[12] - 5)], green, size=6)
+    arrow(s, [(mx1, ys[12] + 5), (sx0, ys[12] + 5)], green, size=6)
+    for k in (4, 8):
+        arrow(s, [(mx1, ys[k]), (sx0, ys[k])], green, size=6)
+    arrow(s, [(mx1, ys[2]), (sx0, ys[2])], green, size=6)
+    card(s, *e2, "Static Engram #2", "131K \u00d7 64 trigram", "injected at L12",
+         kind="memory", size=12.5, sub_size=10.5)
+    card(s, *sem, "SharedSemBank", "Product-Key Top-4", "4\u00d7128\u00d7128\u00d7128",
+         "0% dead slots (EMA bias)", "reads at L4, L8, L12",
+         kind="memory", size=12.5, sub_size=10.5)
+    card(s, *e1, "Static Engram #1", "262K \u00d7 64 bigram", "injected at L2",
+         kind="memory", size=12.5, sub_size=10.5)
+
+    # ---- DepthRoute Bus (stride 4) ----------------------------------------
+    s.path([(rx, ys[taps[-1]]), (rx, ys[taps[0]])], green, sw=1.6)
+    for k in taps:
+        s.path([(sx1, ys[k]), (rx, ys[k])], green, sw=1.4)
+        dot(s, rx, ys[k], green)
+
+    # ---- Output Lane ------------------------------------------------------
+    op_bot = ys[15] + 18 + 26 + 40 + 26 + 44 + 16
+    panel(s, op0, trunk_top, op1 - op0, op_bot - trunk_top, "Output & Context Copy", "single-head document pointer")
+    fin = (cx0, ys[15] - 18, 136, 36)
+    lm = (cx0, fin[1] + fin[3] + 24, 136, 40)
+    copy = (724, lm[1], cx1 - 724, 40)
+    mix = (cx0, lm[1] + lm[3] + 26, 212, 44)
+    guard = (800, mix[1], cx1 - 800, 44)
+    end = (cx0, op_bot + 16, cx1 - cx0, 36)
+
+    lm_x, copy_x = lm[0] + lm[2] / 2, 752
+    arrow(s, [(sx1, ys[15]), (fin[0], ys[15])])
+    arrow(s, [(lm_x, fin[1] + fin[3]), (lm_x, lm[1])], size=6)
+    arrow(s, [(fin[0] + fin[2], ys[15]), (812, ys[15]), (812, copy[1])], size=6)
+    arrow(s, [(lm_x, lm[1] + lm[3]), (lm_x, mix[1])], size=6)
+    arrow(s, [(copy_x, copy[1] + copy[3]), (copy_x, mix[1])], green, size=6)
+    arrow(s, [(871, copy[1] + copy[3]), (871, guard[1])], green, size=6)
+    arrow(s, [(guard[0], mix[1] + 22), (mix[0] + mix[2], mix[1] + 22)], green, size=6)
+    s.text((guard[0] + mix[0] + mix[2]) / 2, mix[1] + 15, "\u03bb", 12, green, 700, anchor="middle")
+    s.text(lm_x + 6, mix[1] - 8, "P_{LM}", 10.5, c["ink3"])
+    s.text(copy_x + 6, mix[1] - 8, "P_{copy}", 10.5, c["ink3"])
+    mix_x = mix[0] + mix[2] / 2
+    arrow(s, [(mix_x, mix[1] + mix[3]), (mix_x, end[1])])
+    card(s, *fin, "Final RMSNorm", size=12.5)
+    card(s, *lm, "Tied LM Head", "32,768 tokens", size=12.5, sub_size=10.5)
+    card(s, *copy, "CopyDoc + Witness", "single-head pointer", kind="memory", size=12.5, sub_size=10.5)
+    card(s, *mix, "Calibrated Mix", "(1 \u2212 \u03bb)\u00b7P_{LM} + \u03bb\u00b7P_{copy}", size=12.5)
+    card(s, *guard, "ConfidenceGuard", "detached gate", kind="memory", size=12.5, sub_size=10.5)
+    s.rect(*end, c["endpoint"], c["endpoint_stroke"], sw=1.0, rx=3)
+    s.text(end[0] + end[2] / 2, end[1] + 23, "Next-Token Distribution", 14, c["on_endpoint"], 700, anchor="middle")
+
+    # DepthRoute card + Joint MTP + Shipped RLVR & kora-rs Results
+    dr_y = end[1] + end[3] + 18
+    dr = (cx0, dr_y, cx1 - cx0, 56)
+    arrow(s, [(rx, dr_y + 28), (dr[0], dr_y + 28)], green, size=6)
+    card(s, *dr, "DepthRoute Bus (stride 4) + V0 Shortcut",
+         "checkpoints L0, L4, L8, L12 \u00b7 cross-layer value residual", kind="memory", size=12.5, sub_size=10.5)
+
+    mtp_y = dr[1] + dr[3] + 16
+    mtp = (cx0, mtp_y, cx1 - cx0, 88)
+    mx, my, mw, mh = mtp
+    s.rect(mx, my, mw, mh, c["card"], blue, sw=1.4, rx=3)
+    s.text(mx + 14, my + 22, "Joint MTP Head (k = 1)", 13, blue, 600)
+    pill(s, mx + mw - 12, my + 18, "92\u201394% bit-exact accept", c["blue_fill"], blue)
+    for i, note in enumerate((
+        "8.65M-param 1-step draft block trained jointly (\u03bb_{MTP} = 0.30)",
+        "predicts x_{t+2} from h_t + x_{t+1} \u00b7 transactional KV/CopyDoc rollback",
+        "later replaced by zero-pretrain-cost KoraFlash in v2 / v2.5",
+    )):
+        s.text(mx + 14, my + 42 + 15 * i, note, 10.5, c["ink2"] if i == 0 else c["ink3"], max_w=mw - 28)
+
+    res_y = mtp[1] + mtp[3] + 16
+    res_box = (cx0, res_y, cx1 - cx0, in_y1 - res_y)
+    bx, by, bw, bh = res_box
+    s.rect(bx, by, bw, bh, c["band"], rx=5)
+    s.text(bx + 14, by + 20, "Shipped Kora-150M-RLVR & kora-rs Pass 2", 12.5, c["ink"], 600)
+    for i, note in enumerate((
+        "HumanEval 15.2% \u00b7 MBPP 23.8% (SFT) \u00b7 GSM8K 12.6% \u00b7 ARC-E 54.7%",
+        "Vulkan Pass 2 (RX 7900 XTX): 4,946 tok/s Q4 \u00b7 3,598 Q8 (+MTP)",
+        "CPU (9800X3D): 519 tok/s Q4 \u00b7 351 Q8 \u00b7 single-file KORA1",
+    )):
+        s.text(bx + 14, by + 40 + 15.5 * i, note, 10.0, c["ink2"] if i < 2 else c["ink3"], max_w=bw - 28)
+    return s.render()
+
+
+# ---------------------------------------------------------------------------
+# Figure 6: The Kora v2.5 Architecture (Wave 9 Verified)
+# ---------------------------------------------------------------------------
+
+
+def build_v25_architecture(theme: str) -> str:
+    W, H = 1000, 792
+    title = "The Kora v2.5 Architecture (Wave 9 Verified)"
+    taps = ARCH["taps"]
+    s = Svg("v25arch", W, H, theme, title,
+            "Kora v2.5 upgrades the frozen 510M-A160M Kora v2 sparse ReLU-squared MoE at exact zero added "
+            "parameters, FLOPs and KV bytes: N2 SkipHashEngram replaces single-hash Engram with 8 sub-tables "
+            "(including skip-bigrams), N4 DualCopyDoc splits the pointer into two 32-dim specialists accelerated "
+            "7.93x by Triton FlashDualCopyDoc, G3 DepthBackout adds 4 checkpoint-subtraction scalars before "
+            "final norm, and C1+H2+H3+H5 upgrade optimization and cooldown annealing with zero inference cost.")
+    c = s.c
+    blue, green, amber, line = c["blue"], c["green"], c["amber"], c["line"]
+    header(s, title,
+           "510M-A160M sparse ReLU\u00b2 MoE \u00b7 +0 params, +0 FLOPs, +0 KV vs Kora v2 \u00b7 "
+           "Amber highlights verified Wave 9 upgrades.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, "Kora v2.5 \u00b7 14L \u00d7 d=768 \u00b7 24\u00d7864 top-2 ReLU\u00b2 MoE + 1 shared (1,440) \u00b7 "
+              "Wave 9 256 MiB: 0.9913 Mix BPB (\u22120.00551 vs v2, p=1.000, 5/5 domains) \u00b7 Blackwell Pass 2 ready")
+
+    mx0, mx1 = 44, 218
+    gx = 232
+    tp0, tp1 = 246, 504
+    sx0, sx1 = 262, 488
+    tcx = (sx0 + sx1) / 2
+    rx = 526
+    op0, op1 = 548, 958
+    cx0, cx1 = 564, 942
+
+    P, SH = 25, 17
+    ys = {k: 192 + (13 - k) * P for k in range(2, 14)}
+    moe_top, moe_bot = 104, ys[2] + SH / 2 + 13
+    dense_top = moe_bot + 12
+    ys[1] = dense_top + 44
+    ys[0] = ys[1] + P
+    dense_bot = ys[0] + SH / 2 + 13
+    in_y0, in_y1 = dense_bot + 14, dense_bot + 52
+    opt_y0, opt_y1 = in_y1 + 14, H - 58
+
+    # ---- Trunk ------------------------------------------------------------
+    panel(s, tp0, moe_top, tp1 - tp0, moe_bot - moe_top, "Sparse MoE Core", "L2\u2013L13")
+    for i, note in enumerate((
+        "1 shared ReLU\u00b2 (1,440) + top-2 of 24 (864)",
+        "Triton zero-sync grouped GEMM + CG",
+        "loss-free EMA bias \u00b7 0 aux loss \u00b7 50% pRoPE",
+    )):
+        s.text(sx0, moe_top + 42 + 13.5 * i, note, 10.0, c["ink3"], max_w=sx1 - sx0)
+    s.rect(tp0, dense_top, tp1 - tp0, dense_bot - dense_top, c["panel"], rx=5)
+    s.text(sx0, dense_top + 21, "Dense Prelude", 13, c["ink"], 600, max_w=tcx - sx0 - 8)
+    s.text(sx1, dense_top + 21, "d_ff 3,168 \u00b7 mHC2", 11, c["ink3"], 500, anchor="end")
+
+    s.path([(tcx, ys[0]), (tcx, ys[1])], line, sw=1.4)
+    s.path([(tcx, ys[2]), (tcx, ys[13])], line, sw=1.4)
+    arrow(s, [(tcx, ys[1] - SH / 2), (tcx, ys[2] + SH / 2)], size=6)
+    for k in range(14):
+        fill = c["blue_fill"] if k < 2 else c["card"]
+        s.rect(sx0, ys[k] - SH / 2, sx1 - sx0, SH, fill, blue, sw=1.2, rx=3)
+        s.text(tcx, ys[k] + 3.8, f"L{k}", 10.5, blue, 600, anchor="middle")
+
+    # ---- Input Row --------------------------------------------------------
+    bpe = (mx0, in_y0, 126, in_y1 - in_y0)
+    emb = (190, in_y0, 134, in_y1 - in_y0)
+    seed = (344, in_y0, tp1 - 344, in_y1 - in_y0)
+    in_mid = (in_y0 + in_y1) / 2
+    arrow(s, [(bpe[0] + bpe[2], in_mid), (emb[0], in_mid)], size=6)
+    arrow(s, [(emb[0] + emb[2], in_mid), (seed[0], in_mid)], size=6)
+    seed_x = seed[0] + seed[2] / 2
+    arrow(s, [(seed_x, in_y0), (seed_x, ys[0] + SH / 2)], size=6)
+    card(s, *bpe, "Byte-Level BPE", "V = 32,768", size=12, sub_size=10.5)
+    card(s, *emb, "Input Embedding", "d = 768 (tied)", size=12, sub_size=10.5)
+    card(s, *seed, "2-Stream mHC Seed", "fused Triton mHC2", size=12, sub_size=10.5)
+
+    # ---- Memory Column (N2 Upgraded + SharedSemBank XOR) ------------------
+    n2_top = (mx0, 114, mx1 - mx0, 102)
+    sem = (mx0, ys[10] - 8, mx1 - mx0, ys[3] - ys[10] + 20)
+    n2_bot = (mx0, ys[1] - 42, mx1 - mx0, 84)
+    n2_out = n2_top[1] + n2_top[3] / 2
+    arrow(s, [(mx1, n2_out), (gx, n2_out), (gx, ys[10] - 5), (sx0, ys[10] - 5)], amber, size=6)
+    arrow(s, [(mx1, ys[10] + 5), (sx0, ys[10] + 5)], green, size=6)
+    for k in (3, 7):
+        arrow(s, [(mx1, ys[k]), (sx0, ys[k])], green, size=6)
+    arrow(s, [(mx1, ys[1]), (sx0, ys[1])], amber, size=6)
+    card(s, *n2_top, "N2 SkipHashEngram", "8 sub-tables (0 extra params)",
+         "3\u00d7bi + 3\u00d7tri + 2\u00d7skip(x_{t\u22122},x_t)", "49.9\u00d7 fewer rare collisions \u00b7 L10",
+         kind="upgrade", size=12, sub_size=10.0)
+    card(s, *sem, "SharedSemBank", "Latin-Square XOR", "4\u00d7128\u00d7128\u00d7128",
+         "0% dead slots", "reads at L3, L7, L10",
+         kind="memory", size=12.5, sub_size=10.5)
+    card(s, *n2_bot, "N2 SkipHash #1", "same 8-table split", "injected at L1",
+         "\u0394 = 0 params / FLOPs",
+         kind="upgrade", size=12, sub_size=10.0)
+
+    # ---- DepthRoute Bus ---------------------------------------------------
+    s.path([(rx, ys[taps[-1]]), (rx, ys[taps[0]])], green, sw=1.6)
+    for k in taps:
+        s.path([(sx1, ys[k]), (rx, ys[k])], green, sw=1.4)
+        dot(s, rx, ys[k], green)
+
+    # ---- Output Lane with G3 DepthBackout & N4 DualCopyDoc ----------------
+    op_bot = ys[13] + 22 + 22 + 44 + 22 + 44 + 14
+    panel(s, op0, moe_top, op1 - op0, op_bot - moe_top, "Output, Backout & Dual Copy", "Wave 9 upgraded head")
+    g3 = (cx0, ys[13] - 20, 178, 40)
+    fin = (756, ys[13] - 20, cx1 - 756, 40)
+    lm = (cx0, g3[1] + g3[3] + 22, 134, 44)
+    n4 = (712, lm[1], cx1 - 712, 44)
+    mix = (cx0, lm[1] + lm[3] + 22, 212, 44)
+    guard = (796, mix[1], cx1 - 796, 44)
+    end = (cx0, op_bot + 14, cx1 - cx0, 36)
+
+    arrow(s, [(sx1, ys[13]), (g3[0], ys[13])], size=6)
+    arrow(s, [(g3[0] + g3[2], ys[13]), (fin[0], ys[13])], amber, size=6)
+    lm_x = lm[0] + lm[2] / 2
+    n4_x = 744
+    arrow(s, [(fin[0] + 20, fin[1] + fin[3]), (fin[0] + 20, lm[1] - 10), (lm_x, lm[1] - 10), (lm_x, lm[1])], size=6)
+    arrow(s, [(fin[0] + fin[2] / 2, fin[1] + fin[3]), (fin[0] + fin[2] / 2, n4[1])], amber, size=6)
+    arrow(s, [(lm_x, lm[1] + lm[3]), (lm_x, mix[1])], size=6)
+    arrow(s, [(n4_x, n4[1] + n4[3]), (n4_x, mix[1])], amber, size=6)
+    arrow(s, [(870, n4[1] + n4[3]), (870, guard[1])], amber, size=6)
+    arrow(s, [(guard[0], mix[1] + 22), (mix[0] + mix[2], mix[1] + 22)], green, size=6)
+    s.text((guard[0] + mix[0] + mix[2]) / 2, mix[1] + 15, "\u03bb", 12, green, 700, anchor="middle")
+    s.text(lm_x + 6, mix[1] - 7, "P_{LM}", 10.5, c["ink3"])
+    s.text(n4_x + 6, mix[1] - 7, "P_{dual}", 10.5, amber)
+    mix_x = mix[0] + mix[2] / 2
+    arrow(s, [(mix_x, mix[1] + mix[3]), (mix_x, end[1])])
+    card(s, *g3, "G3 DepthBackout", "4 scalars \u00b7 L3/6/9 subtract", kind="upgrade", size=12, sub_size=10.0)
+    card(s, *fin, "Final RMSNorm", "folded norm", size=12, sub_size=10.0)
+    card(s, *lm, "Tied LM Head", "FusedLinearCopyCE", size=12, sub_size=10.0)
+    card(s, *n4, "N4 DualCopyDoc + Witness", "2\u00d732 exact + semantic \u00b7 7.93\u00d7 Flash",
+         kind="upgrade", size=11.5, sub_size=10.0)
+    card(s, *mix, "Calibrated Mix", "(1 \u2212 \u03bb)\u00b7P_{LM} + \u03bb\u00b7P_{dual}", size=12)
+    card(s, *guard, "ConfidenceGuard", "+ sharpness guard", kind="memory", size=11.5, sub_size=10.0)
+    s.rect(*end, c["endpoint"], c["endpoint_stroke"], sw=1.0, rx=3)
+    s.text(end[0] + end[2] / 2, end[1] + 23, "Next-Token Distribution", 14, c["on_endpoint"], 700, anchor="middle")
+
+    # DepthRoute & KoraFlash Sidecar
+    branch_y = (moe_bot + dense_top) / 2
+    dr = (cx0, branch_y - 28, 306, 56)
+    flash = (cx0, dr[1] + dr[3] + 18, cx1 - cx0, in_y1 - (dr[1] + dr[3] + 18))
+    arrow(s, [(rx, branch_y), (dr[0], branch_y)], green, size=6)
+    ro_x = dr[0] + 150
+    arrow(s, [(ro_x, dr[1] + dr[3]), (ro_x, flash[1])], green, size=6)
+    s.text(ro_x + 7, flash[1] - 6, "read-only", 10, c["ink3"])
+    hint_x, hint_y = 967, flash[1] + 50
+    arrow(s, [(cx1, n4[1] + n4[3] / 2), (hint_x, n4[1] + n4[3] / 2), (hint_x, hint_y), (cx1, hint_y)],
+          amber, size=6)
+    s.text(hint_x - 8, branch_y + 4, "suffix hints", 10, c["ink3"], anchor="end")
+    card(s, *dr, "DepthRoute Bus (stride 3)", "L0, L3, L6, L9, L12 \u00b7 tapped by G3 & KoraFlash",
+         kind="memory", size=12, sub_size=10.0)
+    fx, fy, fw, fh = flash
+    s.rect(fx, fy, fw, fh, c["card"], blue, sw=1.4, rx=3, dash="6 4")
+    s.text(fx + 14, fy + 22, "KoraFlash Sidecar", 12.5, blue, 600)
+    pill(s, fx + fw - 12, fy + 18, "0 pretrain cost", c["blue_fill"], blue)
+    for i, note in enumerate((
+        "6.89M 1-layer block-diffusion drafter (post-pretrain)",
+        "reads 5 DepthRoute taps + optional N4 suffix hints",
+        "drafts 2\u20138 tokens; exact transactional rollback",
+    )):
+        s.text(fx + 14, fy + 42 + 15 * i, note, 10.5, c["ink2"] if i == 0 else c["ink3"], max_w=fw - 28)
+
+    # ---- Bottom Full-Width Zero-Inference-Cost Wave 9 Optimizer Strip -----
+    ox, oy, ow, oh = mx0, opt_y0, cx1 - mx0, opt_y1 - opt_y0
+    s.rect(ox, oy, ow, oh, c["amber_fill"], amber, sw=1.4, rx=5)
+    s.text(ox + 16, oy + 21, "Zero-Inference-Cost Wave 9 Training Stack (0 params / 0 FLOPs / 0 kora-rs changes)",
+           12.5, amber, 700, max_w=ow - 190)
+    pill(s, ox + ow - 12, oy + 17, "Blackwell Pass 2 Ready", c["card"], amber)
+    s.text(ox + 16, oy + 40,
+           "C1 CanonFast (10\u00d7 LR, 49\u00d7 lag energy) \u00b7 H2 TriMemNorMuon (11 mem mats) \u00b7 "
+           "H3 RegAnneal (last 20% WSD, \u22120.0033 BPB) \u00b7 H5 ControlWake (8\u00d7 LR)",
+           10.0, c["ink"], max_w=ow - 32)
+    s.text(ox + 16, oy + 57,
+           "Blackwell Pass 2: 5-bucket ConsolidatedMuon + Triton MoE/mHC/Canon + CG (185.3K tok/s @ 103M) \u00b7 "
+           "4K FlashDualCopyDoc (7.93\u00d7, 20.8\u00d7 VRAM) \u00b7 Killed: H1, H4, G1",
+           10.0, c["ink2"], max_w=ow - 32)
+    return s.render()
+
+
+# ---------------------------------------------------------------------------
+# Figure 7: Kora v2.5 Wave 9 Benchmarks (256 MiB) & Blackwell Pass 2 Speed
+# ---------------------------------------------------------------------------
+
+V25_256 = {
+    "T0": 1.10657,
+    "T0_D2": 1.05201,
+    "F0": 0.99680,
+    "V25_noH3": 0.99459,
+    "V25": 0.99129,
+}
+V25_CURVES = {
+    "F0": (
+        (0.0, 2.71871), (6.6, 1.41386), (13.2, 1.28675), (19.78, 1.21243),
+        (26.38, 1.17159), (32.98, 1.13198), (39.58, 1.09704), (46.18, 1.06480),
+        (52.76, 1.03992), (59.36, 1.02350), (65.83, 1.01375),
+    ),
+    "H4": (
+        (0.0, 2.74594), (6.6, 1.39598), (13.2, 1.27208), (19.78, 1.19876),
+        (26.38, 1.15594), (32.98, 1.11521), (39.58, 1.08155), (46.18, 1.04590),
+        (52.76, 1.02657), (59.36, 1.01267), (65.83, 1.00873),
+    ),
+    "V25": (
+        (0.0, 2.74594), (6.6, 1.39540), (13.2, 1.27021), (19.78, 1.20416),
+        (26.38, 1.16183), (32.98, 1.12428), (39.58, 1.08701), (46.18, 1.05585),
+        (52.76, 1.03354), (59.36, 1.01536), (65.83, 1.00554),
+    ),
+}
+
+
+def build_v25_benchmarks(theme: str) -> str:
+    W, H = 1000, 696
+    title = "Kora v2.5 (Wave 9): 256 MiB Championship & Blackwell Pass 2 Speed"
+    s = Svg("v25bench", W, H, theme, title,
+            "Wave 9 256 MiB (65.83M tokens) progression from Standard Transformer (1.1066) and T0+D2 (1.0520) "
+            "to Kora v2 Freeze (0.9968) and Kora v2.5 Champion (0.9913, -10.42% vs Transformer, p=1.000 across "
+            "all 5 language domains), paired with validation curves showing why removing H4 and keeping H3 "
+            "unlocked -0.00551 BPB, plus live Blackwell sm_120 Pass 2 Triton training speedups.")
+    c = s.c
+    blue, green, amber = c["blue"], c["green"], c["amber"]
+    surface = c["card"]
+    header(s, title,
+           "Controlled 65.83M-token evaluations (56.64M active params, +0 params/FLOPs/KV vs Kora v2) "
+           "and live RTX PRO 6000 Blackwell sm_120 benchmarks.")
+    stage(s, 24, 84, W - 48, H - 130)
+    footer(s, "Data: benchmarks/kora_v2_local_256 (T0, T0+D2) \u00b7 benchmarks/kora_v25_dream "
+              "(stage2a, stage2b_256m_champion, blackwell_pass2_astra, blackwell_pass2_neon_4k)")
+
+    # ---- Top 5 KPI Hero Strip ---------------------------------------------
+    kpi_y, kpi_h = 102, 86
+    panel(s, 42, kpi_y, 916, kpi_h, "Kora v2.5 Champion (56.64M Active) & Blackwell Pass 2 Highlights", "65.83M tokens \u00b7 G4 sm_120")
+    kpis = (
+        (f"{MINUS}10.42%", "Mix BPB vs Transformer", "1.1066 \u2192 0.9913", amber),
+        (f"{MINUS}0.00551", "Mix BPB vs Kora v2", "p = 1.000 \u00b7 5/5 domains", amber),
+        ("+1.06 pp", "LAMBADA Exact Match", "14.54% \u2192 15.60% (PIQA +0.16)", green),
+        ("185.3K", "103M Exact BF16 tok/s", "1.394\u00d7 \u00b7 CUDA Graphs skips=0", blue),
+        ("7.93\u00d7", "4K N4 FlashDualCopyDoc", "560.7 \u2192 70.7 ms \u00b7 20.8\u00d7 VRAM", blue),
+    )
+    kw, kg = 166, 14
+    for i, (big, lbl, sub, acc) in enumerate(kpis):
+        kx = 56 + i * (kw + kg)
+        ky = kpi_y + 34
+        s.rect(kx, ky, kw, 44, surface, rx=4)
+        s.rect(kx, ky + 5, 3, 34, acc, rx=1.5)
+        s.text(kx + 11, ky + 19, big, 16, acc, 700, tabular=True, max_w=kw - 16)
+        s.text(kx + 11, ky + 32, lbl, 9.5, c["ink"], 600, max_w=kw - 16)
+        s.text(kx + 11, ky + 42, sub, 8.8, c["ink3"], tabular=True, max_w=kw - 16)
+
+    # ---- Left Panel: 256 MiB Progression + 5/5 Domain Sweep ---------------
+    lp_x, lp_y, lp_w, lp_h = 42, 202, 466, 434
+    panel(s, lp_x, lp_y, lp_w, lp_h, "256 MiB Progression (65.83M Tokens)", "lower BPB is better")
+    s.rect(lp_x + 14, lp_y + 38, lp_w - 28, 250, surface, rx=4)
+    sx = lin(0.975, 1.115, lp_x + 178, lp_x + lp_w - 134)
+    rows_256 = (
+        ("Standard Transformer (T0)", V25_256["T0"], "baseline", c["series"]["T0"], False),
+        ("T0 + D2 Optimizer", V25_256["T0_D2"], f"{MINUS}4.93%", c["series"]["C5"], False),
+        ("Kora v2 Freeze (F0)", V25_256["F0"], f"{MINUS}9.92%", blue, False),
+        ("Kora v2.5 Apex (no H3)", V25_256["V25_noH3"], f"{MINUS}10.12%", green, False),
+        ("Kora v2.5 Champion", V25_256["V25"], f"{MINUS}10.42%", amber, True),
+    )
+    # Grid lines
+    for gv in (0.98, 1.02, 1.06, 1.10):
+        gx = sx(gv)
+        s.path([(gx, lp_y + 52), (gx, lp_y + 258)], c["hair"], sw=1)
+        s.text(gx, lp_y + 274, f"{gv:.2f}", 9.5, c["ink3"], anchor="middle", tabular=True)
+    x_ref = sx(V25_256["T0"])
+    s.path([(x_ref, lp_y + 52), (x_ref, lp_y + 258)], c["axis"], sw=1.2)
+    for i, (name, val, pct, col, bold) in enumerate(rows_256):
+        ry = lp_y + 74 + i * 42
+        if bold:
+            s.rect(lp_x + 20, ry - 15, lp_w - 40, 30, c["amber_fill"], amber, sw=1.0, rx=4)
+        s.text(lp_x + 28, ry + 4, name, 11.2, amber if bold else c["ink"], 700 if bold else 500, max_w=154)
+        s.path([(sx(val), ry), (x_ref, ry)], col, sw=2.6 if bold else 2.0)
+        ringed(s, sx(val), ry, col, c["amber_fill"] if bold else surface, r=5.0 if bold else 4.2)
+        s.text(lp_x + lp_w - 22, ry + 4, f"{val:.4f} ({pct})", 10.5, amber if bold else c["ink2"],
+               700 if bold else 500, anchor="end", tabular=True)
+
+    # 5/5 Domain Sweep box inside left panel
+    db_x, db_y, db_w, db_h = lp_x + 14, lp_y + 300, lp_w - 28, 120
+    s.rect(db_x, db_y, db_w, db_h, c["amber_fill"], amber, sw=1.2, rx=4)
+    s.text(db_x + 12, db_y + 20, "Kora v2.5 vs Frozen Kora v2 (F0) \u00b7 5/5 Domain Sweep", 11.5, amber, 700, max_w=db_w - 24)
+    dom_rows = (
+        ("Overall Mix", "0.9968 \u2192 0.9913", f"{MINUS}0.00551 (p=1.000, CI [{MINUS}0.0065,{MINUS}0.0045])"),
+        ("Code / Wiki", "0.7368 \u2192 0.7264", f"Code {MINUS}1.41% \u00b7 Wiki {MINUS}1.14% ({MINUS}0.0169)"),
+        ("Rare / en / cosmo", "0.7127 \u2192 0.7037", f"Rare {MINUS}1.26% \u00b7 en {MINUS}0.0051 \u00b7 cosmo {MINUS}0.0021"),
+        ("Bench & Speed", "168.4K tok/s", f"LAMBADA +1.06 pp \u00b7 PIQA +0.16 \u00b7 {MINUS}0.83G"),
+    )
+    for i, (k, midv, delta) in enumerate(dom_rows):
+        yy = db_y + 42 + i * 19
+        s.text(db_x + 10, yy, k, 9.8, c["ink"], 600, max_w=96)
+        s.text(db_x + 110, yy, midv, 9.6, c["ink2"], tabular=True, max_w=94)
+        s.text(db_x + db_w - 10, yy, delta, 9.4, amber if i == 0 else c["ink2"], 600 if i == 0 else 400,
+               anchor="end", tabular=True, max_w=db_w - 216)
+
+    # ---- Right Top Panel: 256 MiB Validation Curves (H4 Stall vs H3) ------
+    rt_x, rt_y, rt_w, rt_h = 524, 202, 434, 224
+    panel(s, rt_x, rt_y, rt_w, rt_h, "256 MiB Probe: Why H4 Stalled & H3 Won", "65.83M tokens")
+    cx, cy, cw, ch = rt_x + 14, rt_y + 36, rt_w - 28, rt_h - 48
+    s.rect(cx, cy, cw, ch, surface, rx=4)
+    gx0, gx1, gy0, gy1 = cx + 44, cx + cw - 56, cy + 26, cy + ch - 28
+    px_map = lin(13.2, 65.83, gx0, gx1)
+    py_map = lin(1.00, 1.30, gy1, gy0)
+    for gv in (1.00, 1.06, 1.12, 1.18, 1.24, 1.30):
+        s.path([(gx0, py_map(gv)), (gx1, py_map(gv))], c["hair"], sw=1)
+        s.text(gx0 - 6, py_map(gv) + 3.5, f"{gv:.2f}", 9.5, c["ink3"], anchor="end", tabular=True)
+    for tv in (15, 30, 46, 65):
+        s.path([(px_map(tv), gy1), (px_map(tv), gy1 + 3)], c["axis"], sw=1)
+        s.text(px_map(tv), gy1 + 14, f"{tv}M", 9.2, c["ink3"], anchor="middle", tabular=True)
+    s.path([(gx0, gy1), (gx1, gy1)], c["axis"], sw=1)
+    # Highlight 70%-100% cooldown zone
+    x70 = px_map(46.18)
+    s.rect(x70, gy0, gx1 - x70, gy1 - gy0, c["amber_fill"], rx=0)
+    s.path([(x70, gy0), (x70, gy1)], amber, sw=1.0, dash="4 3")
+    s.text((x70 + gx1) / 2, gy0 + 11, "70\u2013100% tail", 9.0, amber, 600, anchor="middle")
+    # Legend row at top of plot
+    lx = gx0 + 2
+    for col, dash, lab in ((blue, None, "F0 (v2)"), (c["neutral"], "4 3", "Apex+H4"), (amber, None, "Kora v2.5")):
+        s.path([(lx, cy + 14), (lx + 16, cy + 14)], col, sw=2.2, dash=dash)
+        lx += 20 + s.text(lx + 20, cy + 17.5, lab, 9.5, c["ink2"], 600 if col == amber else 400) + 12
+
+    for key, col, dash, sw in (("F0", blue, None, 2.0), ("H4", c["neutral"], "4 3", 1.8), ("V25", amber, None, 2.5)):
+        pts = [(px_map(t), py_map(v)) for t, v in V25_CURVES[key][2:]]
+        s.path(pts, col, sw=sw, dash=dash, join="round", cap="round")
+        ringed(s, pts[-1][0], pts[-1][1], col, surface, r=3.3)
+    # Non-overlapping end labels with subtle leaders
+    for key, y_lab, col in (("F0", py_map(1.01375) - 9, blue), ("H4", py_map(1.00873) + 1, c["neutral"]), ("V25", py_map(1.00554) + 11, amber)):
+        v_end = V25_CURVES[key][-1][1]
+        y_true = py_map(v_end)
+        s.path([(gx1 + 4, y_true), (gx1 + 10, y_lab)], col, sw=1.0)
+        s.text(gx1 + 13, y_lab + 3.2, f"{v_end:.4f}", 9.4, col, 700 if key == "V25" else 500, tabular=True)
+
+    # ---- Right Bottom Panel: Blackwell Pass 2 Triton Speedups -------------
+    rb_x, rb_y, rb_w, rb_h = 524, 438, 434, 198
+    panel(s, rb_x, rb_y, rb_w, rb_h, "Blackwell sm_120 Pass 2 Speedups", "live RTX PRO 6000")
+    s.rect(rb_x + 14, rb_y + 36, rb_w - 28, rb_h - 48, surface, rx=4)
+    bx0, bw_max = rb_x + 158, 142
+    bars = (
+        ("103M BF16 Base", 132.9 / 185.3, "132.9K tok/s", c["neutral"], False),
+        ("103M Pass 1 (T1+T2)", 160.4 / 185.3, "160.4K (+20.7%)", c["series"]["D4"], False),
+        ("103M Pass 2 Exact BF16", 1.0, "185.3K (+39.4%)", blue, True),
+        ("4K N4 Eager (B16\u00d74K)", 1.0, "560.7 ms \u00b7 26.3 G", c["neutral"], False),
+        ("4K N4 FlashDualCopyDoc", 70.73 / 560.66, "70.7 ms \u00b7 1.26 G (7.93\u00d7)", green, True),
+    )
+    for i, (lbl, frac, val, col, bold) in enumerate(bars):
+        by = rb_y + 52 + i * 28
+        if i == 3:
+            s.path([(rb_x + 22, by - 8), (rb_x + rb_w - 22, by - 8)], c["hair"], sw=1)
+        s.text(rb_x + 22, by + 10, lbl, 10.0, col if bold else c["ink2"], 700 if bold else 400, max_w=132)
+        s.rect(bx0, by, max(10, bw_max * frac), 14, col, rx=3)
+        s.text(rb_x + rb_w - 22, by + 10.5, val, 9.6, col if bold else c["ink3"], 700 if bold else 500,
+               anchor="end", tabular=True, max_w=132)
+    return s.render()
+
+
 FIGURES = {
     "kora_architecture": build_architecture,
+    "kora_v1_architecture": build_v1_architecture,
+    "kora_v25_architecture": build_v25_architecture,
+    "kora_v25_benchmarks": build_v25_benchmarks,
     "kora_block_anatomy": build_block_anatomy,
     "kora_vs_transformer": build_vs_transformer,
     "kora_learning_curves": build_learning_curves,

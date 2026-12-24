@@ -32,11 +32,23 @@ In controlled `60.31M`-active-parameter comparisons on **131.8M tokens** (identi
   <img alt="Learning curves at equal training tokens and equal GPU wall-clock time (131.8M tokens)" src="docs/diagrams/kora_learning_curves_light.svg">
 </picture>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v25_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v25_benchmarks_light.svg">
+  <img alt="Kora v2.5 (Wave 9): 256 MiB Championship Progression (0.9913 Mix BPB, -10.42% vs Transformer) and live Blackwell sm_120 Pass 2 Triton speedups" src="docs/diagrams/kora_v25_benchmarks_light.svg">
+</picture>
+
 ---
 
 ## Approved `Kora v2` → `Kora v2.5` Architecture (`510M-A160M` Sparse MoE + `KoraFlash`)
 
 After nine controlled ablation waves, the **`Kora v2`** flagship architecture (`docs/kora_v2_architecture_freeze.md`) has been upgraded to **`Kora v2.5`** (Wave 9 verified at `256 MiB` with all 6 real downstream benchmarks, [`kora_v25/`](kora_v25/)) for our upcoming `1,000 CU` full pretraining run on single Colab G4 Blackwell GPUs. Rather than forcing dense feed-forward weights to do everything, Kora separates **sparse expert computation**, **tri-memory lookup and copying**, **multi-stream residual flow**, and **post-pretraining block-diffusion speculation**:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v25_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v25_architecture_light.svg">
+  <img alt="The Kora v2.5 Architecture (510M-A160M Sparse MoE + N2 SkipHashEngram + N4 DualCopyDoc + G3 DepthBackout + Wave 9 Zero-Cost Training Stack)" src="docs/diagrams/kora_v25_architecture_light.svg">
+</picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_architecture_dark.svg">
@@ -91,6 +103,12 @@ Every major step was verified at identical `60.31M` active parameters on the exa
 ## Trained Model: `Kora-150M` (`Kora v1`, 10B Tokens)
 
 `Kora-150M` (`189.1M` total parameters with MTP / `180.5M` inference core / `155.6M` dense+MTP excluding memory tables; `16L × d=768`, `GQA 12/4`, `C=2048`, `32,768` English/Python/Math byte-level BPE, Static Engram `262,144×64` + `131,072×64` at layers `2, 12`, SharedSemBank at layers `4, 8, 12`) was pretrained on **10B tokens**, instruction-tuned on **100M tokens (SFT)**, and post-trained with **120 steps of Dr. GRPO RLVR**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v1_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v1_architecture_light.svg">
+  <img alt="Kora v1 Architecture (Kora-150M: 16L Dense SwiGLU + Tri-Memory v1 + DepthRoute + Joint MTP + kora-rs Pass 2)" src="docs/diagrams/kora_v1_architecture_light.svg">
+</picture>
 
 All code evaluations run zero-shot greedy decoding inside a strict `libseccomp2` Linux sandbox with 13-gram decontamination. Raw JSON reports live in [`benchmarks/`](benchmarks/).
 

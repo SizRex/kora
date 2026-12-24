@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="764" viewBox="0 0 1000 764" role="img" aria-labelledby="v1arch-t v1arch-d">
+<title id="v1arch-t">Kora v1 Architecture (Kora-150M)</title>
+<desc id="v1arch-d">Kora v1 (Kora-150M) uses a 16-layer dense SwiGLU backbone (d=768, GQA 12/4, 2K context) with Static Engram tables at L2 and L12, SharedSemBank product-key memory at L4, L8 and L12, a stride-4 DepthRoute bus (L0, L4, L8, L12) with V0 shortcut, single-head CopyDoc + Witness + ConfidenceGuard, and a joint 8.65M 1-step MTP draft head.</desc>
+<defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+<marker id="v1arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>
+<marker id="v1arch-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#3fb978"/></marker>
+<marker id="v1arch-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>
+</defs>
+<rect width="1000" height="764" fill="#0d1117"/>
+<text x="32" y="45" font-size="22" fill="#e6edf3" font-weight="700">Kora v1 Architecture (Kora-150M)</text>
+<text x="32" y="68" font-size="13" fill="#b6c0ca">189.1M total params (180.5M inference core + 8.65M joint MTP) · trained on 10B tokens + SFT + Dr. GRPO RLVR on single Colab GPUs.</text>
+<rect x="24" y="84" width="952" height="634" rx="8" fill="#10161e"/>
+<text x="32" y="747" font-size="10.5" fill="#8b98a6">Kora v1 (Kora-150M) · 16L × d=768 · GQA 12/4 · SwiGLU 2,560 · Full RoPE θ=50K · 2K Context · 34.5 MiB BF16 KV · Muon + AdamW · 395.2M main FLOPs/tok</text>
+<rect x="244" y="104" width="260" height="479.5" rx="5" fill="#161c26"/>
+<text x="488" y="128" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">L0–L15</text>
+<text x="260" y="128" font-size="14" fill="#e6edf3" font-weight="600">Dense SwiGLU Core</text>
+<text x="260" y="146" font-size="10" fill="#8b98a6">16 SwiGLU layers · d_ff 2,560 · GQA 12/4</text>
+<text x="260" y="159.5" font-size="10" fill="#8b98a6">1-stream RMSNorm · full RoPE θ=50K</text>
+<text x="260" y="173" font-size="10" fill="#8b98a6">V0 value shortcut from L0 across all layers</text>
+<path d="M374,561 L374,186" fill="none" stroke="#8e9bab" stroke-width="1.4"/>
+<rect x="260" y="552.5" width="228" height="17" rx="3" fill="#0f2238" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="564.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L0</text>
+<rect x="260" y="527.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="539.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L1</text>
+<rect x="260" y="502.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="514.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L2</text>
+<rect x="260" y="477.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="489.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L3</text>
+<rect x="260" y="452.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="464.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L4</text>
+<rect x="260" y="427.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="439.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L5</text>
+<rect x="260" y="402.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="414.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L6</text>
+<rect x="260" y="377.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="389.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L7</text>
+<rect x="260" y="352.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="364.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L8</text>
+<rect x="260" y="327.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="339.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L9</text>
+<rect x="260" y="302.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="314.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L10</text>
+<rect x="260" y="277.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="289.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L11</text>
+<rect x="260" y="252.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="264.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L12</text>
+<rect x="260" y="227.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="239.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L13</text>
+<rect x="260" y="202.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="214.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L14</text>
+<rect x="260" y="177.5" width="228" height="17" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.2"/>
+<text x="374" y="189.8" font-size="10.5" fill="#58a6ff" font-weight="600" text-anchor="middle">L15</text>
+<path d="M168,619.5 L188,619.5" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<path d="M324,619.5 L344,619.5" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<path d="M424,599.5 L424,569.5" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<rect x="44" y="599.5" width="124" height="40" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="106" y="616.5" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">Byte-Level BPE</text>
+<text x="106" y="631.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">V = 32,768</text>
+<rect x="188" y="599.5" width="136" height="40" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="256" y="616.5" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">Input Embedding</text>
+<text x="256" y="631.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">d = 768 (tied)</text>
+<rect x="344" y="599.5" width="160" height="40" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="424" y="616.5" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">1-Stream Residual</text>
+<text x="424" y="631.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">standard residual path</text>
+<path d="M214,159 L230,159 L230,256 L260,256" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M214,266 L260,266" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M214,461 L260,461" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M214,361 L260,361" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M214,511 L260,511" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<rect x="44" y="120" width="170" height="78" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="129" y="148.5" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram #2</text>
+<text x="129" y="163.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">131K × 64 trigram</text>
+<text x="129" y="178.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">injected at L12</text>
+<rect x="44" y="259" width="170" height="214" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="129" y="340.5" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">SharedSemBank</text>
+<text x="129" y="355.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">Product-Key Top-4</text>
+<text x="129" y="370.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">4×128×128×128</text>
+<text x="129" y="385.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">0% dead slots (EMA bias)</text>
+<text x="129" y="400.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">reads at L4, L8, L12</text>
+<rect x="44" y="473" width="170" height="78" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="129" y="501.5" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram #1</text>
+<text x="129" y="516.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">262K × 64 bigram</text>
+<text x="129" y="531.5" font-size="10.5" fill="#8b98a6" text-anchor="middle">injected at L2</text>
+<path d="M526,261 L526,561" fill="none" stroke="#3fb978" stroke-width="1.6"/>
+<path d="M488,561 L526,561" fill="none" stroke="#3fb978" stroke-width="1.4"/>
+<circle cx="526" cy="561" r="2.6" fill="#3fb978"/>
+<path d="M488,461 L526,461" fill="none" stroke="#3fb978" stroke-width="1.4"/>
+<circle cx="526" cy="461" r="2.6" fill="#3fb978"/>
+<path d="M488,361 L526,361" fill="none" stroke="#3fb978" stroke-width="1.4"/>
+<circle cx="526" cy="361" r="2.6" fill="#3fb978"/>
+<path d="M488,261 L526,261" fill="none" stroke="#3fb978" stroke-width="1.4"/>
+<circle cx="526" cy="261" r="2.6" fill="#3fb978"/>
+<rect x="548" y="104" width="410" height="252" rx="5" fill="#161c26"/>
+<text x="942" y="128" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">single-head document pointer</text>
+<text x="564" y="128" font-size="14" fill="#e6edf3" font-weight="600">Output &amp; Context Copy</text>
+<path d="M488,186 L564,186" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a2)"/>
+<path d="M632,204 L632,228" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<path d="M700,186 L812,186 L812,228" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<path d="M632,268 L632,294" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a0)"/>
+<path d="M752,268 L752,294" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M871,268 L871,294" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<path d="M800,316 L776,316" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<text x="788" y="309" font-size="12" fill="#3fb978" font-weight="700" text-anchor="middle">λ</text>
+<text x="638" y="286" font-size="10.5" fill="#8b98a6">P<tspan dy="3.15" font-size="7.56">LM</tspan></text>
+<text x="758" y="286" font-size="10.5" fill="#8b98a6">P<tspan dy="3.15" font-size="7.56">copy</tspan></text>
+<path d="M670,338 L670,372" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v1arch-a2)"/>
+<rect x="564" y="168" width="136" height="36" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="632" y="190.5" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">Final RMSNorm</text>
+<rect x="564" y="228" width="136" height="40" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="632" y="245" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">Tied LM Head</text>
+<text x="632" y="260" font-size="10.5" fill="#8b98a6" text-anchor="middle">32,768 tokens</text>
+<rect x="724" y="228" width="218" height="40" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="833" y="245" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">CopyDoc + Witness</text>
+<text x="833" y="260" font-size="10.5" fill="#8b98a6" text-anchor="middle">single-head pointer</text>
+<rect x="564" y="294" width="212" height="44" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="670" y="312.75" font-size="12.5" fill="#58a6ff" font-weight="600" text-anchor="middle">Calibrated Mix</text>
+<text x="670" y="328.25" font-size="11" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.3" font-size="7.92">LM</tspan><tspan dy="-3.3"> + λ·P</tspan><tspan dy="3.3" font-size="7.92">copy</tspan></text>
+<rect x="800" y="294" width="142" height="44" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="871" y="313" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">ConfidenceGuard</text>
+<text x="871" y="328" font-size="10.5" fill="#8b98a6" text-anchor="middle">detached gate</text>
+<rect x="564" y="372" width="378" height="36" rx="3" fill="#29323f" stroke="#3c4757" stroke-width="1"/>
+<text x="753" y="395" font-size="14" fill="#f0f6fc" font-weight="700" text-anchor="middle">Next-Token Distribution</text>
+<path d="M526,454 L564,454" fill="none" stroke="#3fb978" stroke-width="1.4" marker-end="url(#v1arch-a1)"/>
+<rect x="564" y="426" width="378" height="56" rx="3" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="753" y="451" font-size="12.5" fill="#3fb978" font-weight="600" text-anchor="middle">DepthRoute Bus (stride 4) + V0 Shortcut</text>
+<text x="753" y="466" font-size="10.5" fill="#8b98a6" text-anchor="middle">checkpoints L0, L4, L8, L12 · cross-layer value residual</text>
+<rect x="564" y="498" width="378" height="88" rx="3" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="578" y="520" font-size="13" fill="#58a6ff" font-weight="600">Joint MTP Head (k = 1)</text>
+<rect x="790.81" y="507" width="139.19" height="18" rx="9" fill="#0f2238"/>
+<text x="860.41" y="519.5" font-size="10" fill="#58a6ff" font-weight="600" text-anchor="middle">92–94% bit-exact accept</text>
+<text x="578" y="540" font-size="10.5" fill="#b6c0ca">8.65M-param 1-step draft block trained jointly (λ<tspan dy="3.15" font-size="7.56">MTP</tspan><tspan dy="-3.15"> = 0.30)</tspan></text>
+<text x="578" y="555" font-size="10.5" fill="#8b98a6">predicts x<tspan dy="3.15" font-size="7.56">t+2</tspan><tspan dy="-3.15"> from h_t + x</tspan><tspan dy="3.15" font-size="7.56">t+1</tspan><tspan dy="-3.15"> · transactional KV/CopyDoc rollback</tspan></text>
+<text x="578" y="570" font-size="10.5" fill="#8b98a6">later replaced by zero-pretrain-cost KoraFlash in v2 / v2.5</text>
+<rect x="564" y="602" width="378" height="37.5" rx="5" fill="#1d2531"/>
+<text x="578" y="622" font-size="12.5" fill="#e6edf3" font-weight="600">Shipped Kora-150M-RLVR &amp; kora-rs Pass 2</text>
+<text x="578" y="642" font-size="10" fill="#b6c0ca">HumanEval 15.2% · MBPP 23.8% (SFT) · GSM8K 12.6% · ARC-E 54.7%</text>
+<text x="578" y="657.5" font-size="10" fill="#b6c0ca">Vulkan Pass 2 (RX 7900 XTX): 4,946 tok/s Q4 · 3,598 Q8 (+MTP)</text>
+<text x="578" y="673" font-size="10" fill="#8b98a6">CPU (9800X3D): 519 tok/s Q4 · 351 Q8 · single-file KORA1</text>
+</svg>
