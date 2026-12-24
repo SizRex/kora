@@ -14,7 +14,7 @@ $Python = 'python'
 & $Python -B .\run_kora_rlvr.py --keep-forever --dry-run --run-id preview
 ```
 
-[The CPU report](audit.json) covers the exact source inventory, full-size synthetic policy gradients, future and BOS isolation, score parity, independent loss calculations, source exclusions, verifiers, fault injection, checkpoint recovery and synthetic native generation. [The separate native report](audit_kora_rs.json) covers the original full-size BF16 and Q8 suite, speculative rollback, configuration variants and memory checks. CPU audit mode hides CUDA, selects offline Cargo and blocks Python network attempts.
+The CPU report (`audit.json`) covers the exact source inventory, full-size synthetic policy gradients, future and BOS isolation, score parity, independent loss calculations, source exclusions, verifiers, fault injection, checkpoint recovery and synthetic native generation. The separate native report (`audit_kora_rs.json`) covers the original full-size BF16 and Q8 suite, speculative rollback, configuration variants and memory checks. CPU audit mode hides CUDA, selects offline Cargo and blocks Python network attempts.
 
 The audit also unpacks the source bundle into a temporary directory, imports modules in isolation, runs the native simulator tests there and compares microbatch gradients with a whole-batch NLL oracle.
 

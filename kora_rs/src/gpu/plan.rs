@@ -10,6 +10,8 @@ use wgpu::{BindGroup, ComputePass, ComputePipeline};
 
 struct Call<'a> {
     kernel: &'a ComputePipeline,
+    name: &'static str,
+    stage: &'static str,
     push: [u32; PUSH_SIZE as usize / 4],
     layer: usize,
     x: u32,
@@ -40,10 +42,27 @@ struct Builder<'a, 'b> {
 }
 
 impl Plan<'_> {
-    pub fn record(&self, pass: &mut ComputePass<'_>, main: &BindGroup, cache: &[BindGroup]) {
+    pub fn len(&self) -> usize {
+        self.calls.len()
+    }
+
+    pub fn labels(&self) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+        self.calls.iter().map(|c| (c.name, c.stage))
+    }
+
+    pub fn record(
+        &self,
+        pass: &mut ComputePass<'_>,
+        main: &BindGroup,
+        cache: &[BindGroup],
+        clock: Option<&wgpu::QuerySet>,
+    ) {
+        if let Some(q) = clock {
+            pass.write_timestamp(q, 0);
+        }
         pass.set_bind_group(0, main, &[]);
         let mut layer = usize::MAX;
-        for call in &self.calls {
+        for (i, call) in self.calls.iter().enumerate() {
             if call.layer != layer {
                 layer = call.layer;
                 pass.set_bind_group(1, &cache[layer], &[]);
@@ -51,6 +70,9 @@ impl Plan<'_> {
             pass.set_pipeline(call.kernel);
             pass.set_push_constants(0, bytemuck::cast_slice(&call.push));
             pass.dispatch_workgroups(call.x, call.y, 1);
+            if let Some(q) = clock {
+                pass.write_timestamp(q, i as u32 + 1);
+            }
         }
     }
 }
@@ -109,12 +131,33 @@ impl<'a> Planner<'a> {
 }
 
 impl Builder<'_, '_> {
-    fn call(&mut self, name: &str, x: u32, y: u32, args: &[u32]) {
+    fn call(&mut self, name: &'static str, x: u32, y: u32, args: &[u32]) {
         let mut push = [0; PUSH_SIZE as usize / 4];
         push[..4].copy_from_slice(&[self.env.batch, self.env.pitch, self.steps, self.flags]);
         push[4..4 + args.len()].copy_from_slice(args);
+        let l = self.env.l;
+        let stage = if name.starts_with("mv") || name.starts_with("mm") {
+            match args[3] {
+                v if v == l.QKV => "qkv",
+                v if v == l.UP || v == l.GATE => "up",
+                v if v == l.LOGITS => "lm_head",
+                v if v == l.DRAFT => "draft_head",
+                v if v == l.PTR => "pointer_qkv",
+                v if v == l.SEM_Q => "semantic_query",
+                v if v == l.DELTA => "memory_out",
+                _ if args[2] == l.GATE => "down",
+                _ if args[2] == l.ATT => "attention_out",
+                _ => "draft_fuse",
+            }
+        } else if name.starts_with("route_") {
+            "route_wave"
+        } else {
+            name
+        };
         self.plan.calls.push(Call {
-            kernel: &self.env.k.0[name],
+            kernel: &self.env.k.pipelines[name],
+            name,
+            stage,
             push,
             layer: self.layer,
             x,
@@ -123,10 +166,25 @@ impl Builder<'_, '_> {
     }
 
     fn mv(&mut self, m: Matrix, from: u32, to: u32, add: bool) {
-        self.project(m, from, to, add, 0);
+        self.project(m, from, to, add, 0, 0);
     }
 
-    fn project(&mut self, m: Matrix, from: u32, to: u32, add: bool, skip: u32) {
+    // A speculative verifier must use the same per-lane reduction as a
+    // serial decode. The choice depends on the lane count, not the number
+    // of live proposals. Sampling retains its original FMA order throughout.
+    fn tile_rows(&self) -> u32 {
+        if self.flags & PREFILL != 0 {
+            self.rows
+        } else {
+            self.env.batch
+        }
+    }
+
+    fn tuned(&self) -> bool {
+        self.env.k.tuned && self.flags & SAMPLE == 0
+    }
+
+    fn project(&mut self, m: Matrix, from: u32, to: u32, add: bool, skip: u32, gain: u32) {
         let height = m.rows - skip;
         let args = [
             m.data,
@@ -139,20 +197,62 @@ impl Builder<'_, '_> {
             self.rows,
             u32::from(add),
             skip,
+            gain,
         ];
-        // Sampled batches use the same FP32 FMA tree for every lane. The
-        // four-output dot-product tile can change a draw close to a CDF
-        // boundary. A trial must keep its lane's greedy register tile too.
-        let tile_rows = if self.flags & PREFILL != 0 {
-            self.rows
-        } else {
-            self.env.batch
-        };
+        let tile_rows = self.tile_rows();
+        let l = self.env.l;
+        if self.tuned() && tile_rows <= 2 {
+            let pair = self.rows.is_multiple_of(2);
+            let batches = if pair { self.rows / 2 } else { self.rows };
+            if from == l.GATE && m.cols.is_multiple_of(32) {
+                self.call(
+                    if pair { "mv_split2" } else { "mv_split" },
+                    height,
+                    batches,
+                    &args,
+                );
+                return;
+            }
+            if m.cols == self.env.c.d as u32 && m.cols.is_multiple_of(256) {
+                let name = match (to == l.GATE, pair) {
+                    (true, false) => "mv_gate",
+                    (true, true) => "mv_gate2",
+                    (false, false) => "mv_d",
+                    (false, true) => "mv_d2",
+                };
+                self.call(
+                    name,
+                    if to == l.GATE { height / 2 } else { height },
+                    batches,
+                    &args,
+                );
+                return;
+            }
+        }
+        if self.tuned()
+            && tile_rows.is_multiple_of(8)
+            && m.cols.is_multiple_of(256)
+            && height.is_multiple_of(8)
+            && (m.cols == self.env.c.d as u32 || m.cols == self.env.c.ff as u32)
+        {
+            let name = if to == l.GATE {
+                "mm_up"
+            } else if to == l.LOGITS || to == l.DRAFT {
+                "mm_head"
+            } else if m.cols == self.env.c.d as u32 {
+                "mm_d"
+            } else {
+                "mm_ff"
+            };
+            // Adjacent workgroups consume the same weights across the batch.
+            self.call(name, self.rows / 8, height / 8, &args);
+            return;
+        }
         if self.flags & SAMPLE == 0
             && tile_rows.is_multiple_of(4)
             && m.cols.is_multiple_of(32)
             && m.rows.is_multiple_of(4)
-            && self.env.k.0.contains_key("mm4")
+            && self.env.k.pipelines.contains_key("mm4")
         {
             let (name, n) = if tile_rows.is_multiple_of(8) {
                 ("mm8", 8)
@@ -177,7 +277,7 @@ impl Builder<'_, '_> {
     fn wave(&self) -> bool {
         self.env.c.d.is_multiple_of(128)
             && self.env.c.d <= 1024
-            && self.env.k.0.contains_key("norm_wave")
+            && self.env.k.pipelines.contains_key("norm_wave")
     }
 
     fn fuse_route(&self, index: usize) -> bool {
@@ -216,6 +316,7 @@ impl Builder<'_, '_> {
             l.QKV,
             false,
             if kv_only { c.d as u32 } else { 0 },
+            0,
         );
         let skip = if kv_only { c.heads } else { 0 };
         let mix = if index < c.layers {
@@ -240,21 +341,34 @@ impl Builder<'_, '_> {
         if kv_only {
             return;
         }
-        let attention = if c.head() == 64 && self.env.k.0.contains_key("attention64") {
+        let attention = if c.head() == 64 && self.env.k.pipelines.contains_key("attention64") {
             "attention64"
         } else {
             "attention"
         };
         self.call(attention, c.heads as u32, self.rows, &[self.first]);
         self.mv(w.matrix(&format!("{name}.out.weight")), l.ATT, l.H, true);
-        self.norm(l.H, l.Z, c.d, &format!("{name}.post.weight"));
-        self.mv(w.matrix(&format!("{name}.up.weight")), l.Z, l.UP, false);
-        self.call(
-            "swiglu",
-            c.ff.div_ceil(128) as u32,
-            self.rows,
-            &[self.first],
-        );
+        let post = format!("{name}.post.weight");
+        let up = w.matrix(&format!("{name}.up.weight"));
+        let fused = self.tuned()
+            && c.d.is_multiple_of(256)
+            && (self.tile_rows() <= 2 || self.tile_rows().is_multiple_of(8));
+        if fused && self.rows == 1 && self.env.k.fuse_norm {
+            self.project(up, l.H, l.GATE, false, 0, w.vector(&post));
+        } else {
+            self.norm(l.H, l.Z, c.d, &post);
+            if fused {
+                self.mv(up, l.Z, l.GATE, false);
+            } else {
+                self.mv(up, l.Z, l.UP, false);
+                self.call(
+                    "swiglu",
+                    c.ff.div_ceil(128) as u32,
+                    self.rows,
+                    &[self.first],
+                );
+            }
+        }
         self.mv(w.matrix(&format!("{name}.down.weight")), l.GATE, l.H, true);
     }
 
@@ -372,7 +486,13 @@ impl Builder<'_, '_> {
                     0
                 };
                 self.call(
-                    if wave { "route_wave" } else { "route" },
+                    if wave && self.env.k.tuned {
+                        ["route_1", "route_2", "route_3", "route_4"][i / c.depth_stride]
+                    } else if wave {
+                        "route_wave"
+                    } else {
+                        "route"
+                    },
                     self.rows,
                     1,
                     &[

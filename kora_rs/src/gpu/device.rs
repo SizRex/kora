@@ -1,12 +1,14 @@
 use super::kernels::Kernels;
 use super::layout::{LANES, Layout, PUSH_SIZE, lane_words};
 use super::plan::Plan;
+use super::profile::Profile;
 use super::weights::Weights;
 use crate::format::Config;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::cell::Cell;
+use std::time::Instant;
 use wgpu::{
     Backends, BindGroup, BindGroupLayout, Buffer, BufferUsages as Usage, Device, Features,
     ShaderStages,
@@ -18,6 +20,10 @@ pub struct Runtime {
     pub kernels: Kernels,
     pub info: wgpu::AdapterInfo,
     pub subgroup: bool,
+    subgroup_range: [u32; 2],
+    subgroup_supported: bool,
+    timestamps_supported: bool,
+    profile: Option<Profile>,
     pub weights: Buffer,
     main: BindGroupLayout,
     cache: BindGroupLayout,
@@ -137,6 +143,17 @@ impl Runtime {
             "storage binding too small for model"
         );
         let mut features = Features::PUSH_CONSTANTS;
+        let timestamp_features =
+            Features::TIMESTAMP_QUERY | Features::TIMESTAMP_QUERY_INSIDE_PASSES;
+        let timestamps_supported = adapter.features().contains(timestamp_features);
+        let profile_mode = std::env::var("KORA_GPU_PROFILE").ok();
+        if profile_mode.is_some() {
+            ensure!(
+                timestamps_supported,
+                "adapter lacks in-pass timestamps for KORA_GPU_PROFILE"
+            );
+            features |= timestamp_features;
+        }
         let subgroup = limits.min_subgroup_size >= 32
             && adapter.features().contains(Features::SUBGROUP)
             && std::env::var_os("KORA_GPU_SHARED").is_none();
@@ -170,15 +187,24 @@ impl Runtime {
                 range: 0..PUSH_SIZE,
             }],
         });
-        let (kernels, subgroup) = match Kernels::new(&device, &pipeline, layout, mode, subgroup) {
-            Ok(kernels) => (kernels, subgroup),
-            Err(error) if subgroup => {
-                let shared = Kernels::new(&device, &pipeline, layout, mode, false)
-                    .with_context(|| format!("subgroup pipeline also failed: {error:#}"))?;
-                (shared, false)
-            }
-            Err(error) => return Err(error),
-        };
+        let info = adapter.get_info();
+        let tuned = subgroup
+            && info.backend == wgpu::Backend::Vulkan
+            && info.vendor == 0x1002
+            && info.device == 0x744c
+            && limits.max_subgroup_size <= 64
+            && std::env::var_os("KORA_GPU_PORTABLE").is_none();
+        let (kernels, subgroup) =
+            match Kernels::new(&device, &pipeline, layout, mode, subgroup, tuned) {
+                Ok(kernels) => (kernels, subgroup),
+                Err(error) if subgroup => {
+                    eprintln!("Using portable reduction kernels: {error:#}");
+                    let shared = Kernels::new(&device, &pipeline, layout, mode, false, false)
+                        .with_context(|| format!("subgroup pipeline also failed: {error:#}"))?;
+                    (shared, false)
+                }
+                Err(error) => return Err(error),
+            };
         device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("packed model"),
@@ -192,7 +218,12 @@ impl Runtime {
         queue.write_buffer(&buffer, 0, &weights.bytes);
         queue.submit([]);
         device.poll(wgpu::PollType::wait_indefinitely())?;
+        let profile = profile_mode.map(|mode| Profile::new(&device, &queue, mode != "pass"));
         Ok(Self {
+            profile,
+            subgroup_range: [limits.min_subgroup_size, limits.max_subgroup_size],
+            subgroup_supported: adapter.features().contains(Features::SUBGROUP),
+            timestamps_supported,
             device,
             queue,
             info: adapter.get_info(),
@@ -213,6 +244,9 @@ impl Runtime {
         }
         json!({"adapter": self.info.name, "driver": self.info.driver, "driver_info": self.info.driver_info,
             "backend": format!("{:?}", self.info.backend), "subgroup_reduction": self.subgroup,
+            "subgroup_supported": self.subgroup_supported, "subgroup_range": self.subgroup_range,
+            "vendor": self.info.vendor,"device_id": self.info.device, "tuned": self.kernels.tuned,
+            "in_pass_timestamps": self.timestamps_supported, "profile": self.profile.as_ref().map(Profile::report),
             "last_request": batch.map(|b| b.traffic.get()),
             "weight_bytes": self.weights.size(), "kv_bytes": kv, "resident_buffer_bytes": bytes,
             "resident_mib": bytes as f64 / 1048576.0})
@@ -287,6 +321,9 @@ impl Runtime {
     }
 
     pub fn upload_request(&self, batch: &Batch, control: &[u32]) {
+        if let Some(profile) = &self.profile {
+            profile.reset();
+        }
         let bytes = bytemuck::cast_slice(control);
         self.queue.write_buffer(&batch.state, 0, bytes);
         batch.traffic.set(Traffic {
@@ -314,26 +351,86 @@ impl Runtime {
         plan: &Plan<'_>,
         output: Option<&mut [u32]>,
     ) -> Result<()> {
+        self.replay(batch, plan, output, &mut None, false)
+    }
+
+    fn encode(&self, batch: &Batch, plan: &Plan<'_>, bytes: usize) -> Result<wgpu::CommandBuffer> {
+        let clock = self.profile.as_ref();
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_compute_pass(&Default::default());
-            plan.record(&mut pass, &batch.main, &batch.cache);
+            if let Some(p) = clock {
+                ensure!(
+                    p.count(plan) <= wgpu::QUERY_SET_MAX_QUERIES,
+                    "profile exceeds timestamp limit"
+                );
+                if !p.detail {
+                    pass.write_timestamp(&p.queries, 0);
+                }
+            }
+            plan.record(
+                &mut pass,
+                &batch.main,
+                &batch.cache,
+                clock.filter(|p| p.detail).map(|p| &p.queries),
+            );
+            if let Some(p) = clock.filter(|p| !p.detail) {
+                pass.write_timestamp(&p.queries, 1);
+            }
         }
-        let mut traffic = batch.traffic.get();
-        if let Some(out) = &output {
-            let bytes = std::mem::size_of_val(&**out);
+        if let Some(p) = clock {
+            p.resolve(&mut encoder, plan);
+        }
+        if bytes != 0 {
             encoder.copy_buffer_to_buffer(&batch.state, 0, &batch.readback, 0, bytes as u64);
+        }
+        Ok(encoder.finish())
+    }
+
+    /// The next plan reads the *device* cursor at execution time. Recording it
+    /// overlaps this submission without speculatively changing the KV cache.
+    /// A stop, cancellation or error simply drops the unsubmitted buffer.
+    pub fn replay(
+        &self,
+        batch: &Batch,
+        plan: &Plan<'_>,
+        output: Option<&mut [u32]>,
+        pending: &mut Option<wgpu::CommandBuffer>,
+        lookahead: bool,
+    ) -> Result<()> {
+        let clock = self.profile.as_ref();
+        let start = clock.map(|_| Instant::now());
+        let bytes = output.as_deref().map_or(0, std::mem::size_of_val);
+        let commands = match pending.take() {
+            Some(cmd) => cmd,
+            None => self.encode(batch, plan, bytes)?,
+        };
+        let mut traffic = batch.traffic.get();
+        if output.is_some() {
             traffic.decode_submissions += 1;
             traffic.decode_readback_bytes += bytes;
         } else {
             traffic.prefill_submissions += 1;
         }
-        self.queue.submit([encoder.finish()]);
+        let submit = start.map(|_| Instant::now());
+        self.queue.submit([commands]);
+        let submitted = start.map(|_| Instant::now());
+        if lookahead {
+            *pending = Some(self.encode(batch, plan, bytes)?);
+        }
+        let wait = start.map(|_| Instant::now());
+        let decode = output.is_some();
         batch.traffic.set(traffic);
         if let Some(out) = output {
             self.read(&batch.readback, out)?;
         } else {
             self.device.poll(wgpu::PollType::wait_indefinitely())?;
+        }
+        if let (Some(p), Some(t0), Some(t1), Some(t2), Some(t3)) =
+            (clock, start, submit, submitted, wait)
+        {
+            let host = [t1 - t0 + (t3 - t2), t2 - t1, t3.elapsed()].map(|d| d.as_secs_f64() * 1e6);
+            p.collect(self, plan, decode, host)?;
         }
         Ok(())
     }

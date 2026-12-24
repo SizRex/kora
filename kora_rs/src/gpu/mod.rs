@@ -5,6 +5,7 @@ mod device;
 mod kernels;
 mod layout;
 mod plan;
+mod profile;
 mod weights;
 
 use crate::format::{Config, Image};
@@ -190,8 +191,12 @@ impl<'a> Gpu<'a> {
         let prefill_s = start.elapsed().as_secs_f64();
         let start = Instant::now();
         let mut remaining = b.batch;
+        let mut pending = None;
+        let mut budget = requests.iter().map(|r| r.max_tokens).max().unwrap();
         'decode: while remaining > 0 {
-            self.runtime.execute(b, &decode, Some(&mut output))?;
+            budget -= 1;
+            self.runtime
+                .replay(b, &decode, Some(&mut output), &mut pending, budget > 0)?;
             let mut progressed = false;
             for ((req, answer), &word) in requests.iter().zip(&mut answers).zip(&output) {
                 if word == u32::MAX {

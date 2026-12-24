@@ -28,6 +28,13 @@ fn stop(lane: u32, id: u32) -> bool {
 fn copy_base(lane: u32) -> u32 { return lane * (129u * p.pitch + D); }
 fn tail(lane: u32) -> u32 { return copy_base(lane) + 128u * p.pitch; }
 fn kv_base(lane: u32, pos: u32) -> u32 { return (lane * p.pitch + pos) * 2u * WIDTH; }
+// Store adjacent positions of a head consecutively on the tuned path.
+fn head_base(lane:u32, pos:u32, head:u32) -> u32 {
+    if HEAD_MAJOR { return ((lane * KV_HEADS + head) * p.pitch * 2u + pos) * HEAD; }
+    return kv_base(lane, pos) + head * HEAD;
+}
+const KV_STEP = select(WIDTH * 2u, HEAD, HEAD_MAJOR);
+fn value_offset() -> u32 { return select(WIDTH, p.pitch * HEAD, HEAD_MAJOR); }
 fn sigmoid(z: f32) -> f32 { return 1.0 / (1.0 + exp(-z)); }
 
 fn load4(i: u32) -> vec4f {

@@ -1,16 +1,3 @@
-// Keep a fixed summation tree for QK normalization. Vendor-specific
-// subgroup addition can move a seeded draw across a CDF boundary.
-var<workgroup> norm_part: array<f32, 32>;
-fn head_sum(t: u32, v: f32) -> f32 {
-    norm_part[t] = v;
-    workgroupBarrier();
-    for (var k = 16u; k > 0u; k >>= 1u) {
-        if t < k { norm_part[t] += norm_part[t + k]; }
-        workgroupBarrier();
-    }
-    return norm_part[0];
-}
-
 @group(1) @binding(0) var<storage, read_write> kv: array<f32>;
 fn kv4(i: u32) -> vec4f {
     return vec4f(kv[i], kv[i + 1u], kv[i + 2u], kv[i + 3u]);
@@ -102,7 +89,7 @@ fn rotate(invocation: Invocation) {
     if x[b + VALID] == 0.0 { return; }
     let scale = select(p.a, p.b, key);
     let rope = p.c + (pos - start) * HEAD;
-    let cache = kv_base(r % p.batch, pos);
+    let cache = head_base(r % p.batch, pos, head - HEADS);
     for (var j = t; j < n; j += 32u) {
         let a = (x[src + j] * inv) * scalar(scale + j);
         let y = (x[src + n + j] * inv) * scalar(scale + n + j);
@@ -111,7 +98,7 @@ fn rotate(invocation: Invocation) {
         let lo = a * co - y * si;
         let hi = y * co + a * si;
         if key {
-            let at = cache + (head - HEADS) * HEAD + j;
+            let at = cache + j;
             kv[at] = lo;
             kv[at + n] = hi;
         } else {
@@ -131,7 +118,7 @@ fn rotate(invocation: Invocation) {
                 let m = scalar(p.d + h);
                 v = select(fma(first - v, m - 1.0, first), fma(first - v, m, v), m < 0.5);
             }
-            kv[cache + WIDTH + at] = v;
+            kv[cache + value_offset() + j] = v;
         }
     }
 }
@@ -147,10 +134,10 @@ fn attention(invocation: Invocation) {
     let start = u32(x[b + START]);
     let count = u32(x[b + POS]) + 1u - start;
     let q = b + QKV + g.x * HEAD;
-    let cache = kv_base(r % p.batch, start) + g.x / (HEADS / KV_HEADS) * HEAD;
+    let cache = head_base(r % p.batch, start, g.x / (HEADS / KV_HEADS));
     var peak = LOW;
     for (var i = t; i < count; i += 128u) {
-        let k = cache + i * (2u * WIDTH);
+        let k = cache + i * KV_STEP;
         var a = vec4f(0);
         for (var j = 0u; j < HEAD / 4u; j++) {
             a = fma(load4(q + j * 4u), kv4(k + j * 4u), a);
@@ -174,7 +161,7 @@ fn attention(invocation: Invocation) {
     if t < HEAD {
         var v = 0.0;
         for (var i = 0u; i < count; i++) {
-            v = fma(scores[i] * inv, kv[cache + i * (2u * WIDTH) + WIDTH + t], v);
+            v = fma(scores[i] * inv, kv[cache + i * KV_STEP + value_offset() + t], v);
         }
         x[b + ATT + g.x * HEAD + t] = v;
     }

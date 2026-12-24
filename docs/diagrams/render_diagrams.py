@@ -1036,7 +1036,9 @@ def build_vs_transformer(theme: str) -> str:
            + "  \u00b7  FLOPs = matrix + conv per token")
 
     # ---- Headline tiles ------------------------------------------------------
-    panel(s, 42, 104, 916, 124, "Kora v2 Sparse MoE vs Standard Transformer", f"{tokens:.1f}M tokens each")
+    panel(s, 42, 104, 916, 124,
+          f"Kora v2 Sparse MoE ({e1['params'] / 1e6:.1f}M total / {active:.2f}M active) vs Standard Transformer",
+          f"{tokens:.1f}M tokens each")
     tiles = (
         (f"{signed(change(e1['mix'], t0['mix']), 2)}%", "Overall Mix BPB",
          f"{t0['mix']:.4f} \u2192 {e1['mix']:.4f}", "E1"),
@@ -1044,10 +1046,10 @@ def build_vs_transformer(theme: str) -> str:
          f"{t0['code']:.4f} \u2192 {e1['code']:.4f}", "E1"),
         (f"{signed(change(e1['rare'], t0['rare']), 1)}%", "Repeat-Rare BPB",
          f"{t0['rare']:.4f} \u2192 {e1['rare']:.4f}", "E1"),
+        (f"{signed(change(e1['human'], t0['human']), 1)}%", "HumanEval BPB",
+         f"{t0['human']:.4f} \u2192 {e1['human']:.4f}", "E1"),
         (f"{signed(change(e1['flops'], t0['flops']), 1)}%", "Active FLOPs / token",
          f"{t0['flops'] / 1e6:.1f}M \u2192 {e1['flops'] / 1e6:.1f}M", "E1"),
-        (f"{signed((e4['arc'] - t0['arc']) * 100, 1)} pp", "ARC-Easy accuracy",
-         f"{t0['arc']:.1%} \u2192 {e4['arc']:.1%} \u00b7 No-MTP", "E4"),
     )
     tw, gap = (916 - 28 - 4 * 10) / 5, 10
     for i, (value, label, detail, k) in enumerate(tiles):

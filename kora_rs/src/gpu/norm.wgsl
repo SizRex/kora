@@ -34,7 +34,7 @@ fn route_wave(@builtin(workgroup_id) g: vec3u, @builtin(local_invocation_index) 
         sum = fma(v, v, sum);
     }
     let scale = sqrt(subgroupAdd((sum.x + sum.z) + (sum.y + sum.w)) / f32(D) + 1e-5);
-    let count = p.a;
+    let count = select(p.a, ANCHORS, ANCHORS != 0u);
     let base = b + ANCHOR / 4u;
     if p.b != 0u {
         for (var k = 0u; k < PIECES; k++) {

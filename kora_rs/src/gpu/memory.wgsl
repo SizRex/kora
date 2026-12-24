@@ -1,3 +1,22 @@
+fn rank_all(t: u32) {
+    // Stable ranks on each axis, then the canonical 4x4 Cartesian product.
+    // Bias selects the addresses, but the read uses the unbiased scores.
+    for (var i = t; i < SIDE; i += 128u) {
+        let a = biased[i];
+        let z = biased[SIDE + i];
+        var ra = 0u;
+        var rz = 0u;
+        for (var j = 0u; j < SIDE; j++) {
+            let l = biased[j];
+            let h = biased[SIDE + j];
+            ra += u32(l > a || (l == a && j < i));
+            rz += u32(h > z || (h == z && j < i));
+        }
+        if ra < 4u { marginal[ra] = i; }
+        if rz < 4u { marginal[rz + 4u] = i; }
+    }
+}
+
 // The absolute scale is restored after blending unit-RMS depth anchors.
 var<workgroup> coeff: array<f32, 65>;
 @compute @workgroup_size(128)
@@ -144,22 +163,7 @@ fn semantic(invocation: Invocation) {
         biased[SIDE + i] = z * tau + scalar(p.d + off);
     }
     workgroupBarrier();
-    // Stable ranks on each axis, then the canonical 4x4 Cartesian product.
-    // Bias selects the addresses, but the read uses the unbiased scores.
-    for (var i = t; i < SIDE; i += 128u) {
-        let a = biased[i];
-        let z = biased[SIDE + i];
-        var ra = 0u;
-        var rz = 0u;
-        for (var j = 0u; j < SIDE; j++) {
-            let l = biased[j];
-            let h = biased[SIDE + j];
-            ra += u32(l > a || (l == a && j < i));
-            rz += u32(h > z || (h == z && j < i));
-        }
-        if ra < 4u { marginal[ra] = i; }
-        if rz < 4u { marginal[rz + 4u] = i; }
-    }
+    top4(t);
     workgroupBarrier();
     if t < 16u {
         joint[t] = biased[marginal[t / 4u]] + biased[SIDE + marginal[4u + t % 4u]];

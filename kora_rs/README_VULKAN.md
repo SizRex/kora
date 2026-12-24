@@ -1,6 +1,6 @@
 # Native GPU inference for kora-rs
 
-[Windows x86-64 executable](bin/windows-x86_64/kora-rs-vulkan.exe) · [Measured results and raw runs](audit_vulkan.json) · [Reproduction script](check_vulkan.py)
+[Windows x86-64 release binary](https://github.com/SizRex/kora/releases) | [RDNA 3 measurements](audit_vulkan_rdna3.json) | [Reproduction script](check_rdna3.py)
 
 Use a KORA1 model and a working graphics driver. The executable contains its WGSL kernels and statically links the Windows C runtime. No Vulkan SDK, GLSL compiler, CUDA installation, Python environment or separate model tokenizer is needed for inference.
 
@@ -43,78 +43,95 @@ kora-rs bench --model kora.bin --device vulkan --batch 32 --max-tokens 384 --rep
 
 `generate` requires a prompt. It uses chat formatting unless `--base` is set. `--spec` requires an MTP head. `--bayes-guard` requires CopyDoc and greedy decoding. Only CUDA supports `--cuda-graph`. See the [CLI and HTTP reference](README.md#cli-commands) for batch JSONL, stop conditions and streaming.
 
-## RX 7900 XTX results
+## RX 7900 XTX results, December 24, 2026
 
-Measured on the AMD Radeon RX 7900 XTX using Vulkan and AMD driver 26.12.1 (LLPC), with an AMD Ryzen 7 9800X3D and Rust 1.98.1. The supplied full-size KORA1 fixtures contain **189,108,388 synthetic parameters**. These measurements cover execution speed and numerical agreement. Model quality and MTP acceptance on trained weights require a separate evaluation.
+Measured locally with Vulkan, AMD 26.12.1 (LLPC), a Ryzen 7 9800X3D and Rust 1.98.1. All six model digests match the [prior audit](audit_vulkan.json). The full KORA1 fixtures contain 189,108,388 synthetic parameters. These timings measure execution speed and numerical behavior. Trained-model quality and MTP acceptance need a trained checkpoint.
 
-### Decode throughput
+Each throughput cell shows **median / mean aggregate output tokens per second**. The baseline is the original 7,502,848-byte baseline binary (`a1e7332`) re-run on the same host. The last column is peak process dedicated memory in MiB for the optimized binary.
 
-GPU cells show **median / arithmetic mean** in aggregate output tokens per second over three measured repetitions. The published CPU column is the earlier Step 10 result. The live CPU column is the median of three new eight-thread runs on this host. Speedup divides the GPU batch-1 median by the live CPU median.
+| Format | Workload | Before | After | Median gain | Peak MiB |
+|---|---|---:|---:|---:|---:|
+| BF16 | B1 | 1,030.5 / 1,029.8 | 1,469.7 / 1,469.4 | +42.6% | 398.25 |
+| BF16 | B1 + MTP | 877.5 / 875.7 | 1,255.6 / 1,252.0 | +43.1% | 398.25 |
+| BF16 | B32 | 13,404.4 / 13,410.4 | 18,918.0 / 18,962.6 | +41.1% | 853.77 |
+| Q8 | B1 | 1,218.6 / 1,216.8 | 1,895.7 / 1,897.0 | +55.6% | 219.99 |
+| Q8 | B1 + MTP | 1,003.6 / 1,007.9 | 1,594.4 / 1,594.9 | +58.9% | 219.99 |
+| Q8 | B32 | 14,118.4 / 14,086.2 | 20,191.3 / 20,220.1 | +43.0% | 675.51 |
+| Q4_0 | B1 | 1,307.1 / 1,341.3 | 2,494.1 / 2,495.8 | +90.8% | 138.74 |
+| Q4_0 | B1 + MTP | 1,129.2 / 1,134.3 | 1,935.0 / 1,930.4 | +71.4% | 138.74 |
+| Q4_0 | B32 | 14,334.3 / 14,321.7 | 20,016.6 / 20,040.4 | +39.6% | 594.26 |
 
-| Format | Published CPU B1 | Live CPU B1 | GPU B1 | GPU B1 with MTP | GPU B32 | B1 speedup |
-|---|---:|---:|---:|---:|---:|---:|
-| BF16 | 180.44 | 220.20 | 1071.21 / 1076.36 | 875.67 / 879.76 | 13401.02 / 13424.84 | 4.86x |
-| Q8 | 351.19 | 430.07 | 1249.42 / 1252.68 | 1079.03 / 1079.26 | 14433.05 / 14398.89 | 2.91x |
-| Q4_0 | 518.99 | 537.03 | 1447.23 / 1453.79 | 1195.92 / 1186.17 | 14363.99 / 14334.05 | 2.69x |
+Each command used three timed repetitions after warmup. Each lane started with eight prompt tokens. B1 emitted 64 tokens per repeat, B32 emitted 384 per lane. Timing includes encoding, queue submission, synchronization and token readback. It excludes model upload, shader compilation, warmup and prompt prefill. The synthetic MTP head accepted zero proposals in this series. The speculative outputs still matched greedy decoding exactly.
 
-The primary timing series used the Windows GPU Engine counters. Each command started after a 0.5-second interval with no other process above 10% on any GPU engine. The harness retried a full command if external activity exceeded that limit during sampling. Windows charges some upload and paging traffic to its System copy engines. Their activity was recorded separately and excluded from this test. The audit preserves the original measurements under `initial_benchmarks` and the measured background activity for each primary run. Selection was independent of throughput.
+The paired driver alternates which executable runs first. Windows PDH recorded dedicated memory every 10 ms and sampled external engine load before and during each command. A run is retried above 10% external load. This filter excludes fixed-function video engines and records Windows System copy traffic separately because it includes uploads. No throughput threshold selects runs.
 
-Each lane starts with eight prompt tokens. B1 generates 64 tokens per repeat. B32 generates 384 per lane, or 12,288 tokens per repeat. GPU warmup uses three 64-token runs at B1 and one 64-token run at B32. Timing includes command encoding, submission, synchronization and token readback. It excludes model loading, shader creation, warmup and prompt prefill. The JSON includes every run and throughput including prefill.
+### GPU timestamps
 
-The synthetic MTP head accepted 0 of 567 offered tokens during the timed B1 runs. All speculative outputs matched greedy. With no accepted pairs, drafting adds work to each step.
+Each cell gives **before / after microseconds** for one decode iteration, including all lanes. These are separate two-timestamp measurements of the compute pass. The [JSON report](audit_vulkan_rdna3.json) also contains per-stage, per-kernel, host and prefill timings from dedicated diagnostic passes. Timestamps after every dispatch increase serialization. Do not sum those stage times to predict production latency.
 
-### GPU memory
+| Format | B1 | B1 + MTP | B32 | After dispatches B1 / MTP / B32 |
+|---|---:|---:|---:|---:|
+| BF16 | 795.0 / 575.0 | 943.5 / 688.5 | 2376.2 / 1547.2 | 150 / 184 / 166 |
+| Q8 | 623.4 / 425.8 | 749.4 / 524.4 | 2172.2 / 1441.6 | 150 / 184 / 166 |
+| Q4_0 | 475.3 / 300.6 | 637.1 / 398.7 | 2186.8 / 1459.3 | 166 / 185 / 166 |
 
-Values are MiB. Dedicated memory is the per-process peak sampled every 10 ms using the Windows PDH GPU process counter. It includes driver and allocator overhead. The resident buffer columns count packed model storage, request state, activation scratch, KV and CopyDoc buffers. They exclude host staging. The packed model size is a storage measurement. Actual bytes read by the GPU per token depend on the active layers, lookups, cache traffic and batch reuse.
+The original plan used 182 dispatches for a greedy iteration and 202 for a speculative iteration. The feed-forward projections dominated B1 for wide formats. For Q4_0, attention, depth routing, and normalization were also significant. B32 spent most of its time on feed-forward matrices and the strided KV cache. The head-major layout brought attention from roughly 550 to 286-288 microseconds per B32 iteration in the dispatch profiles.
 
-| Format | Packed weights | B1 buffers | B32 buffers | B1 peak | B1 MTP peak | B32 peak |
-|---|---:|---:|---:|---:|---:|---:|
-| BF16 | 361.50 | 367.67 | 814.86 | 397.75 | 397.75 | 853.27 |
-| Q8 | 183.64 | 189.81 | 637.00 | 219.49 | 219.49 | 675.01 |
-| Q4_0 | 102.36 | 108.53 | 555.72 | 138.24 | 138.24 | 593.76 |
+Counting 146,823,489 main-decode dense projection elements per token gives an after rate of 5.56, 5.93 and 5.88 useful TFLOP/s at B32 for BF16, Q8 and Q4_0. Multiplying the corresponding packed matrix sizes by B1 median throughput gives 432, 280 and 206 GB/s under a one-read assumption. These estimates omit unprojected tables, draft weights, cache reuse, interpolation and attention work. Physical DRAM traffic was not measured.
 
-### Maximum absolute error against the CPU
+## Execution plan
 
-| Fixture | Raw LM logits | Mixed log probabilities | MTP logits | Copy gate lambda | Greedy IDs | Seeded IDs |
-|---|---:|---:|---:|---:|---:|---:|
-| small BF16 | 3.278e-7 | 9.537e-7 | 3.129e-7 | 5.960e-8 | 32/32 | 32/32 |
-| small Q8 | 3.576e-7 | 9.537e-7 | 2.980e-7 | 5.960e-8 | 32/32 | 32/32 |
-| small Q4_0 | 3.874e-7 | 9.537e-7 | 2.980e-7 | 7.451e-8 | 32/32 | 32/32 |
-| full BF16 | 2.146e-6 | 2.861e-6 | 1.639e-6 | 1.043e-7 | 32/32 | 32/32 |
-| full Q8 | 2.384e-6 | 2.861e-6 | 1.788e-6 | 1.043e-7 | 32/32 | 32/32 |
-| full Q4_0 | 2.056e-6 | 2.861e-6 | 1.758e-6 | 8.941e-8 | 32/32 | 32/32 |
+- Wgpu reported subgroup widths 32-64 and in-pass timestamp support. The tuned path targets the tested Vulkan AMD device ID 0x744c. Other adapters keep the original subgroup or shared-memory paths. Set `KORA_GPU_PORTABLE=1` to skip AMD-specific kernels or `KORA_GPU_SHARED=1` to force shared reductions. The default CPU build has no wgpu dependencies.
+- [Packing](src/gpu/weights.rs) keeps the original BF16 pairs, Q8 bytes with FP32 row scales, and Q4_0 nibbles with FP16 block scales. Q/K/V rows and scale planes are combined on upload. The [one- and two-token kernels](src/gpu/project.wgsl) reuse vector activations across the two halves of SwiGLU. The BF16 and Q8 single-row paths also fuse the post-attention RMSNorm. Q4_0 was faster with a separate RMSNorm. Wider quantized weight loads were measured and dropped after slowing down B1.
+- The [split-K projection](src/gpu/split.wgsl) divides each long FFN row over 128 threads. [Tiled GEMM](src/gpu/lds.wgsl) uses 16 KiB of workgroup memory for 8 by 8 results with 256 inner columns per stage. Large quantized up and LM projections use a [register tile](src/gpu/quad.wgsl). Computation stays in FP32. Seeded batches use the portable projection reduction order to protect draws near CDF boundaries.
+- [Attention](src/gpu/attention64.wgsl) processes 32 scores at a time with an eight-position tail. Keys and values use contiguous per-head planes. Bounds, BOS cuts and draft cursor rules are unchanged. Depth routes specialize the one to four live anchors. [Semantic selection](src/gpu/rank.wgsl) ranks the four candidates from each wave with stable index ties.
+- [The runtime](src/gpu/device.rs) records the next command buffer during the current GPU iteration. The host checks tokens and cancellation before submitting that buffer. It never advances an extra token. Each submitted decode iteration has one compute pass, one submission and one 32-bit readback per lane. The low half holds the committed ID and a nonzero high half holds the accepted second ID plus one.
+- Plain prefill skips vocabulary projections when no lane needs a next-token distribution. Bayesian prefill observes every teacher token. Only a committed prefix can advance the cursor, CopyDoc alignment, fence, evidence or hidden tail. Rejected slots are overwritten.
 
-The audit also checks batches of 16 and 32 with uneven prompt and generation lengths. For each of the three full-size formats, the loopback server returned the correct health and model records. Greedy and seeded responses had byte-identical UTF-8 content in JSON and reassembled SSE, with equal usage counts and finish reasons. Streaming event envelopes and request IDs differ by design.
+### Source guide
 
-## What runs on the device
+| Area | Local files |
+|---|---|
+| Request loop and command recording | [mod.rs](src/gpu/mod.rs), [device.rs](src/gpu/device.rs), [plan.rs](src/gpu/plan.rs) |
+| Shader compilation and profiling | [kernels.rs](src/gpu/kernels.rs), [profile.rs](src/gpu/profile.rs), [audit.rs](src/gpu/audit.rs) |
+| Packed projections | [project.wgsl](src/gpu/project.wgsl), [split.wgsl](src/gpu/split.wgsl), [tile_io.wgsl](src/gpu/tile_io.wgsl), [lds.wgsl](src/gpu/lds.wgsl), [quad.wgsl](src/gpu/quad.wgsl) |
+| Attention and reductions | [common.wgsl](src/gpu/common.wgsl), [block.wgsl](src/gpu/block.wgsl), [head_shared.wgsl](src/gpu/head_shared.wgsl), [attention64.wgsl](src/gpu/attention64.wgsl) |
+| Routing and memory | [norm.wgsl](src/gpu/norm.wgsl), [memory.wgsl](src/gpu/memory.wgsl), [rank.wgsl](src/gpu/rank.wgsl) |
 
-- [Packing](src/gpu/weights.rs) combines Q/K/V rows and their scale planes once. BF16 pairs retain their upper float bits. Q8 uses four signed bytes per word with an FP32 row scale. Q4_0 stores 16 nibble bytes and one FP16 scale per 32 weights in the file's separate aligned planes. Each nibble byte covers columns `i` and `i + 16`. Scales use the low or high half of a 32-bit word. Matrix weights remain packed in device storage.
-- [GEMV](src/gpu/gemv.wgsl) assigns one 32-thread group to an output row. The [batched path](src/gpu/gemm.wgsl) reuses activation and weight vectors across four output features and four or eight inputs. Accumulation uses FP32. Subgroups accelerate supported adapters. A shared-memory implementation covers adapters without the required subgroup operations.
-- [The dispatch plan](src/gpu/plan.rs) executes embedding, RMSNorm, QK-Norm, RoPE, causal GQA, SwiGLU, depth anchors and value routing. The full model uses Static Engram at layer indices 2 and 12 and SharedSemBank at 4, 8 and 12. CopyDoc attends to the previous source key, reads the source value and applies Witness, ConfidenceGuard, optional Bayesian evidence and EchoGuard.
-- One prompt upload carries lane metadata, IDs, stop masks and the position-indexed SplitMix64 numerators used for sampling. A normal decode cycle records one compute pass and one copy in one command encoder. It submits once and reads a single 32-bit word per lane. The low half is the first ID. A nonzero high half contains an accepted second ID plus one. GPU logits, hidden vectors, KV and pointer history stay resident. The explicit verification path additionally downloads diagnostic buffers.
-- The [sampler](src/gpu/sample.wgsl) quantizes relative weights in units of 2^-46 and uses weighted radix selection, stable ID ties and an inverse CDF in token order. Sampled batches use the same fused multiply-add order for every input row. A regression test replays a near-boundary Q8 draw with eight batch widths from 1 to 16. Speculative verification compares the proposal with the main model's actual greedy or sampled result. Only the committed tail advances the cursor, alignment, fence, evidence and previous hidden vector. The next write overwrites any rejected KV slots.
-- KV capacity is reserved per layer for the longest request in the batch and reused across compatible requests. Prompt tiles process up to 64 rows. Plain prefill skips vocabulary projections when no lane needs a next-token distribution. Bayesian prefill observes every teacher token.
+## Verification
 
-## Verification and limits
+The default 51-position trace uses a ragged projection. Additional traces cap each tile at 1, 2 and 32 positions to exercise the optimized kernels. Every raw LM logit, mixed log probability and MTP logit is compared with the same-format CPU engine. Maximum absolute differences below are the worst over all four traces.
 
-`verify --device vulkan` builds an independent same-format CPU reference locally. Supplying `--ref` adds the existing PyTorch reference checks. The audit compares all vocabulary scores for 20 prompt positions and the next 31 prefixes. It checks 32 greedy IDs and 32 sampled IDs per image, with and without speculation. Sampling uses temperature 1.2, top-p 0.95 and seed 42. A separate branch test forces both correct proposals and rejected document starts through the actual verifier. After each decision it compares all committed KV layers, draft KV, CopyDoc entries, Witness alignment, hidden state and control words bit for bit with serial GPU execution.
+| Fixture | Raw LM | Mixed | MTP | Greedy, speculative and seeded |
+|---|---:|---:|---:|---|
+| small/bf16 | 3.576e-07 | 1.431e-06 | 3.278e-07 | 32/32 each |
+| small/q8 | 3.576e-07 | 9.537e-07 | 2.980e-07 | 32/32 each |
+| small/q4_0 | 4.172e-07 | 1.192e-06 | 2.980e-07 | 32/32 each |
+| full/bf16 | 2.444e-06 | 2.861e-06 | 1.878e-06 | 32/32 each |
+| full/q8 | 2.503e-06 | 3.338e-06 | 1.837e-06 | 32/32 each |
+| full/q4_0 | 2.265e-06 | 2.861e-06 | 1.848e-06 | 32/32 each |
 
-The hardware tests cover Windows Vulkan and DX12 on the RX 7900 XTX. The Q4_0 context test includes a 2,040-token prompt followed by eight generated tokens. A separate deterministic test model accepts three proposals in seven tokens and requires exactly four submissions and 16 bytes of readback. Other vendors, Linux and Metal require testing on their own hardware. This audit establishes parity on the supplied fixtures. Other checkpoints may differ at near-tied semantic routes, greedy decisions or sampling boundaries.
+- Seeded sampling uses temperature 1.2, top-p 0.95 and seed 42, with and without MTP. Both ordinary and Bayesian rollback tests force acceptance and rejected document starts. The snapshot compares all committed layer and draft KV, CopyDoc, Witness, hidden, and control words bit-for-bit with serial GPU execution. CPU comparisons use exact tokens and the reported numeric tolerances.
+- Ragged batches of 16 and 32 passed on all six models. The full Q8 boundary draw was repeated at eight batch widths. The Q4_0 context check includes a 2,040-token prompt plus eight outputs. Each full-size format passed loopback health, model listing and JSON versus reassembled SSE content, usage and finish-reason checks. Direct DX12, forced shared and portable Vulkan checks passed for all six images.
+- Rust passed 27 default tests, 29 Vulkan tests and 31 CUDA simulator tests. Clippy passed with warnings denied for all targets in all three modes. The default CPU size remained 1,557,504 bytes. Its executable code section and dependency tree were identical. Only PE timestamps and the CodeView GUID changed between builds. Cargo.lock SHA-256 stayed `820362b0b099406a3617909775da1be2d60f7c17fe36784311168e6b9fa2c669`.
+- The Windows executable uses static CRT linkage. The report includes both executable digests, fixture digests, source digests and raw repetitions. This validation covers the local AMD Windows host. Linux, Metal, other GPU families and real NVIDIA hardware were not measured here.
 
-The backend accepts batches of 1–64, contexts up to 2,048 tokens, up to 64 transformer layers and single or disabled CopyDoc. [Dimension checks](src/gpu/layout.rs) enforce the supported vector widths and memory limits. The device must support 80 bytes of push constants and a storage binding large enough for the packed weights. The CPU engine remains available for unsupported model shapes.
+## Reproduction
 
-## Reproducing the audit
+Use the original Step 10 input tree with `small` and `full` subdirectories and `bf16.bin`, `q8.bin`, `q4_0.bin` in each. The fixture and Cargo build directories are transient. Run one hardware workload at a time from the crate directory with Python 3.11 or newer.
 
-Place the six images in `models/{small,full}/{bf16,q8,q4_0}.bin`. Run the following from the crate directory with Python 3.11 or later and the Rust toolchain.
-
-```sh
-python -B check_vulkan.py --exe bin/windows-x86_64/kora-rs-vulkan.exe --models models --build-checks --quiet-gpu --out audit_vulkan.json
+```powershell
+$models = ".\models"
+$before = ".\bin\windows-x86_64\kora-rs-vulkan-baseline.exe"
+python -B check_rdna3.py --models $models --before $before --out paired.json
+python -B check_rdna3.py --models $models --profile dispatch pass --out timestamps.json
+python -B check_rdna3.py --models $models --qualify --out qualification.json
+cargo test --locked
+cargo test --locked --features vulkan
+cargo test --locked --features cuda-sim
+cargo clippy --locked --all-targets --features vulkan -- -D warnings
 ```
 
-On Windows, `--quiet-gpu` checks independent PDH counters before and during each benchmark. Omit it on other operating systems or to run under the current load. Each command has a five-minute limit for finding a quiet interval.
+For manual diagnostics, set `KORA_GPU_PROFILE=dispatch` or `KORA_GPU_PROFILE=pass` before `bench`. The output under `gpu.profile` covers the last request only. Unset the variable before timing throughput. The original executable predates profiling. Its baseline stage profile came from an instrumented build of the original plan. A normal run allocates no query buffers. To select a diagnostic trace width, set `KORA_GPU_VERIFY_TILE` to an integer from 1 to 64 before `verify`.
 
-The optional `--step10-references` flag reads the supplied `small/reference-bf16.json`, `small/reference-q8.json` and the Q4_0 `ref.json` files in both directories. The optional `--cuda-tests` flag also requires the CUDA toolkit, CUDA runtime, cuBLAS libraries and a compatible host compiler. To compare the default build with an earlier version, pass its executable and saved `cargo tree` output through `--original-cpu-exe` and `--original-cpu-tree`.
-
-The CPU-only release matched the original 1,557,504-byte executable size and dependency tree. Rust tests passed for the CPU, Vulkan, CUDA and CUDA simulator builds. CUDA tests here cover compilation and the existing host tests. No NVIDIA hardware inference was run.
-
-The packaged executable was built for `x86_64-pc-windows-msvc` with `-Ctarget-feature=+crt-static` and build paths remapped. Its SHA-256 digest and each model's digest are recorded in the audit. No cloud compute was used.
+The GPU backend supports 1-64 lanes, contexts up to 2,048, at most 64 layers and single or disabled CopyDoc. See [layout checks](src/gpu/layout.rs) for alignment constraints. The adapter needs 80 bytes of push constants and a binding large enough for the packed model. No cloud compute or remote data was used.

@@ -49,8 +49,16 @@ impl Gpu<'_> {
         let l = &self.layout;
         let mut trace = Trace::default();
         let mut slots = vec![Vec::new(); c.readers().len()];
-        for offset in (0..req.prompt.len()).step_by(TILE) {
-            let count = TILE.min(req.prompt.len() - offset);
+        // A 51-row trace normally exercises only the ragged kernel. Also
+        // allow scoring the exact one-row, verifier and tiled GEMM paths.
+        let tile = std::env::var("KORA_GPU_VERIFY_TILE")
+            .ok()
+            .map(|s| s.parse::<usize>())
+            .transpose()?
+            .unwrap_or(TILE);
+        ensure!((1..=TILE).contains(&tile), "invalid GPU verification tile");
+        for offset in (0..req.prompt.len()).step_by(tile) {
+            let count = tile.min(req.prompt.len() - offset);
             let plan = self
                 .planner()
                 .tile(count as u32, PREFILL | TRACE, offset as u32, None);
@@ -101,7 +109,13 @@ impl Gpu<'_> {
             }
         }
         for layer in &b.kv {
-            spans.push((layer, 0, 2 * self.c.width() * n));
+            if self.runtime.kernels.tuned {
+                for plane in 0..2 * self.c.kv {
+                    spans.push((layer, plane * b.pitch * self.c.head(), n * self.c.head()));
+                }
+            } else {
+                spans.push((layer, 0, 2 * self.c.width() * n));
+            }
         }
         let words = self.download(&spans)?;
         ensure!(words[0] == n as u32, "GPU committed the wrong cache length");

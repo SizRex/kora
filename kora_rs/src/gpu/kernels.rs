@@ -52,7 +52,24 @@ fn unpack8(i: u32, row: u32) -> Pair {
 }"#,
 ];
 
-pub struct Kernels(pub HashMap<&'static str, ComputePipeline>);
+const HEAD_WAVE: &str = r#"
+// Keep the same pairwise tree as the shared implementation for seeded draws.
+fn head_sum(t: u32, value: f32) -> f32 {
+    var v = value;
+    v += subgroupShuffleXor(v, 16u);
+    v += subgroupShuffleXor(v, 8u);
+    v += subgroupShuffleXor(v, 4u);
+    v += subgroupShuffleXor(v, 2u);
+    v += subgroupShuffleXor(v, 1u);
+    return v;
+}
+"#;
+
+pub struct Kernels {
+    pub pipelines: HashMap<&'static str, ComputePipeline>,
+    pub tuned: bool,
+    pub fuse_norm: bool,
+}
 
 impl Kernels {
     pub fn new(
@@ -61,6 +78,7 @@ impl Kernels {
         layout: &Layout,
         mode: &str,
         subgroup: bool,
+        tuned: bool,
     ) -> Result<Self> {
         let format = match mode {
             "fp32" => 0,
@@ -74,7 +92,8 @@ impl Kernels {
             layout.shader,
             include_str!("params.wgsl")
         );
-        let base = format!("{params}\n{COMMON}");
+        let head_major = tuned;
+        let base = format!("{params}\nconst HEAD_MAJOR = {head_major};\n{COMMON}");
         let mut kernels = HashMap::new();
         let mut compile =
             |source: String, names: &[&'static str], entry: Option<&str>| -> Result<()> {
@@ -112,14 +131,87 @@ impl Kernels {
                 Ok(())
             };
         let loader = format!("{}\n{}", include_str!("unpack.wgsl"), LOADERS[format]);
+        let fuse_norm = tuned && matches!(mode, "bf16" | "q8");
+        if tuned {
+            let quantized = matches!(mode, "q8" | "q4_0");
+            let io = include_str!("tile_io.wgsl");
+            for (name, inner, gate, wide) in [
+                ("mm_d", "D", false, false),
+                ("mm_up", "D", true, true),
+                ("mm_ff", "FF", false, false),
+                ("mm_head", "D", false, true),
+            ] {
+                let tile = if wide && quantized {
+                    include_str!("quad.wgsl")
+                } else {
+                    include_str!("lds.wgsl")
+                };
+                compile(
+                    format!(
+                        "{params}\nconst INNER = {inner}; const GATED = {gate};\n{loader}\n{io}\n{tile}"
+                    ),
+                    &[name],
+                    Some("tile"),
+                )?;
+            }
+            for (name, rows) in [("mv_split", 1), ("mv_split2", 2)] {
+                let split = include_str!("split.wgsl");
+                compile(
+                    format!(
+                        "{params}\nconst ROWS: u32 = {rows}u; const WG: u32 = 128u;\n{loader}\n{split}"
+                    ),
+                    &[name],
+                    Some("split_k"),
+                )?;
+            }
+            let project = include_str!("project.wgsl");
+            let gains = match format {
+                2 => "fn gain(i:u32)->vec4f {return bitcast<vec4f>(vec4u(w[2u*i],w[2u*i+1u]));}",
+                3 => {
+                    "fn gain(i:u32)->vec4f {return bitcast<vec4f>(vec4u(w[4u*i],w[4u*i+1u],w[4u*i+2u],w[4u*i+3u]));}"
+                }
+                _ => "fn gain(i:u32)->vec4f {return bitcast<vec4f>(w[i]);}",
+            };
+            for (name, rows, fused) in [
+                ("mv_d", 1, false),
+                ("mv_d2", 2, false),
+                ("mv_gate", 1, true),
+                ("mv_gate2", 2, true),
+            ] {
+                let rms = fuse_norm && rows == 1 && fused;
+                compile(
+                    format!(
+                        "{params}\nconst ROWS: u32 = {rows}u; const INNER = D; const FUSED = {fused}; const RMS = {rms};\n{loader}\n{gains}\n{project}"
+                    ),
+                    &[name],
+                    Some("project"),
+                )?;
+            }
+        }
         let reduction = if subgroup { SUBGROUP } else { SHARED };
         let mat = format!("{loader}\n{reduction}\n{GEMV}");
         if subgroup {
             compile(
-                format!("{params}\n{}", include_str!("norm.wgsl")),
+                format!(
+                    "{params}\nconst ANCHORS = 0u;\n{}",
+                    include_str!("norm.wgsl")
+                ),
                 &["norm_wave", "route_wave"],
                 None,
             )?;
+            if tuned {
+                for (i, key) in ["route_1", "route_2", "route_3", "route_4"]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let source = include_str!("norm.wgsl");
+                    compile(
+                        format!("{params}\nconst ANCHORS = {}u;\n{source}", i + 1),
+                        &[key],
+                        Some("route_wave"),
+                    )?;
+                }
+            }
             let mm = include_str!("gemm.wgsl");
             for (name, rows) in [("mm4", 4), ("mm8", 8)] {
                 compile(
@@ -149,8 +241,18 @@ impl Kernels {
                 None,
             )?;
         }
+        let head = if tuned {
+            HEAD_WAVE
+        } else {
+            include_str!("head_shared.wgsl")
+        };
+        let ranks = if tuned {
+            include_str!("rank.wgsl")
+        } else {
+            "\nfn top4(t: u32) { rank_all(t); }\n"
+        };
         compile(
-            base.clone() + include_str!("block.wgsl"),
+            base.clone() + head + include_str!("block.wgsl"),
             &[
                 "prepare",
                 "embed",
@@ -164,7 +266,7 @@ impl Kernels {
             None,
         )?;
         compile(
-            base.clone() + include_str!("memory.wgsl"),
+            base.clone() + include_str!("memory.wgsl") + ranks,
             &["route", "engram", "inject", "semantic"],
             None,
         )?;
@@ -183,6 +285,10 @@ impl Kernels {
             &["confidence", "choose", "commit"],
             None,
         )?;
-        Ok(Self(kernels))
+        Ok(Self {
+            pipelines: kernels,
+            tuned,
+            fuse_norm,
+        })
     }
 }

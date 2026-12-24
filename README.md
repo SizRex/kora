@@ -18,7 +18,7 @@ In controlled `60.31M`-active-parameter comparisons on **131.8M tokens** (identi
 | **Kora v2 Sparse MoE** *(`107.5M` total / `60.31M` active, Joint MTP)* | **`0.9338`** *(−10.01%)* | **`0.6730`** *(−13.5%)* | `1.4001` *(−8.68%)* | **`0.6482`** *(−22.4%)* | **`0.7673`** / `1.1180` | `36.4%` | **`119.9M`** |
 | **Kora v2 Sparse MoE** *(`103.8M` total / `56.64M` active, No-MTP + `KoraFlash`)* | **`0.9350`** *(−9.90%)* | `0.6767` *(−13.0%)* | **`1.3988`** *(−8.76%)* | `0.6506` *(−22.1%)* | `0.7962` / **`1.1058`** | **`39.8%`** | **`119.9M`** |
 
-*Lower BPB (bits per byte) is better; ARC-Easy shows raw accuracy (`36.5%` normalized for Kora v2 No-MTP vs `33.0%` Standard Transformer). At strictly equal GPU wall-clock time (`477.6 s`, when the Standard Transformer finished all 131.8M tokens at `1.0566` probe BPB), Kora Dense + Online `FastWeight` had only processed `84.8M` tokens and was already far ahead (`1.0299`, `−0.0267 BPB`). On Sparse MoE, dropping Joint MTP also beat Joint MTP at strictly equal wall-clock time (`995.9 s`: `0.9443` vs `0.9470` probe Mix, `1.4055` vs `1.4156+` Wiki). Every run matches its exact published code digest (`source_sha`).*
+*Lower BPB (bits per byte) is better; ARC-Easy shows raw accuracy (`36.5%` normalized for Kora v2 No-MTP vs `33.0%` Standard Transformer). At strictly equal GPU wall-clock time (`477.6 s`, when the Standard Transformer finished all 131.8M tokens at `1.0566` probe BPB), Kora Dense + Online `FastWeight` had only processed `84.8M` tokens and was already far ahead (`1.0299`, `−0.0267 BPB`). On Sparse MoE, dropping Joint MTP also beat Joint MTP at strictly equal wall-clock time (`995.9 s`: `0.9443` vs `0.9470` probe Mix, `1.4055` vs `1.4156+` Wiki). In a paired `64 MiB` (`16.58M`-token) optimizer-separation control on identical hardware and schedule (Wave 8), giving the Standard Transformer the full `D2` optimizer (`Head-Wise NorMuon + CWD + Sinkhorn`) dropped it from `1.4594` to `1.2590`, yet Kora v2 (`56.64M` active, `1.1641`) still led by **`−0.0949 Mix BPB` (`−7.54%`)**, `−11.4%` Code, `−23.9%` Repeat-Rare, and beat `T0 + D2` at equal wall-clock time (`267.9 s`). Full `256 MiB` confirmation is next. Every run matches its exact published code digest (`source_sha`).*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_vs_transformer_dark.svg">
@@ -122,9 +122,9 @@ All code evaluations run zero-shot greedy decoding inside a strict `libseccomp2`
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `BF16` (362 MiB) | **180.4** | — | Synthetic weights, AVX-512 |
 | `kora-rs` CPU (Ryzen 7 9800X3D, 8T) | 1 | `Q8` (184 MiB) | **351.2** | — | Recommended CPU format |
 | **`kora-rs` CPU (Ryzen 7 9800X3D, 8T)** | **1** | **`Q4_0` (102.8 MiB)** | **519.0** | — | `1,113.9 tok/s` at batch 32 |
-| `kora-rs` **Vulkan** (AMD RX 7900 XTX) | 1 / 32 | `BF16` (398 MiB VRAM) | **1,071 / 13,401** | — | Median; synthetic weights, 32/32 CPU parity |
-| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q8` (219 MiB VRAM)** | **1,249 / 14,433** | — | **Recommended AMD GPU format (`2.38e-6` err)** |
-| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q4_0` (138 MiB VRAM)** | **1,447 / 14,364** | — | **Pure-Rust WGSL (`2.06e-6` err, DX12 fallback)** |
+| `kora-rs` **Vulkan** (AMD RX 7900 XTX) | 1 / 32 | `BF16` (398 MiB VRAM) | **1,470 / 18,918** | — | Split-K GEMV + tiled GEMM (`+42.6%` B1), 32/32 CPU parity |
+| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q8` (220 MiB VRAM)** | **1,896 / 20,191** | — | **Recommended AMD GPU format (`+55.6%` B1, `3.34e-6` max err)** |
+| **`kora-rs` Vulkan (AMD RX 7900 XTX)** | **1 / 32** | **`Q4_0` (139 MiB VRAM)** | **2,494 / 20,017** | — | **Pure-Rust WGSL (`+90.8%` B1, DX12 fallback, `audit_vulkan_rdna3.json`)** |
 | `kora-rs` CUDA + Graph (A100-80GB) | 1 / 32 | `BF16` | 459.0 / 9,073.8 | **607.1 / 11,313.5** | `9,506 tok/s` B32 incl. prefill |
 | **`kora-rs` CUDA + Graph (G4 Blackwell)** | **1 / 64** | **`BF16`** | **544.9 / 22,038.5** | **748.9 / 25,544.2** | `19,689 tok/s` B64 incl. prefill |
 | **`kora-rs serve` OpenAI API (G4 Blackwell)** | **1** | **`Q4_0`** | — | **824.5** | Live JSON = SSE (`97.9%` MTP) |
