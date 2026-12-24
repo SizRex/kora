@@ -1,0 +1,210 @@
+{
+  "benchmarks": {
+    "arc": 2376,
+    "hella": 10042,
+    "human": 164,
+    "lambada": 5153,
+    "mbpp": 500,
+    "piqa": 1838
+  },
+  "blocked_grams": 2105071,
+  "counts_sha": "b27b023ebd4078c707d882c1bd4ab313a9dfd13db94541aa94a011eb8dcd1e7c",
+  "document_hashes": {
+    "train": {
+      "code": "a5e682a544d605cd1c4de020de1a14d56f5f2aac32ed5143990dd35b21dff6ba",
+      "cosmo": "b4000399970e500902b056f7cd3a854157d1e85dd60e893e332bf3c4c8bf7858",
+      "en": "4e5b49b145326831848d914d41eb957fc1a81007e9297ebc3705eb456625a8e7"
+    },
+    "val": {
+      "code": "45e6a8498b9495284ed64867d4fca8d54e0c11011e57896acae2c1bf62aece4a",
+      "cosmo": "2f7d14f41728082d0e5508268232fcf90cfa0594f080260d58982872294297cc",
+      "en": "97944bfb1c3d5be6f5b3bc6edf41743602d18939b6343ab270dc38bce25113cf",
+      "wiki": "bfe9eb16ab9987fb88bde4ea9a30a00f2a45db01dfc14bad78d05325789c4f12"
+    }
+  },
+  "filters": {
+    "code": {
+      "decontaminated": 1118,
+      "filtered": 536,
+      "train_bytes": 67108864,
+      "train_docs": 8433,
+      "val_bytes": 529102,
+      "val_docs": 54
+    },
+    "cosmo": {
+      "decontaminated": 89,
+      "train_bytes": 80530637,
+      "train_docs": 21546,
+      "val_bytes": 528534,
+      "val_docs": 143
+    },
+    "en": {
+      "decontaminated": 33,
+      "train_bytes": 120795955,
+      "train_docs": 24547,
+      "val_bytes": 526875,
+      "val_docs": 140
+    }
+  },
+  "group_overlap": 0,
+  "mib": 256,
+  "mix": {
+    "code": 25,
+    "cosmo": 30,
+    "en": 45
+  },
+  "sources": {
+    "arc": [
+      "allenai/ai2_arc",
+      "ARC-Easy",
+      "test"
+    ],
+    "code": [
+      "codeparrot/codeparrot-clean",
+      "default",
+      "train"
+    ],
+    "cosmo": [
+      "HuggingFaceTB/smollm-corpus",
+      "cosmopedia-v2",
+      "train"
+    ],
+    "en": [
+      "HuggingFaceFW/fineweb-edu",
+      "sample-10BT",
+      "train"
+    ],
+    "hella": [
+      "Rowan/hellaswag",
+      "default",
+      "validation"
+    ],
+    "human": [
+      "openai/openai_humaneval",
+      "openai_humaneval",
+      "test"
+    ],
+    "lambada": [
+      "EleutherAI/lambada_openai",
+      "en",
+      "test"
+    ],
+    "mbpp": [
+      "google-research-datasets/mbpp",
+      "full",
+      "test"
+    ],
+    "piqa": [
+      "baber/piqa",
+      "default",
+      "validation"
+    ],
+    "wiki": [
+      "Salesforce/wikitext",
+      "wikitext-103-raw-v1",
+      "test"
+    ]
+  },
+  "tokenizer_sha": "ef2a71410598e0c363a5753f0e9a1699112c7d16ec752482e9b59baa7a948859",
+  "train_bytes": 268435456,
+  "train_tokens": 65830590,
+  "cache_sha256": "f69707445b8d14fa3d4ff054633bdea70a9a20e89cac102033bbe1d8a763bf5c",
+  "cache_status": "verified_cache",
+  "cache_schema": "bytejepa-frontier-1",
+  "cache_root": "/content/shared_cache_v7",
+  "cache_directory": "/content/shared_cache_v7/v1_f69707445b8d14fa3d4ff054633bdea70a9a20e89cac102033bbe1d8a763bf5c",
+  "reuse_data_from": "/content/shared_cache_v7",
+  "run_id": "freeze_e0e4_256_s4829",
+  "models": [
+    "E0_MoE_Control",
+    "E1_MoE_DS41_pRoPE",
+    "E2_MoE_FastWeight",
+    "E3_MoE_SWA3to1",
+    "E4_MoE_NoMTP"
+  ],
+  "config": {
+    "vocab": 16384,
+    "d": 512,
+    "layers": 12,
+    "heads": 8,
+    "kv": 4,
+    "ff": 1536,
+    "context": 1024,
+    "theta": 50000,
+    "bi": 65536,
+    "tri": 65536,
+    "mem": 64,
+    "static_layers": [
+      1,
+      10
+    ],
+    "dropout": 0.15,
+    "readers": [
+      3,
+      6,
+      9
+    ],
+    "sem_heads": 4,
+    "sem_side": 64,
+    "sem_key": 32,
+    "sem_value": 64,
+    "sem_lambda": 0.5,
+    "pointer_dropout": 0.1,
+    "base_anchor": 0.08,
+    "depth_stride": 3,
+    "mtp_weight": 0.3,
+    "chunk_tokens": 1024,
+    "z_loss": 0.0001
+  },
+  "source_sha": "e64bb90f0c265df4f5ef23037530f1265dda12936c035ea59ad466abe02debe6",
+  "gpu": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+  "torch": "2.14.1+cu130",
+  "seed": 4829,
+  "batch": 12,
+  "compile": true,
+  "dispatch": "auto",
+  "validation_probe": {
+    "sha256": "93927afddf79cb400696eeb28ec302abdf1a61505317dbb592c8be51a9a5623b",
+    "domains": {
+      "en": {
+        "documents": 8,
+        "bytes": 16482,
+        "tokens": 3948
+      },
+      "cosmo": {
+        "documents": 8,
+        "bytes": 19353,
+        "tokens": 4096
+      },
+      "code": {
+        "documents": 8,
+        "bytes": 13248,
+        "tokens": 3904
+      },
+      "wiki": {
+        "documents": 8,
+        "bytes": 15162,
+        "tokens": 4096
+      }
+    },
+    "prefix": 512,
+    "per_domain": 8
+  },
+  "clock": "synchronized wall from preflight through fixed validation, before full evaluation",
+  "schedule_sha": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f",
+  "steps": 5368,
+  "bootstrap_draws": 5000,
+  "precision": "BF16 autocast, FP32 master parameters and router logits",
+  "packages": {
+    "tokenizers": "0.23.3",
+    "numpy": "2.4.6",
+    "matplotlib": "3.10.0"
+  },
+  "optimizer": {
+    "name": "M1 Muon or head-wise and per-expert NorMuon + CWD + balanced Nesterov",
+    "adam_peak": 0.0004,
+    "muon_peak": 0.02,
+    "clip": 1.0,
+    "schedule": "v5 warmup and cosine"
+  }
+}

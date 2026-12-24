@@ -1,107 +1,133 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="702" viewBox="0 0 1000 702" role="img" aria-labelledby="block-t block-d">
-<title id="block-t">Inside One Decoder Layer: Standard Transformer vs Kora</title>
-<desc id="block-d">Side by side: a pre-norm Transformer layer with one residual stream, and a Kora layer with doubly-stochastic mHC streams, BOS-causal CanonConv, partial RoPE and a wider ReLU-squared FFN.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="866" viewBox="0 0 1000 866" role="img" aria-labelledby="block-t block-d">
+<title id="block-t">Inside One Decoder Layer: Standard Transformer vs Frozen Kora v2 Sparse MoE</title>
+<desc id="block-d">Side by side: a pre-norm Transformer layer with one residual stream, and a Kora v2 sparse MoE layer (L2-L13) with two doubly-stochastic mHC streams, a DepthRoute and tri-memory hook, BOS-aware CanonConv, GQA with QK-Norm and 50% partial RoPE, a head-wise output gate, and a shared ReLU-squared expert next to top-2-of-24 routed ReLU-squared experts.</desc>
 <defs>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
 <marker id="block-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+<marker id="block-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
 </defs>
-<rect width="1000" height="702" fill="#ffffff"/>
-<text x="32" y="45" font-size="22" fill="#17212b" font-weight="700">Inside One Decoder Layer: Standard Transformer vs Kora</text>
-<text x="32" y="68" font-size="13" fill="#3b4855">Same 60.31M-parameter budget. Neutral parts are shared, blue marks what Kora changes, green is memory.</text>
-<rect x="24" y="84" width="952" height="572" rx="8" fill="#f7f9fc"/>
-<text x="32" y="685" font-size="10.5" fill="#5c6b7a">Data: benchmarks/kora_v23_512 (summary.json)  ·  run arena_v9_512_top4  ·  code digest be153540  ·  FLOPs = matrix + conv per token</text>
-<rect x="42" y="104" width="380" height="532" rx="5" fill="#e9eef4"/>
-<text x="406" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">138.4M FLOPs / token</text>
+<rect width="1000" height="866" fill="#ffffff"/>
+<text x="32" y="45" font-size="21" fill="#17212b" font-weight="700">Inside One Decoder Layer: Standard Transformer vs Frozen Kora v2 Sparse MoE</text>
+<text x="32" y="68" font-size="13" fill="#3b4855">Charcoal parts are the shared baseline, blue marks what Kora changes, green is memory. Data flows upward.</text>
+<rect x="24" y="84" width="952" height="736" rx="8" fill="#f7f9fc"/>
+<text x="32" y="849" font-size="10.5" fill="#5c6b7a">Spec: docs/kora_v2_architecture_freeze.md  ·  reference code: kora_v2_freeze/v11_frontier.py and v11_models.py  ·  L0–L1 use one dense ReLU² FFN (d_ff 3,168) in place of the MoE</text>
+<rect x="42" y="104" width="330" height="636" rx="5" fill="#e9eef4"/>
+<text x="356" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">Llama / Qwen style</text>
 <text x="58" y="128" font-size="14" fill="#17212b" font-weight="600">Standard Transformer</text>
-<path d="M98,216 L92,216 L92,556 L98,556" fill="none" stroke="#3b4855" stroke-width="1.3"/>
-<text x="84" y="387" font-size="13" fill="#3b4855" font-weight="700" text-anchor="end">× 12</text>
-<text x="84" y="402" font-size="11" fill="#5c6b7a" text-anchor="end">layers</text>
-<path d="M132,578 L132,194" fill="none" stroke="#29343f" stroke-width="1.6"/>
-<circle cx="132" cy="536" r="2.6" fill="#29343f"/>
-<path d="M132,536 L176,536" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M226,516 L226,496" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M291,456 L291,416 L143,416" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<circle cx="132" cy="416" r="10" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<path d="M127,416 L137,416" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<path d="M132,411 L132,421" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<rect x="176" y="516" width="100" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="226" y="540.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
-<circle cx="132" cy="356" r="2.6" fill="#29343f"/>
-<path d="M132,356 L176,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M226,336 L226,316" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M291,276 L291,236 L143,236" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<circle cx="132" cy="236" r="10" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<path d="M127,236 L137,236" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<path d="M132,231 L132,241" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<rect x="176" y="336" width="100" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="226" y="360.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
-<rect x="176" y="456" width="230" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="291" y="472.75" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">GQA · QK-Norm</text>
-<text x="291" y="488.25" font-size="11" fill="#5c6b7a" text-anchor="middle">Full RoPE</text>
-<rect x="176" y="276" width="230" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="291" y="292.75" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">SwiGLU FFN</text>
-<text x="291" y="308.25" font-size="11" fill="#5c6b7a" text-anchor="middle">3 weight matrices</text>
-<rect x="92" y="578" width="80" height="36" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<text x="132" y="600.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">x<tspan dy="4.05" font-size="9.72">l</tspan></text>
-<rect x="92" y="158" width="80" height="36" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<text x="132" y="180.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">x<tspan dy="4.05" font-size="9.72">l+1</tspan></text>
-<text x="188" y="600" font-size="11" fill="#5c6b7a">1 residual stream</text>
-<rect x="442" y="104" width="516" height="532" rx="5" fill="#e9eef4"/>
-<text x="942" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">119.9M FLOPs / token  ·  −13.4%</text>
-<text x="458" y="128" font-size="14" fill="#17212b" font-weight="600">Kora Multi-Stream Block</text>
-<path d="M598,216 L592,216 L592,556 L598,556" fill="none" stroke="#1d74c6" stroke-width="1.3"/>
-<text x="584" y="387" font-size="13" fill="#1d74c6" font-weight="700" text-anchor="end">× 12</text>
-<text x="584" y="402" font-size="11" fill="#5c6b7a" text-anchor="end">layers</text>
-<path d="M624,578 L624,194" fill="none" stroke="#1d74c6" stroke-width="1.6"/>
-<path d="M640,578 L640,194" fill="none" stroke="#1d74c6" stroke-width="1.6"/>
-<path d="M576,566 L640,566" fill="none" stroke="#13865b" stroke-width="1.4"/>
-<circle cx="624" cy="566" r="2.6" fill="#13865b"/>
-<circle cx="640" cy="566" r="2.6" fill="#13865b"/>
-<rect x="458" y="537" width="118" height="58" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
-<text x="517" y="555.5" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">Memory tap</text>
-<text x="517" y="570.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">Static Engram</text>
-<text x="517" y="585.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">Semantic Bank</text>
-<path d="M624,536 L640,536" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<circle cx="624" cy="536" r="2.6" fill="#29343f"/>
-<circle cx="640" cy="536" r="2.6" fill="#29343f"/>
-<path d="M640,536 L684,536" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<text x="662" y="530" font-size="10" fill="#5c6b7a" text-anchor="middle">read</text>
-<path d="M774,536 L798,536" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M871,516 L871,496" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M871,456 L871,436" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<rect x="684" y="516" width="90" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="729" y="540.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
-<rect x="798" y="516" width="146" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="871" y="532.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">CanonConv</text>
-<text x="871" y="548.25" font-size="11" fill="#5c6b7a" text-anchor="middle">k = 4 · BOS-causal</text>
-<rect x="684" y="456" width="260" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="814" y="472.75" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">GQA · QK-Norm</text>
-<text x="814" y="488.25" font-size="11" fill="#1d74c6" text-anchor="middle">50% Partial RoPE</text>
-<rect x="604" y="396" width="340" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="774" y="412.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">mHC Mix &amp; Write</text>
-<text x="774" y="428.25" font-size="11" fill="#5c6b7a" text-anchor="middle">doubly-stochastic stream mixing</text>
-<path d="M624,356 L640,356" fill="none" stroke="#29343f" stroke-width="1.4"/>
-<circle cx="624" cy="356" r="2.6" fill="#29343f"/>
-<circle cx="640" cy="356" r="2.6" fill="#29343f"/>
-<path d="M640,356 L684,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<text x="662" y="350" font-size="10" fill="#5c6b7a" text-anchor="middle">read</text>
-<path d="M774,356 L798,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M871,336 L871,316" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<path d="M871,276 L871,256" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
-<rect x="684" y="336" width="90" height="40" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
-<text x="729" y="360.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
-<rect x="798" y="336" width="146" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="871" y="352.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">CanonConv</text>
-<text x="871" y="368.25" font-size="11" fill="#5c6b7a" text-anchor="middle">k = 4 · BOS-causal</text>
-<rect x="684" y="276" width="260" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="814" y="292.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">ReLU² FFN</text>
-<text x="814" y="308.25" font-size="11" fill="#5c6b7a" text-anchor="middle">1.5× wider · 2 weight matrices</text>
-<rect x="604" y="216" width="340" height="40" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="774" y="232.75" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">mHC Mix &amp; Write</text>
-<text x="774" y="248.25" font-size="11" fill="#5c6b7a" text-anchor="middle">doubly-stochastic stream mixing</text>
-<rect x="588" y="578" width="88" height="36" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<text x="632" y="600.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">H<tspan dy="4.05" font-size="9.72">l</tspan></text>
-<rect x="588" y="158" width="88" height="36" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<text x="632" y="180.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">H<tspan dy="4.05" font-size="9.72">l+1</tspan></text>
-<text x="692" y="600" font-size="11" fill="#5c6b7a">2 or 4 mHC streams</text>
+<path d="M106,694 L106,176" fill="none" stroke="#29343f" stroke-width="1.6"/>
+<circle cx="106" cy="580" r="2.6" fill="#29343f"/>
+<path d="M106,580 L150,580" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M195,562 L195,550" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M253,514 L253,435 L117,435" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<circle cx="106" cy="435" r="10" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<path d="M100,435 L112,435" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M106,429 L106,441" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<rect x="150" y="562" width="90" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="195" y="584.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
+<circle cx="106" cy="386" r="2.6" fill="#29343f"/>
+<path d="M106,386 L150,386" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M195,368 L195,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M253,256 L253,207 L117,207" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<circle cx="106" cy="207" r="10" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<path d="M100,207 L112,207" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M106,201 L106,213" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<rect x="150" y="368" width="90" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="195" y="390.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
+<rect x="150" y="514" width="206" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="253" y="536.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">GQA · QK-Norm · Full RoPE</text>
+<rect x="150" y="256" width="206" height="100" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="253" y="302.75" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">SwiGLU FFN</text>
+<text x="253" y="318.25" font-size="11" fill="#5c6b7a" text-anchor="middle">dense · 3 weight matrices</text>
+<rect x="68" y="694" width="76" height="30" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<text x="106" y="713.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">x<tspan dy="4.05" font-size="9.72">l</tspan></text>
+<rect x="68" y="146" width="76" height="30" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<text x="106" y="165.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">x<tspan dy="4.05" font-size="9.72">l+1</tspan></text>
+<text x="150" y="713" font-size="11" fill="#5c6b7a">1 residual stream</text>
+<rect x="392" y="104" width="566" height="636" rx="5" fill="#e9eef4"/>
+<text x="942" y="128" font-size="11.5" fill="#5c6b7a" font-weight="500" text-anchor="end" class="n">× 12 · L2–L13</text>
+<text x="408" y="128" font-size="14" fill="#17212b" font-weight="600">Frozen Kora v2 Sparse MoE Layer</text>
+<path d="M568,694 L568,176" fill="none" stroke="#1d74c6" stroke-width="1.6"/>
+<path d="M584,694 L584,176" fill="none" stroke="#1d74c6" stroke-width="1.6"/>
+<path d="M532,646 L548,646" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#block-a1)"/>
+<rect x="406" y="610" width="126" height="72" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="469" y="628.75" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">Memory Sources</text>
+<text x="469" y="643.25" font-size="10" fill="#5c6b7a" text-anchor="middle">Static Engram</text>
+<text x="469" y="657.75" font-size="10" fill="#5c6b7a" text-anchor="middle">SharedSemBank XOR</text>
+<text x="469" y="672.25" font-size="10" fill="#5c6b7a" text-anchor="middle">DepthRoute bus</text>
+<path d="M540,416 L534,416 L534,598 L540,598" fill="none" stroke="#aeb8c3" stroke-width="1"/>
+<text x="524" y="505" font-size="12" fill="#3b4855" font-weight="600" text-anchor="end">Attention</text>
+<text x="524" y="520" font-size="11" fill="#5c6b7a" text-anchor="end">sublayer</text>
+<path d="M540,188 L534,188 L534,404 L540,404" fill="none" stroke="#aeb8c3" stroke-width="1"/>
+<text x="524" y="294" font-size="12" fill="#3b4855" font-weight="600" text-anchor="end">Sparse MoE</text>
+<text x="524" y="309" font-size="11" fill="#5c6b7a" text-anchor="end">sublayer</text>
+<path d="M568,580 L584,580" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<circle cx="568" cy="580" r="2.6" fill="#29343f"/>
+<circle cx="584" cy="580" r="2.6" fill="#29343f"/>
+<path d="M584,580 L616,580" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<text x="600" y="574" font-size="10" fill="#5c6b7a" text-anchor="middle">H<tspan dy="3" font-size="7.2">pre</tspan></text>
+<path d="M704,580 L724,580" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<rect x="616" y="562" width="88" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="660" y="584.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
+<rect x="724" y="562" width="220" height="36" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="834" y="577" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">BOS-Aware CanonConv</text>
+<text x="834" y="592" font-size="10.5" fill="#5c6b7a" text-anchor="middle">k = 4 causal taps</text>
+<path d="M568,386 L584,386" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<circle cx="568" cy="386" r="2.6" fill="#29343f"/>
+<circle cx="584" cy="386" r="2.6" fill="#29343f"/>
+<path d="M584,386 L616,386" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<text x="600" y="380" font-size="10" fill="#5c6b7a" text-anchor="middle">H<tspan dy="3" font-size="7.2">pre</tspan></text>
+<path d="M704,386 L724,386" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<rect x="616" y="368" width="88" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="660" y="390.5" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">RMSNorm</text>
+<rect x="724" y="368" width="220" height="36" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="834" y="383" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">BOS-Aware CanonConv</text>
+<text x="834" y="398" font-size="10.5" fill="#5c6b7a" text-anchor="middle">k = 4 causal taps</text>
+<path d="M834,562 L834,550" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M834,514 L834,502" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M834,466 L834,454" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<rect x="616" y="514" width="328" height="36" rx="3" fill="#ffffff" stroke="#8a97a5" stroke-width="1.4"/>
+<text x="780" y="529" font-size="12.5" fill="#17212b" font-weight="600" text-anchor="middle">GQA 12/4 · QK-Norm</text>
+<text x="780" y="544" font-size="10.5" fill="#1d74c6" text-anchor="middle">50% Partial RoPE</text>
+<rect x="616" y="466" width="328" height="36" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="780" y="481" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Head-Wise Output Gate</text>
+<text x="780" y="496" font-size="10.5" fill="#5c6b7a" text-anchor="middle">σ(W<tspan dy="3.15" font-size="7.56">g</tspan><tspan dy="-3.15">z) per head → output projection</tspan></text>
+<path d="M740,368 L740,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M863,368 L863,356" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M863,318 L863,306" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<path d="M689,256 L689,241 L767,241" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M863,256 L863,241 L785,241" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M776,232 L776,226" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#block-a0)"/>
+<circle cx="776" cy="241" r="9" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<path d="M771,241 L781,241" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<path d="M776,236 L776,246" fill="none" stroke="#29343f" stroke-width="1.4"/>
+<rect x="616" y="256" width="146" height="100" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="689" y="295.5" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Shared Expert</text>
+<text x="689" y="310.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">ReLU² · d_ff 1,440</text>
+<text x="689" y="325.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">always on</text>
+<rect x="782" y="318" width="162" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="863" y="334" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Router · top-2 of 24</text>
+<text x="863" y="349" font-size="10.5" fill="#5c6b7a" text-anchor="middle">loss-free EMA bias, 0 aux</text>
+<rect x="782" y="256" width="162" height="50" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="863" y="270.5" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">Routed Experts</text>
+<text x="863" y="285.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">ReLU² · d_ff 864 each</text>
+<text x="863" y="300.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">native F.grouped_mm</text>
+<rect x="548" y="416" width="396" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="746" y="432" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">mHC Mix &amp; Write</text>
+<text x="746" y="447" font-size="10.5" fill="#5c6b7a" text-anchor="middle">H<tspan dy="3.15" font-size="7.56">res</tspan><tspan dy="-3.15"> doubly stochastic, ‖H</tspan><tspan dy="3.15" font-size="7.56">res</tspan><tspan dy="-3.15">‖</tspan><tspan dy="3.15" font-size="7.56">2</tspan><tspan dy="-3.15"> ≤ 1 · H</tspan><tspan dy="3.15" font-size="7.56">post</tspan><tspan dy="-3.15"> writes Δ</tspan></text>
+<rect x="548" y="188" width="396" height="38" rx="3" fill="#ffffff" stroke="#1d74c6" stroke-width="1.4"/>
+<text x="746" y="204" font-size="12.5" fill="#1d74c6" font-weight="600" text-anchor="middle">mHC Mix &amp; Write</text>
+<text x="746" y="219" font-size="10.5" fill="#5c6b7a" text-anchor="middle">H<tspan dy="3.15" font-size="7.56">res</tspan><tspan dy="-3.15"> doubly stochastic, ‖H</tspan><tspan dy="3.15" font-size="7.56">res</tspan><tspan dy="-3.15">‖</tspan><tspan dy="3.15" font-size="7.56">2</tspan><tspan dy="-3.15"> ≤ 1 · H</tspan><tspan dy="3.15" font-size="7.56">post</tspan><tspan dy="-3.15"> writes Δ</tspan></text>
+<rect x="548" y="610" width="396" height="72" rx="3" fill="#e9f6f0" stroke="#13865b" stroke-width="1.4"/>
+<text x="746" y="635.5" font-size="12.5" fill="#13865b" font-weight="600" text-anchor="middle">DepthRoute + Tri-Memory Hook</text>
+<text x="746" y="650.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">routes over depth checkpoints · adds Engram (L1, L10)</text>
+<text x="746" y="665.5" font-size="10.5" fill="#5c6b7a" text-anchor="middle">and SharedSemBank XOR (L3, L7, L10) to both streams</text>
+<rect x="540" y="694" width="72" height="30" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<text x="576" y="713.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">H<tspan dy="4.05" font-size="9.72">l</tspan></text>
+<rect x="540" y="146" width="72" height="30" rx="3" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
+<text x="576" y="165.86" font-size="13.5" fill="#17212b" font-weight="600" text-anchor="middle">H<tspan dy="4.05" font-size="9.72">l+1</tspan></text>
+<text x="616" y="713" font-size="11" fill="#5c6b7a">2 mHC streams (H<tspan dy="3.3" font-size="7.92">pre</tspan><tspan dy="-3.3">, H</tspan><tspan dy="3.3" font-size="7.92">res</tspan><tspan dy="-3.3">, H</tspan><tspan dy="3.3" font-size="7.92">post</tspan><tspan dy="-3.3">)</tspan></text>
+<rect x="42" y="756" width="916" height="48" rx="5" fill="#dbe3eb"/>
+<text x="58" y="775" font-size="12.5" fill="#17212b" font-weight="600">Zero-inference-cost training optimizer</text>
+<text x="942" y="775" font-size="11" fill="#5c6b7a" text-anchor="end">training only: no inference weights, memory or latency</text>
+<text x="58" y="792" font-size="11" fill="#3b4855">Per-Expert 3D NorMuon + CWD  ·  Head-Wise Q/K NorMuon  ·  Calibrated Sinkhorn Momentum (γ = 0.98) on Embedding &amp; Engram</text>
 </svg>

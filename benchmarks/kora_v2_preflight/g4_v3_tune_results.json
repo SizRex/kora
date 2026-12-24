@@ -1,0 +1,7 @@
+[
+  {"label": "4K_SWA1024_B8xA4", "seq_len": 4096, "micro_b": 8, "accum": 4, "swa_w": 1024, "fwd_bwd_ms": 994.1, "optim_ms": 100.2, "total_ms": 1094.4, "tok_s": 119767.0, "peak_alloc_gib": 29.5, "peak_res_gib": 32.36, "proj_B_797CU": 25.61},
+  {"label": "4K_SWA1024_B16xA2", "seq_len": 4096, "micro_b": 16, "accum": 2, "swa_w": 1024, "fwd_bwd_ms": 859.7, "optim_ms": 100.2, "total_ms": 959.9, "tok_s": 136547.0, "peak_alloc_gib": 54.9, "peak_res_gib": 55.34, "proj_B_797CU": 29.2},
+  {"label": "4K_SWA512_B16xA2", "seq_len": 4096, "micro_b": 16, "accum": 2, "swa_w": 512, "fwd_bwd_ms": 836.5, "optim_ms": 100.1, "total_ms": 936.6, "tok_s": 139945.0, "peak_alloc_gib": 54.89, "peak_res_gib": 55.06, "proj_B_797CU": 29.93},
+  {"label": "8K_SWA1024_B4xA4", "seq_len": 8192, "micro_b": 4, "accum": 4, "swa_w": 1024, "fwd_bwd_ms": 944.1, "optim_ms": 100.2, "total_ms": 1044.3, "tok_s": 125509.0, "peak_alloc_gib": 28.46, "peak_res_gib": 33.22, "proj_B_797CU": 26.84},
+  {"label": "8K_SWA1024_B8xA2", "seq_len": 8192, "micro_b": 8, "accum": 2, "swa_w": 1024, "fwd_bwd_ms": 917.2, "optim_ms": 100.3, "total_ms": 1017.5, "tok_s": 128816.0, "peak_alloc_gib": 53.15, "peak_res_gib": 55.65, "proj_B_797CU": 27.55}
+]

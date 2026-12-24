@@ -128,3 +128,86 @@ Matches `T0_VanillaTransformer` (Llama/Qwen-style dense pre-norm SwiGLU, `138.41
 **Key scaling discovery:** At `256 MiB`, `CWD` added `−0.00271` over `C4_NorMuon` with slight Wiki/Rare trade-offs. At **`512 MiB` (2× horizon)**, `C5_NorMuon_CWD` exploded to **`−0.00991` beyond `C4`** (`95% CI [−0.01070, −0.00913]`) and **`−0.01885` beyond `C0`** (`[−0.01984, −0.01788]`), winning **every single domain** (`Wiki −0.01920`, `Wiki Rare −0.02203`, `Mix Rare −0.01535`, `Code −0.01592`, `ARC 33.84%`, `MTP 70.08%`) — and beating `T0_VanillaTransformer` even at **exact equal wall-clock time (`477.6 s`)** (`1.05005` vs `1.05660`)!
 
 **Decisions:** Promote **`NorMuon + CWD`** and **`Partial RoPE`**. Drop `C3_ContextEngram` (`+0.00260` regression) and defer `C1_SinkAttn` (`−0.00018`, neutral on Mix). Note also that `C0_FastUltra` (`1.06293`, without `GatedAttn` + with `U-Net`) trailed `B3_ReLU2_FFN` (`1.05783`, with `GatedAttn` and without `U-Net`), confirming `B3_ReLU2_FFN` as the stronger fast 2-stream trunk.
+
+---
+
+## Wave 5: Track B `Kora-MoE` — Sparse `ReLU²` Mixture-of-Experts (`kora_moe/`, G4 Blackwell)
+
+Exact `source_sha = c1b25f7c3b953304...` (`121/121` CPU checks PASS). Native Blackwell `F.grouped_mm` dispatch across routed layers `L2..L9` (`1` shared expert + `top-2 of 12` routed `ReLU²` experts, loss-free EMA bias load balancing, `0/96` dead experts, `12.000/12` effective experts, `0` dropped assignments, plain Muon + full RoPE).
+
+### 5A. `256 MiB` Screen (Seed `4829`, [`../benchmarks/kora_moe/`](../benchmarks/kora_moe/))
+
+| Internal ID | Total / Active Params | Main FLOPs/t | Mix BPB ↓ | Δ Mix vs `M0` (95% CI) | Code ↓ | Wiki OOD ↓ | Repeat-Rare ↓ | MBPP BPB ↓ | G4 tok/s | Peak VRAM |
+|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|
+| `M0_Dense_60M` | 60.31M / 60.31M | 119.92M | 1.05841 | baseline | 0.78669 | 1.52329 | 0.76127 | 1.2944 | 188.8K | 9.52 GiB |
+| **`M1_MoE_107M_A60M`** | **107.50M / 60.31M** | **119.92M** | **1.03428** | **−0.02413** `[−0.02519, −0.02319]` | **0.76606** | **1.50070** | 0.75184 | **1.2593** | 130.3K | 10.50 GiB |
+| `M2_MoE_60M_A48M` | 60.31M / 48.51M | 96.33M | 1.05260 | −0.00581 `[−0.00674, −0.00490]` | 0.77868 | 1.51615 | 0.76038 | 1.2908 | 159.0K | 9.49 GiB |
+| `M3_Dense_107M` | 107.50M / 107.50M | 214.30M | 1.05203 | −0.00638 `[−0.00734, −0.00547]` | 0.77890 | 1.51639 | **0.75025** | 1.2815 | 140.3K | 12.06 GiB |
+
+*Notable finding:* `M1_MoE_107M_A60M` beat `M3_Dense_107M` by **`−0.01775 Mix BPB`** (`95% CI [−0.01882, −0.01683]`) using `44%` fewer active FLOPs/token, and was already `−0.01257` ahead of `M3` at exact equal wall-clock time (`541.8 s`).
+
+### 5B. `512 MiB` Scaling Confirmation (Seed `4829`, [`../benchmarks/kora_moe_512/`](../benchmarks/kora_moe_512/))
+
+| Internal ID | Mix BPB ↓ | Δ Mix vs `M0` (95% CI) | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | HE / MBPP BPB ↓ | ARC (acc / norm) ↑ | G4 tok/s |
+|---|---:|---|---:|---:|---:|---|---|---:|
+| `M0_Dense_60M` | 0.99418 | baseline | 0.72516 | 1.45282 | 1.21773 | 0.8276 / 1.2030 | 35.06% / 32.70% | 189.7K |
+| **`M1_MoE_107M_A60M`** | **0.96802** | **−0.02616** `[−0.02761, −0.02483]` | **0.70617** | **1.42417** | **1.19581** | **0.8079 / 1.1773** | **36.03% / 33.50%** | 131.1K |
+
+**Decision:** Promote Sparse `ReLU²` MoE (`−0.02413 → −0.02616` widening lead at 2× horizon; `55.1%` of the 60M speed gap was un-amortized per-expert optimizer steps, which drop to `< 9.5%` at production `510M-A160M` batch sizes).
+
+---
+
+## Wave 6: Unified Dense Frontier — `DS4.1` Optimizer & Online `FastWeight SharedSemBank` (`kora_v2_frontier/`, G4 Blackwell)
+
+Exact `source_sha = 52c446f6448755d3...` (`144/144` CPU checks PASS). All five arms match exact `60,310,672` dense parameters and `13.25 MiB` KV cache. Introduces **Head-Wise `Q/K` `NorMuon`**, **Calibrated `Sinkhorn-Balanced Nesterov Momentum`** (`gamma = 0.98`, `K = 11`, `tau = 1e-3`, `0` WD, `5×` Engram LR) on `vocab_emb / Static Engram / lm_head` (saving `67.1 MB` of optimizer state), and our original **`16 KiB` BF16 Online Causal `FastWeight SharedSemBank`** (document-local associative delta memory with BOS reset and WY tiled training).
+
+### 6A. `256 MiB` Full 5-Model Screen (Seed `4829`, [`../benchmarks/kora_v2_frontier/`](../benchmarks/kora_v2_frontier/))
+
+| Internal ID | Description | Mix BPB ↓ | Δ Mix vs `D0` | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | MBPP BPB ↓ | G4 tok/s | Peak VRAM |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `D0_C5_Control` | `v2.3` `C5_NorMuon_CWD` control | 1.04832 | baseline | 0.77646 | 1.51594 | 1.27608 | 1.2725 | 186.9K | 9.66 GiB |
+| `D1_B3_pRoPE_C5` | `B3` gated trunk + `50% pRoPE` + `C5` | 1.04299 | −0.00533 | 0.77368 | 1.50887 | 1.26569 | 1.2706 | 187.5K | 9.52 GiB |
+| **`D2_DS41_Optim`** | `D1` + `Head-Wise NorMuon` + `Sinkhorn` (`0` inf cost) | **1.00867** | **−0.03966** | 0.74506 | 1.47908 | 1.22521 | 1.2338 | 183.3K | **9.46 GiB** |
+| `D3_SinglePass_mHC4` | `D2` + single-pass 4-stream `mHC` *(DROPPED)* | 1.01375 | −0.03457 *(+0.00509 vs D2)* | 0.74886 | 1.48648 | 1.22391 | 1.2288 | 118.3K | 11.79 GiB |
+| **`D4_FastWeight_SemBank`** | `D2` + **`16 KiB` Online `FastWeight` memory** | **1.00804** | **−0.04028** | **0.74417** | **1.47661** | 1.22549 | 1.2385 | 179.5K | 9.56 GiB |
+
+### 6B. `512 MiB` Scaling Confirmation — 11/11 Sweep by `D4_FastWeight_SemBank` (Seed `4829`, [`../benchmarks/kora_v2_frontier_512/`](../benchmarks/kora_v2_frontier_512/))
+
+| Internal ID | Mix BPB ↓ | Δ Mix vs `D0` / `D2` | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | HE / MBPP BPB ↓ | ARC (acc / norm) ↑ | LAMBADA ↑ | Val @ `477.6 s` ↓ |
+|---|---:|---|---:|---:|---:|---|---|---:|---:|
+| `D0_C5_Control` | 0.98126 | baseline | 0.71710 | 1.43993 | 1.20567 | 0.8107 / 1.1739 | 36.53% / 33.71% | 15.82% | — |
+| `D2_DS41_Optim` | 0.95291 | −0.02835 / ref | 0.69331 | 1.41813 | 1.17081 | 0.8040 / 1.1430 | 35.77% / 34.18% | 18.65% | — |
+| **`D4_FastWeight_SemBank`** | **0.95120** | **−0.03006** / **−0.00171** | **0.68976** | **1.41333** | **1.16369** | **0.8013 / 1.1424** | **37.79% / 35.14%** | **19.10%** | **1.02986** *(vs T0 `1.05660`!)* |
+
+**Decisions:** Promote **`D2_DS41_Optim`** (`−0.02835` at `512 MiB`, `0` inference cost, less VRAM). Promote **`D4_FastWeight_SemBank`** for **Dense** Kora models (`11/11` metric sweep at `512 MiB`, lead over `D2` nearly tripled from `−0.00063 → −0.00171` `[−0.00248, −0.00090]`, and `−0.08652` [`−8.34%`] ahead of Standard Transformer `1.03772`). **Drop `D3_SinglePass_mHC4`** (`+0.00509` regression and `35%` slower).
+
+---
+
+## Wave 7: `Kora v2` MoE Grand Unified Freeze Arena (`kora_v2_freeze/`, G4 Blackwell)
+
+Exact `source_sha = e64bb90f0c265df4...` (`190/190` CPU checks PASS). Combines Track B `Kora-MoE` (`107.50M` total / `60.31M` active, native Blackwell `F.grouped_mm`, `0` dead experts, `0` drops) with `DS4.1` Optimizer + `50% pRoPE` (`E1`), Online `16 KiB` `FastWeight` (`E2`), `3:1 SWA-256` (`E3`, `6.50 MiB` KV = `−50.94%`), and `No Joint MTP` (`E4`, `−20.23%` train FLOPs for post-pretrain `KoraFlash`).
+
+### 7A. `256 MiB` Full 5-Model Screen (Seed `4829`, [`../benchmarks/kora_v2_freeze_256/`](../benchmarks/kora_v2_freeze_256/))
+
+| Internal ID | Description | Mix BPB ↓ | Δ Mix vs `E0` / `E1` | Code ↓ | Wiki OOD ↓ | Repeat-Rare ↓ | HE / MBPP BPB ↓ | ARC (acc / norm) ↑ | LAM ↑ | G4 tok/s |
+|---|---|---:|---|---:|---:|---:|---|---|---:|---:|
+| `E0_MoE_Control` | `M1_MoE_107M_A60M` control | 1.03404 | baseline | 0.76779 | 1.50253 | 0.75442 | 0.8740 / 1.2747 | 33.29% / 33.16% | 14.13% | 131.0K |
+| **`E1_MoE_DS41_pRoPE`** | `E0` + `DS4.1` + `50% pRoPE` | **0.99271** | **−0.04133** `[−0.04281, −0.03997]` | **0.73111** | **1.45724** | **0.70342** | **0.8455 / 1.2091** | **37.04% / 34.85%** | 15.64% | 122.9K |
+| `E2_MoE_FastWeight` | `E1` + `16 KiB` online `FastWeight` | 0.99837 | −0.03567 / +0.00567 | 0.73744 | 1.46750 | 0.71071 | 0.8477 / 1.2287 | 34.34% / 32.58% | 16.17% | 122.0K |
+| `E3_MoE_SWA3to1` | `E1` + `3:1 SWA-256` (`6.50 MiB` KV) | 0.99684 | −0.03720 / +0.00413 | 0.73647 | 1.47153 | 0.70645 | 0.8498 / 1.2226 | 35.90% / 34.01% | **17.10%** | 124.8K |
+| `E4_MoE_NoMTP` | `E1` without Joint MTP (`585.2 s`) | 0.99582 | −0.03822 / +0.00312 | 0.73410 | 1.47274 | 0.71163 | 0.8598 / 1.2278 | 33.96% / 32.95% | 15.68% | **132.5K** |
+
+### 7B. `512 MiB` Grand Finale Scaling Confirmation (`131.8M` Tokens, Seed `4829`, [`../benchmarks/kora_v2_freeze_512/`](../benchmarks/kora_v2_freeze_512/))
+
+| Internal ID | Mix BPB ↓ | Δ Mix vs `E0` / `E1` (95% CI) | Code ↓ | Wiki OOD ↓ | Wiki Rare ↓ | Repeat-Rare ↓ | HE / MBPP BPB ↓ | ARC (acc / norm) ↑ | LAM ↑ | G4 tok/s (`wall`) |
+|---|---:|---|---:|---:|---:|---:|---|---|---:|---:|
+| `E0_MoE_Control` | 0.96343 | baseline | 0.69839 | 1.42570 | 1.19239 | 0.68298 | 0.7844 / 1.1599 | 35.82% / 34.34% | 17.80% | 131.4K (`1014.1s`) |
+| **`E1_MoE_DS41_pRoPE`** | **0.93385** | **−0.02958** `[−0.03103, −0.02833]` | **0.67302** | 1.40006 | 1.16315 | **0.64823** | **0.7673** / 1.1180 | 36.41% / 33.75% | **19.02%** | 125.0K (`1063.3s`) |
+| `E2_MoE_FastWeight` | 0.93556 | +0.00171 `[+0.00086, +0.00260]` vs `E1` | 0.67757 | 1.40099 | 1.16450 | 0.65073 | 0.7775 / 1.1330 | 37.25% / 34.81% | 18.86% | 122.5K (`1086.0s`) |
+| **`E4_MoE_NoMTP`** | **0.93498** | +0.00113 `[+0.00010, +0.00213]` vs `E1` | 0.67673 | **1.39877** | **1.15969** | 0.65063 | 0.7962 / **1.1058** | **39.81% / 36.49%** | 18.94% | **133.5K** (`995.9s`) |
+
+**Key Scaling Findings & Freeze Decisions:**
+1. **`E1_MoE_DS41_pRoPE` reached `0.93385 Mix BPB` (`−0.10387` / `−10.01%` vs matched Standard Transformer `1.03772`)** at identical `60.31M` active parameters and `13.36%` fewer active FLOPs/token.
+2. **`E4_MoE_NoMTP` flipped decisively at `512 MiB`:** Its equal-token gap vs `E1` shrank nearly `3×` (`+0.00312 → +0.00113`), it **beat `E1` outright on Held-Out Wiki (`1.39877`), Wiki Rare (`1.15969`), MBPP (`1.1058`), HellaSwag (`28.46%`), PIQA (`56.53%`), and ARC-Easy (`39.81% / 36.49%`)**, and **beat `E1` at strictly equal wall-clock time (`995.9 s`: `0.94433` vs `0.94704` probe Mix, `−0.00271`; `1.4055` vs `1.4156+` Wiki)**. At production `510M-A160M` (`B16×A2`, `4K`), removing Joint MTP accelerates training by **`+11.7%–12.8%`** (`109.9K–122.1K tok/s`), funding post-pretrain **`KoraFlash`** (`≤ 30 CU`) with `+1.7B–2.1B` net extra pretraining tokens to spare.
+3. **`E2_MoE_FastWeight` (Honest Negative on MoE vs Positive on Dense):** Shrank `3.3×` from `256 → 512 MiB` (`+0.00567 → +0.00171`) and led `E1` on ARC (`37.25%`) and HellaSwag (`28.55%`), but remained `+0.00171` behind on Mix and `+0.00455` on Code. Retained for Dense Kora (`D4`), held out of frozen `Kora v2` MoE pretraining.
+4. **Full Freeze & Production Preflight:** See [`kora_v2_architecture_freeze.md`](kora_v2_architecture_freeze.md), [`kora_v2_koraflash_spec.md`](kora_v2_koraflash_spec.md), and live `510M-A160M` G4 benchmarks in [`../benchmarks/kora_v2_preflight/`](../benchmarks/kora_v2_preflight/).

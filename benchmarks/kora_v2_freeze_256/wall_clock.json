@@ -1,0 +1,105 @@
+{
+  "candidate": "E4_MoE_NoMTP",
+  "reference": "E1_MoE_DS41_pRoPE",
+  "applicable": true,
+  "synthetic": false,
+  "schedule_sha": "cd745aacb685325a8d8710717b39168d374fdcbdf8d89dfa989897bd4e16f94f",
+  "same_dispatch": true,
+  "equal_tokens": {
+    "targets": 65830590,
+    "candidate_seconds": 585.2241346380033,
+    "reference_seconds": 625.3770276639989,
+    "saved_seconds": 40.15289302599558,
+    "saved_fraction": 0.06420589700261392,
+    "wall_speedup": 1.0686111365704911,
+    "steady_speedup": 1.0778784302166466,
+    "full_mix_delta": 0.003116655041409677
+  },
+  "equal_wall": {
+    "seconds": 585.2237246980003,
+    "candidate": {
+      "step": 5368,
+      "targets": 65830590,
+      "at_seconds": 585.1216638309998,
+      "next_seconds": null
+    },
+    "reference": {
+      "step": 4968,
+      "targets": 61046784,
+      "at_seconds": 585.2027793979942,
+      "next_seconds": 585.3025110949966
+    },
+    "interpolated_targets": false,
+    "targets_delta": 4783806,
+    "completed_target_ratio": 1.0783629486526267,
+    "quality_estimate": {
+      "probe_mix_delta": -0.0012380354550645123,
+      "interpolation_used": true,
+      "last_observed_mix_delta": -0.005645860599218233,
+      "candidate": {
+        "mix_bpb": 1.0131390225743724,
+        "estimated_targets": 65830590.0,
+        "interpolated": false,
+        "lower": {
+          "step": 5368,
+          "tokens": 65830590,
+          "seconds": 585.2237246980003,
+          "train_seconds": 581.8363380677911,
+          "mix_bpb": 1.0131390225743724,
+          "domains": {
+            "en": 1.1876851444943501,
+            "cosmo": 0.8868541041958055,
+            "code": 0.8504979051726932,
+            "wiki": 1.4807989544533338
+          }
+        },
+        "upper": {
+          "step": 5368,
+          "tokens": 65830590,
+          "seconds": 585.2237246980003,
+          "train_seconds": 581.8363380677911,
+          "mix_bpb": 1.0131390225743724,
+          "domains": {
+            "en": 1.1876851444943501,
+            "cosmo": 0.8868541041958055,
+            "code": 0.8504979051726932,
+            "wiki": 1.4807989544533338
+          }
+        },
+        "last_observed_mix_bpb": 1.0131390225743724
+      },
+      "reference": {
+        "mix_bpb": 1.014377058029437,
+        "estimated_targets": 61043311.07498602,
+        "interpolated": true,
+        "lower": {
+          "step": 4831,
+          "tokens": 59363328,
+          "seconds": 571.5105878299946,
+          "train_seconds": 568.2918212800796,
+          "mix_bpb": 1.0187848831735906,
+          "domains": {
+            "en": 1.1933553777535528,
+            "cosmo": 0.8918633527403099,
+            "code": 0.8568638294495954,
+            "wiki": 1.4762243531292283
+          }
+        },
+        "upper": {
+          "step": 5100,
+          "tokens": 62668800,
+          "seconds": 598.4920441459981,
+          "train_seconds": 595.1378283350277,
+          "mix_bpb": 1.0101122109235934,
+          "domains": {
+            "en": 1.184128496903698,
+            "cosmo": 0.8885339727602201,
+            "code": 0.8427767819554528,
+            "wiki": 1.456134066737233
+          }
+        },
+        "last_observed_mix_bpb": 1.0187848831735906
+      }
+    }
+  }
+}

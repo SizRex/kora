@@ -1,0 +1,7 @@
+[
+  {"label": "Global4K_JointMTP_B16xA2", "swa": "global", "mtp": true, "micro_b": 16, "accum": 2, "fb_ms": 1231.3, "opt_ms": 101.4, "tot_ms": 1332.8, "tok_s": 98345.0, "alloc_gib": 59.94, "resv_gib": 61.26, "proj_B_797CU": 21.02, "proj_B_827CU": 21.81},
+  {"label": "Global4K_NoMTP_B16xA2", "swa": "global", "mtp": false, "micro_b": 16, "accum": 2, "fb_ms": 1092.5, "opt_ms": 100.3, "tot_ms": 1192.8, "tok_s": 109887.0, "alloc_gib": 54.18, "resv_gib": 54.67, "proj_B_797CU": 23.49, "proj_B_827CU": 24.37},
+  {"label": "SWA3to1_JointMTP_B16xA2", "swa": "3to1", "mtp": true, "micro_b": 16, "accum": 2, "fb_ms": 1110.1, "opt_ms": 101.3, "tot_ms": 1211.5, "tok_s": 108190.0, "alloc_gib": 59.94, "resv_gib": 61.3, "proj_B_797CU": 23.12, "proj_B_827CU": 23.99},
+  {"label": "SWA3to1_NoMTP_B16xA2", "swa": "3to1", "mtp": false, "micro_b": 16, "accum": 2, "fb_ms": 973.4, "opt_ms": 100.2, "tot_ms": 1073.6, "tok_s": 122088.0, "alloc_gib": 54.18, "resv_gib": 54.47, "proj_B_797CU": 26.09, "proj_B_827CU": 27.08},
+  {"label": "SWA1to1_JointMTP_B16xA2", "swa": "1to1", "mtp": true, "micro_b": 16, "accum": 2, "fb_ms": 1145.9, "opt_ms": 101.4, "tot_ms": 1247.3, "tok_s": 105082.0, "alloc_gib": 59.93, "resv_gib": 61.19, "proj_B_797CU": 22.46, "proj_B_827CU": 23.31}
+]
