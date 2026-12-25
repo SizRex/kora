@@ -17,15 +17,15 @@ sys.dont_write_bytecode = True
 import torch
 import torch.nn.functional as F
 
+import arena_cache
 import bench_rocm_pass3 as be
 import rocm_copy_pass3 as cp
 import rocm_fast_pass3 as f
 from rocm_kernels_pass3 import WORK, check, dump
 
 
-def profile(name, preset, n):
+def profile(name, preset, n, s):
     be.qualified(name, preset, 6)
-    s = f.schedule()
     x, y = s.get(0, "cuda")
     x, y = x[:6], y[:6]
     offsets = f.p2.document_offsets(s.x[0, :6], 16384, "cuda")
@@ -185,12 +185,15 @@ def main():
     parser.add_argument("--presets", nargs="+", default=["p2", "p3"])
     parser.add_argument("--n", type=int, default=5)
     parser.add_argument("--out", default=WORK / "component_costs.json")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
+    s = f.schedule()
     f.prepare_device()
     out = {}
     for preset in args.presets:
         print(preset, "region fwd bwd joint")
-        out[preset] = profile(args.model, preset, args.n)
+        out[preset] = profile(args.model, preset, args.n, s)
         dump(args.out, out)
         gc.collect()
         torch.cuda.empty_cache()
@@ -201,6 +204,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

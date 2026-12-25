@@ -9,7 +9,9 @@ bitwise regression, and 2-step CPU training with 100% live new-param gradients.
 
 from __future__ import annotations
 
+import argparse
 import json
+from contextlib import redirect_stdout
 import os
 import sys
 import time
@@ -67,6 +69,27 @@ AUDIT_ARMS = [
 ]
 
 
+WINNER = "V27_J3_D1_D2_D3_D4"
+# The 24 named Stage-0 arms did not include five Wave 11 tournament rows.
+TOURNAMENT_ARMS = [
+    "V27_J3_D1_D3",
+    "V27_J3_D1_D2_D3",
+    WINNER,
+    "V27_J3_D1_D2_D3_D5",
+    "V27_J3_W1_D1_D2_D3_D4_D5",
+]
+
+
+def check_snapshot_grid():
+    # max_snaps is the stride target. Both endpoints, including an off-grid last step, count.
+    fixture = torch.nn.Linear(1, 1)
+    for steps, start, stride, count in ((1372, 1351, 1, 22), (5368, 5287, 5, 18), (343323, 343195, 8, 17)):
+        swa = v27_optim.HorizonCappedTriangularCPUSWA(steps)
+        actual = [i for i in range(start - 1, steps + 1) if swa.maybe_record(fixture, i)]
+        assert actual == sorted(set(range(start, steps + 1, stride)) | {steps})
+        assert len(actual) == len(swa.snaps) == count
+
+
 def census(model) -> dict:
     stored = sum(p.numel() for p in model.parameters())
     routed_inactive = 0
@@ -88,6 +111,12 @@ def measure_flops16(model, x_16: torch.Tensor) -> int:
     return int(fc.get_total_flops())
 
 
+def outputs(model, x, cache=None):
+    h, info = model.features(x, cache=cache, stable_decode=True)
+    logits = model.head(h)
+    return h, logits, v11_core.full_probs(logits, info["pointer"])
+
+
 def check_leakage(model) -> tuple[float, float]:
     model.eval()
     g = torch.Generator().manual_seed(1234)
@@ -101,15 +130,15 @@ def check_leakage(model) -> tuple[float, float]:
     x_bos[:, 1:11] = torch.randint(10, v11_core.V - 10, (2, 10), generator=g)
 
     with torch.no_grad():
-        h0, _ = model.features(x)
-        hf, _ = model.features(x_fut)
-        hb, _ = model.features(x_bos)
-        fut_diff = float((h0[:, :16] - hf[:, :16]).abs().max().item())
-        bos_diff = float((h0[:, 12:] - hb[:, 12:]).abs().max().item())
+        reference = outputs(model, x)
+        future = outputs(model, x_fut)
+        previous = outputs(model, x_bos)
+        fut_diff = max(float((a[:, :16] - b[:, :16]).abs().max()) for a, b in zip(reference, future, strict=True))
+        bos_diff = max(float((a[:, 12:] - b[:, 12:]).abs().max()) for a, b in zip(reference, previous, strict=True))
     return fut_diff, bos_diff
 
 
-def check_chunked_decode(model) -> tuple[int, float]:
+def check_chunked_decode(model) -> tuple[int, float, float, float]:
     model.eval()
     g = torch.Generator().manual_seed(5678)
     seq = torch.randint(10, v11_core.V - 10, (1, 24), generator=g)
@@ -117,18 +146,18 @@ def check_chunked_decode(model) -> tuple[int, float]:
     seq[0, 11] = v11_core.BOS
     chunks = (1, 1, 1, 1, 3, 5, 4, 8)
     with torch.no_grad():
-        h_full, _ = model.features(seq, stable_decode=True)
+        full = outputs(model, seq)
         cache = v25_arms.V25Cache(model)
         parts = []
         pos = 0
         for ch in chunks:
-            h_c, _ = model.features(seq[:, pos : pos + ch], cache=cache)
-            parts.append(h_c)
+            parts.append(outputs(model, seq[:, pos : pos + ch], cache))
             pos += ch
-        h_dec = torch.cat(parts, dim=1)
-        max_err = float((h_full - h_dec).abs().max().item())
-        ok = int(((h_full - h_dec).abs().amax(-1) <= 1e-4).sum().item())
-    return ok, max_err
+        decoded = tuple(torch.cat(group, dim=1) for group in zip(*parts, strict=True))
+        errors = [(a - b).abs().amax(-1) for a, b in zip(full, decoded, strict=True)]
+        ok = (errors[0] <= 1e-4) & (errors[1] <= 1e-4) & (errors[2] <= 1e-6)
+        ok &= full[2].argmax(-1) == decoded[2].argmax(-1)
+        return int(ok.sum()), *(float(e.max()) for e in errors)
 
 
 def check_two_step_train(model, opt) -> dict:
@@ -180,6 +209,21 @@ def check_two_step_train(model, opt) -> dict:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default="audit_v27_cpu.json", help="JSON report path or - for stdout")
+    args = parser.parse_args()
+    with redirect_stdout(sys.stderr if args.out == "-" else sys.stdout):
+        report = audit()
+    payload = json.dumps(report, indent=2, allow_nan=False)
+    if args.out == "-":
+        print(payload)
+    else:
+        Path(args.out).write_text(payload + "\n", encoding="utf-8")
+    sys.exit(0 if report["all_pass"] else 1)
+
+
+def audit():
+    check_snapshot_grid()
     t0 = time.perf_counter()
     assert not torch.cuda.is_available(), "CPU audit must run with 0% GPU"
     g_fl = torch.Generator().manual_seed(42)
@@ -223,7 +267,7 @@ def main():
     base_fl16 = None
     results = {}
     all_pass = True
-    for arm in AUDIT_ARMS:
+    for arm in AUDIT_ARMS + TOURNAMENT_ARMS:
         t1 = time.perf_counter()
         m = v27_arms.build_v27_model(arm, seed=v27_arms.SEED)
         opt = v27_optim.build_v27_optimizer(m, torch.device("cpu"))
@@ -237,7 +281,7 @@ def main():
         d_fl_tok = (fl16 - base_fl16) // 16
         d_kv = (cen["kv_main"] + cen["kv_copy"]) - (base_cen["kv_main"] + base_cen["kv_copy"])
         fut, bos = check_leakage(m)
-        dec_ok, dec_err = check_chunked_decode(m)
+        dec_ok, dec_err, logit_err, prob_err = check_chunked_decode(m)
         muon_n = sum(len(g["params"]) for g in opt.muon.param_groups)
         tr = check_two_step_train(m, opt)
         diag = v27_arms.v27_diagnostics(m)
@@ -246,7 +290,8 @@ def main():
         ok = (
             d_stored == 0
             and d_active == 0
-            and d_fl_tok <= 0
+            and fl16 <= base_fl16
+            and (arm != WINNER or fl16 == base_fl16)
             and d_kv == 0
             and fut == 0.0
             and bos == 0.0
@@ -264,6 +309,8 @@ def main():
             d_kv=d_kv,
             leak=(fut, bos),
             decode=(dec_ok, round(dec_err, 8)),
+            max_logit_error=logit_err,
+            max_final_probability_error=prob_err,
             muon_tensors=muon_n,
             train=tr,
             widths=diag["widths"],
@@ -291,10 +338,9 @@ def main():
         elapsed_seconds=round(time.perf_counter() - t0, 2),
         arms=results,
     )
-    out_p = _HERE / "audit_v27_cpu.json"
-    out_p.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    print(f"\nALL_PASS={all_pass} ({len(AUDIT_ARMS)} arms) -> {out_p} ({out['elapsed_seconds']:.1f}s)", flush=True)
-    sys.exit(0 if all_pass else 1)
+    print(f"ALL_PASS={all_pass} ({len(AUDIT_ARMS)} named + {len(TOURNAMENT_ARMS)} tournament arms, "
+          f"{out['elapsed_seconds']:.1f}s)", flush=True)
+    return out
 
 
 if __name__ == "__main__":

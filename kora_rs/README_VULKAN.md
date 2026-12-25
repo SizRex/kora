@@ -4,13 +4,26 @@
 
 Use a KORA1 model and a working graphics driver. The executable contains its WGSL kernels and statically links the Windows C runtime. No Vulkan SDK, GLSL compiler, CUDA installation, Python environment or separate model tokenizer is needed for inference.
 
+## Current build or published executable
+
+In PowerShell from `kora_rs/`, put the published `kora-rs-windows-x86_64-vulkan.exe` and `kora-150m-rlvr-q8.bin` from [v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0) in this directory. Verify their hashes before opening either file. For a local build, use the build command below and set `$exe = "./target/release/kora-rs.exe"` instead of the release executable and its hash check. The model check applies to both routes.
+
 ```powershell
-$exe = "./bin/windows-x86_64/kora-rs-vulkan.exe"
-$model = "./models/full/q4_0.bin"
-& $exe generate --device vulkan --model $model --prompt "Write a short example." --max-tokens 64 --stats
+$exe = "./kora-rs-windows-x86_64-vulkan.exe"
+$model = "./kora-150m-rlvr-q8.bin"
+if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne "1e99df6082926ffbf209251be13f9958ad9e05bc8f228a7b0a6faa9be72c62b9") { throw "Expected the published Pass 2 executable" }
+if ((Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -ne "59195d14acb334a6da4fed18fada20b985aaa6d6d4a2ec93ea168f002950f4de") { throw "RLVR Q8 checksum mismatch" }
+& $exe verify --device vulkan --model $model --max-tokens 32
 & $exe bench --device vulkan --model $model --batch 1 --max-tokens 64 --repeat 3 --spec
-& $exe serve --device vulkan --model $model --host 127.0.0.1 --port 8080
+& $exe bench --device vulkan --model $model --batch 1 --max-tokens 64 --repeat 3 --spec --prompt "Write a Python function that returns the sum of two integers."
+& $exe bench --device vulkan --model $model --batch 32 --max-tokens 384 --repeat 3
 ```
+
+## Release provenance
+
+The annotated [v0.1.0 tag](https://github.com/SizRex/kora/tree/v0.1.0) resolves to `23d85db9539a0a45be038d5b63c742d5e73afd03` (Pass 1, source tree `100a0529…`). The [Pass 2 source commit](https://github.com/SizRex/kora/commit/4eb377eca8ad1e94b65c108d7ecc184d56ba2a8c) is `4eb377e` (tree `3214aacf…`). The Windows Vulkan asset was replaced after the tag. Its 7,651,840-byte Pass 2 SHA-256 is `1e99df6082926ffbf209251be13f9958ad9e05bc8f228a7b0a6faa9be72c62b9`. It matches the `after` digest in the [clean report](audit_vulkan_pass2_clean.json) and the [published checksums](https://github.com/SizRex/kora/releases/download/v0.1.0/SHA256SUMS.txt). Older downloads may still carry the Pass 1 digest below.
+
+A Windows rebuild uses Rust 1.98.1, the locked dependencies, `RUSTFLAGS=-C target-feature=+crt-static` and `cargo build --release --locked --features vulkan` at the Pass 2 commit. Compiler and PE metadata can change the binary digest. Retain the old tag. The next release should pin Pass 2 sources immutably, archive the CI recipe and attach [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Building and choosing a device
 
@@ -53,7 +66,7 @@ These are local measurements with AMD 26.12.1 (LLPC), a Ryzen 7 9800X3D and Rust
 
 ### Clean uncontended results (idle RX 7900 XTX)
 
-Measured on an idle GPU with alternating Pass 1 / Pass 2 order and 3 timed repetitions per case ([`audit_vulkan_pass2_clean.json`](audit_vulkan_pass2_clean.json)). Every speculative run verified bit-exact `CPU == Vulkan == Vulkan+spec` across all emitted tokens.
+Measured on an idle GPU with alternating Pass 1 / Pass 2 order and 3 timed repetitions per case ([`audit_vulkan_pass2_clean.json`](audit_vulkan_pass2_clean.json)). B1 generated 64 tokens and B32 generated 384 per lane. Medians use three timed repetitions. Each `bench.bit_exact` check compares ordinary and speculative output IDs on the selected backend. CPU parity comes from separate verification cases. The clean timing report does not include CPU hashes per run.
 
 #### Trained `Kora-150M RLVR` (`189.1M` parameters)
 
@@ -117,7 +130,7 @@ The six Step 10 input digests matched [the original audit](audit_vulkan.json). A
 
 ### Trained Kora-150M RLVR
 
-The standard prefix is deliberately repetitive. Acceptance and speed depend on the input. All three checkpoints were opened read-only and hashed again after the runs. For each precision, CPU greedy, Vulkan greedy and Vulkan MTP produced identical 64-token arrays on both the benchmark prefix and the text prompt below.
+The standard prefix is deliberately repetitive. Acceptance and speed depend on the input. All three checkpoints were opened read-only and hashed again after the runs. Separate historical checks reported identical CPU greedy, Vulkan greedy and Vulkan MTP 64-token outputs on the two tested prefixes. Timing records alone establish only same-backend speculative parity.
 
 | Format | Workload | Pass 1 | Pass 2 | Median gain | Peak MiB, 1 / 2 | Accepted / offered |
 |---|---|---:|---:|---:|---:|---:|
@@ -208,47 +221,28 @@ The additional trained traces have larger absolute score differences than the sy
 
 The archive includes detailed A/B trials for the head-tiled projection, packet loads, shared-memory tiles and grouped attention. Development trials are separate from the final paired rates.
 
-These measurements cover the local Windows AMD host. No cloud compute was used. Linux, Metal, other GPU families and real CUDA hardware were not measured.
+The Vulkan series covered the local Windows AMD host only. Linux and Metal remain untested here. Separate [A100](../benchmarks/kora_rs_a100_bench.json) and [G4](../benchmarks/kora_rs_g4_bench.json) runs cover NVIDIA CUDA.
 
-## Clean benchmark rerun
+## Historical Pass 1 to Pass 2 comparison
 
-Once the GPU is free, run this single command from the crate root. It uses the two distributed binaries, checks fixture digests, alternates the order, records three timed repetitions and saves a separate report. It covers synthetic, trained, text-prompt and long-context throughput. The default inputs are the original sibling Step 10 and release directories. Use the optional model and release directory arguments below for other layouts.
+Use the current-build example above for a single executable. This separate Windows A/B protocol needs the preserved original Pass 1 binary (`f372b0305e447e5f6b7c769392bdc70f5f152aec241093130d354ae2286d1c9d`), the published Pass 2 binary, three released RLVR files (BF16, Q8 and Q4) and the six synthetic fixtures. A fresh clone and today's release omit the original Pass 1 executable. An independently rebuilt binary is a new comparison and will fail the strict historical digest gate.
 
-```powershell
-python -B check_pass2.py rerun --out target/pass2-clean.json
-```
-
-## Reproduction
-
-Use Python 3.11 or newer on Windows for the hardware counters. The model directory contains `small` and `full`, each with `bf16.bin`, `q8.bin` and `q4_0.bin`. The read-only release directory contains `kora-150m-rlvr-bf16.bin`, `kora-150m-rlvr-q8.bin` and `kora-150m-rlvr-q4.bin`. Run one GPU workload at a time. Close competing graphics workloads before benchmarking.
+The [fixture builder and paired harness](check_pass2.py) uses the [Step 10 CPU model generator](check_kora_rs_cpu.py) and the [RDNA 3 timer](check_rdna3.py). The first two commands below can run without a GPU. For fixtures use Python 3.12, PyTorch 2.8.0+cpu, NumPy 2.2.6, tokenizers 0.22.2 and requests. Choose a new fixture directory. Collect the original executables and weights before checking inputs. Run `rerun` only on an idle RX 7900 XTX.
 
 ```powershell
-$models = "./models"
-$real = "./release"
-$before = "./bin/windows-x86_64/kora-rs-vulkan-pass1.exe"
-$after = "./bin/windows-x86_64/kora-rs-vulkan.exe"
-cargo fmt --all -- --check
-cargo test --locked
-cargo test --locked --features vulkan
-cargo test --locked --features cuda-sim
-cargo clippy --locked --all-targets --features vulkan -- -D warnings
-cargo build --release --locked
-$previous = $env:RUSTFLAGS
-try {
-    $env:RUSTFLAGS = "-C target-feature=+crt-static"
-    cargo build --release --locked --features vulkan
-} finally {
-    $env:RUSTFLAGS = $previous
-}
-python -B check_rdna3.py --qualify --models $models --out target/qualification.json
-python -B check_rdna3.py --models $models --before $before --out target/synthetic.json
-python -B check_rdna3.py --models $models --exe $before --profile pass --out target/pass1-profile.json
-python -B check_rdna3.py --models $models --exe $after --profile pass --out target/pass2-profile.json
-foreach ($task in "real","text","long","real-check","http","real-http","latency","extended") {
-    python -B check_pass2.py $task --models $models --release $real --out "target/$task.json"
-}
+python -B check_pass2.py fixtures --models target/step10
+$Pair = @("--models", "target/step10", "--release", ".", "--before", "./kora-rs-vulkan-pass1.exe", "--exe", "./kora-rs-windows-x86_64-vulkan.exe")
+python -B check_pass2.py check-inputs @Pair
+python -B check_pass2.py rerun @Pair --out target/pass2-clean.json
 ```
 
-The commands above measure the distributed binaries. Supply `--exe ./target/release/kora-rs.exe` to measure a local rebuild. The [clean uncontended report](audit_vulkan_pass2_clean.json) records all paired uncontended timings, digests and hardware metadata. `KORA_GPU_VERIFY_TILE` accepts widths 1-64. Set `KORA_GPU_PROFILE=pass` only for diagnostics, then unset it before timing.
+The historical runner alternates order and rejects changed executable or fixture digests. It compares speed and acceptance across three timed repetitions. The [clean report](audit_vulkan_pass2_clean.json) records the historical inputs. To qualify a single GPU-enabled binary on synthetic fixtures, run these separately with `$exe` set as above. Use an executable outside Cargo's target directory if enabling build checks.
+
+```powershell
+python -B check_vulkan.py --models target/step10 --exe $exe --out target/vulkan-new.json --quiet-gpu
+python -B check_rdna3.py --qualify --models target/step10 --exe $exe --out target/qualification.json
+```
+
+Set `KORA_GPU_PROFILE=pass` only for diagnostics, then unset it before timing. `KORA_GPU_VERIFY_TILE` accepts widths 1–64.
 
 The [layout checks](src/gpu/layout.rs) allow 1-64 lanes, contexts up to 2,048, at most 64 layers and single or disabled CopyDoc. The adapter needs 80 bytes of push constants and a binding large enough for the packed model.

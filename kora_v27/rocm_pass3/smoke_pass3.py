@@ -14,6 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import torch
 
+import arena_cache
 import bench_rocm as be
 import bench_rocm_pass3 as bench
 import check_rocm_pass3 as c
@@ -93,12 +94,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", default=list(f.MODELS), choices=f.MODELS)
     parser.add_argument("--mib", type=int, choices=(64, 256), default=256)
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     be.torch = torch
+    s = f.schedule(args.mib)
     f.prepare_device()
     c.static()
     c.canary()
-    s = f.schedule(args.mib)
     out = dict(mib=args.mib, cache=s.cache_digest, steps=s.steps, tokens=int(s.tokens), models={})
     for name in args.models:
         out["models"][name] = smoke(s, name)
@@ -112,6 +115,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

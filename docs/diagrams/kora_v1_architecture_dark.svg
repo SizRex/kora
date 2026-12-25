@@ -22,18 +22,18 @@
 <text x="266" y="124" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">L2, 4, 8, 12</text>
 <text x="56" y="124" font-size="14" fill="#e6edf3" font-weight="600">Tri-Memory</text>
 <rect x="54" y="144" width="214" height="76" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
-<text x="161" y="170.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram #2</text>
-<text x="161" y="186.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">131K × 64 trigram table</text>
-<text x="161" y="202.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Injected at L12</text>
+<text x="161" y="170.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram · L12</text>
+<text x="161" y="186.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Both shared tables</text>
+<text x="161" y="202.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Bigram + trigram</text>
 <rect x="54" y="234" width="214" height="102" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
 <text x="161" y="265.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">SharedSemBank</text>
 <text x="161" y="281.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Product-Key Top-4</text>
-<text x="161" y="297.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">4×128×128×128 · 0% dead</text>
+<text x="161" y="297.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">4×128×128×128</text>
 <text x="161" y="313.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Reads at L4, L8, L12</text>
 <rect x="54" y="350" width="214" height="76" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
-<text x="161" y="376.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram #1</text>
-<text x="161" y="392.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">262K × 64 bigram table</text>
-<text x="161" y="408.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Injected at L2</text>
+<text x="161" y="376.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">Static Engram · L2</text>
+<text x="161" y="392.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">262,144 × 64 bigram</text>
+<text x="161" y="408.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">131,072 × 64 trigram</text>
 <rect x="310" y="100" width="284" height="342" rx="5" fill="#161c26"/>
 <text x="326" y="124" font-size="14" fill="#e6edf3" font-weight="600">16L Dense SwiGLU Trunk</text>
 <text x="452" y="142" font-size="11.5" fill="#b6c0ca" font-weight="500" text-anchor="middle">d=768 · GQA 12/4 · SwiGLU 2,560 · 2K</text>
@@ -88,13 +88,13 @@
 <path d="M794,274 L794,290" fill="none" stroke="#8e9bab" stroke-width="1.6" marker-end="url(#v1arch-a0)"/>
 <rect x="642" y="152" width="136" height="52" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="710" y="174.68" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Tied LM Head</text>
-<text x="710" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">32,768 · P<tspan dy="3.45" font-size="8.28">LM</tspan></text>
+<text x="710" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">32,768 · P<tspan dy="3.45" font-size="9.2">LM</tspan></text>
 <rect x="790" y="152" width="156" height="52" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
 <text x="868" y="174.68" font-size="13" fill="#3fb978" font-weight="600" text-anchor="middle">CopyDoc + Witness</text>
-<text x="868" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">Doc pointer · P<tspan dy="3.45" font-size="8.28">copy</tspan></text>
+<text x="868" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">Doc pointer · P<tspan dy="3.45" font-size="9.2">copy</tspan></text>
 <rect x="642" y="222" width="304" height="52" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="794" y="244.68" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Calibrated Mix + ConfidenceGuard</text>
-<text x="794" y="260.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.45" font-size="8.28">LM</tspan><tspan dy="-3.45"> + λ·P</tspan><tspan dy="3.45" font-size="8.28">copy</tspan><tspan dy="-3.45"> · detached gate</tspan></text>
+<text x="794" y="260.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.45" font-size="9.2">LM</tspan><tspan dy="-3.45"> + λ·P</tspan><tspan dy="3.45" font-size="9.2">copy</tspan><tspan dy="-3.45"> · detached gate</tspan></text>
 <rect x="642" y="290" width="304" height="40" rx="6" fill="#29323f" stroke="#3c4757" stroke-width="1"/>
 <text x="794" y="315" font-size="14" fill="#f0f6fc" font-weight="700" text-anchor="middle">Next-Token Distribution</text>
 <path d="M611,390 L628,390" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v1arch-a1)"/>
@@ -103,10 +103,10 @@
 <text x="794" y="402.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">Stride-4 checkpoints · V0 value shortcut</text>
 <rect x="628" y="434" width="332" height="84" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.5"/>
 <text x="644" y="460" font-size="14" fill="#58a6ff" font-weight="700">Joint MTP (k = 1)</text>
-<rect x="841.21" y="444" width="104.79" height="22" rx="11" fill="#0f2238"/>
-<text x="893.6" y="459" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">92–94% accept</text>
-<text x="644" y="484" font-size="12" fill="#e6edf3">8.65M 1-step draft head (λ<tspan dy="3.6" font-size="8.64">MTP</tspan><tspan dy="-3.6"> = 0.30)</tspan></text>
-<text x="644" y="504" font-size="11.5" fill="#b6c0ca">Bit-exact speculate · transactional rollback</text>
+<rect x="864.11" y="444" width="81.89" height="22" rx="11" fill="#0f2238"/>
+<text x="905.05" y="459" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">RLVR code</text>
+<text x="644" y="484" font-size="12" fill="#e6edf3">8.65M one-step draft · acceptance</text>
+<text x="644" y="504" font-size="11.5" fill="#b6c0ca">RLVR HumanEval 92.3% · MBPP 93.8%</text>
 <rect x="40" y="536" width="296" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="40" y="546" width="4" height="74" rx="2" fill="#58a6ff"/>
 <text x="58" y="572" font-size="24" fill="#58a6ff" font-weight="700" class="n">189.1M</text>
@@ -120,6 +120,6 @@
 <rect x="664" y="536" width="296" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="664" y="546" width="4" height="74" rx="2" fill="#f0a73a"/>
 <text x="682" y="572" font-size="24" fill="#f0a73a" font-weight="700" class="n">4,946 tok/s</text>
-<text x="682" y="594" font-size="12.5" fill="#e6edf3" font-weight="600">kora-rs Q4 Vulkan (+MTP)</text>
-<text x="682" y="613" font-size="11.5" fill="#8b98a6" class="n">3,598 Q8 GPU · 519 Q4 CPU (9800X3D)</text>
+<text x="682" y="594" font-size="12.5" fill="#e6edf3" font-weight="600">RLVR Q4 Vulkan · text + MTP</text>
+<text x="682" y="613" font-size="11.5" fill="#8b98a6" class="n">3,598 Q8 Vulkan · 519 synthetic Q4 CPU</text>
 </svg>

@@ -18,6 +18,7 @@ import traceback
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import arena_cache
 from bench_rocm import WindowsMemory
 from rocm_kernels_pass3 import (
     ROOT,
@@ -63,14 +64,48 @@ def provenance():
                 "semantic_pass3.py",
             )
         ]
-        + [((ROOT.parents[1] / "kora_v25") if (ROOT.parents[1] / "kora_v25").is_dir() else (ROOT.parent / "kora_v25_dream")) / f for f in ("v25_arms.py", "v25_optim.py")]
+        + [(ROOT.parents[1] / "kora_v25") / f for f in ("v25_arms.py", "v25_optim.py")]
         + list(ROOT.glob("rocm_ops_pass3*.hip"))
     )
 
 
+def verified_control():
+    """The portable ELF must reproduce all F0 metrics and both state hashes at step 20."""
+    path = WORK / "pass2_control.json"
+    check(path.is_file(), "Missing F0 trajectory. Run qualify_pass3.py on the target device.")
+    control = json.loads(path.read_text(encoding="utf-8"))
+    old = json.loads((ROOT / "audit_rocm_pass2.json").read_text(encoding="utf-8"))
+    reference = next(r for r in old["paired"]["runs"]
+                     if r["model"] == "F0" and r["preset"] == "fast" and r["micro_batch"] == 6)
+    check(control.get("completed") and control["engine_hash"] == engine_hash()
+          and len(control["runs"]) == 1, "stale Pass 2 control")
+    row = control["runs"][0]
+    check(row["model"] == "F0" and row["preset"] == "p2" and row.get("previous_pass2_trajectory")
+          and row["metrics"] == reference["metrics"][:20]
+          and all(row[k] == reference[k] for k in ("state_sha256", "optimizer_sha256")),
+          "Pass 2 F0 trajectory mismatch")
+    return sha(path.read_bytes())
+
+
+def training_guard(name, preset, b):
+    """Common gate for the standalone trainer and both Wave runners, before CUDA initialization."""
+    path = WORK / "qualified.json"
+    check(path.is_file(), "Missing hardware qualification. Run qualify_pass3.py on the target device.")
+    receipt = json.loads(path.read_text(encoding="utf-8"))
+    check(receipt["engine_hash"] == engine_hash() and receipt["build_id"] == build_id()
+          and receipt.get("control_sha256") == verified_control(), "stale qualification, rerun qualify_pass3.py")
+    qualified(name, preset, b)
+    memory = WindowsMemory()
+    try:
+        dedicated, _, engines = memory.sample()
+        check(dedicated and engines and max(dedicated.values()) < 2 * GIB, "GPU already occupied")
+    finally:
+        memory.close()
+
+
 def qualified(name, preset, b):
     baseline()
-    qualified_path()
+    binary = sha(qualified_path().read_bytes())
     engine = engine_hash()
     for batch in (2, 6, 12):
         p = WORK / f"guard_{name}_{batch}_all.json"
@@ -84,12 +119,14 @@ def qualified(name, preset, b):
             r["max_hip_ms"] < 50.0 and r["max_aten_wait_ms"] < 50.0 and r["lost"] == 0, "unverified timings"
         )
         check(
-            g.get("engine_hash") == engine and g.get("build_id") == build_id(),
+            g.get("engine_hash") == engine and g.get("build_id") == build_id()
+            and g.get("binary") == binary and g.get("schedule") == arena_cache.SCHEDULES[64][0],
             "re-qualify the changed training path",
         )
         comp = json.loads((WORK / f"components_{batch}.json").read_text(encoding="utf-8"))
         check(
-            comp["engine_hash"] == engine and comp["runs"][name]["max_hip_ms"] < 50.0,
+            comp["engine_hash"] == engine and comp["build_id"] == build_id()
+            and comp["runs"][name]["max_hip_ms"] < 50.0,
             "missing component guard",
         )
         check(
@@ -143,8 +180,8 @@ def worker(name, preset, b, steps, warmup):
 
     be.torch = torch
     qualified(name, preset, b)
-    device = f.prepare_device()
     s = f.schedule()
+    device = f.prepare_device()
     check(0 <= warmup < steps <= s.steps and b in (6, 12), "invalid run")
     check(int(s.valid[:steps].min()) == 12288, "include complete batches only")
     if b == 12:
@@ -405,7 +442,9 @@ def main():
     parser.add_argument("--repeat", type=int, default=3)
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--out", type=Path, default=WORK / "paired.json")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     if args.worker:
         record = worker(args.models[0], args.presets[0], args.micro_b, args.steps, args.warmup)
         print("RESULT " + json.dumps(record, allow_nan=False), flush=True)

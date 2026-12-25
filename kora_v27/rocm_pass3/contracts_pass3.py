@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import ast
 import gc
 
 import torch
 
+import arena_cache
 import rocm_fast_pass3 as f
 import rocm_optim_pass3 as opt
 from rocm_kernels_pass3 import ROOT, WORK, baseline, check, dump, sha
@@ -79,9 +81,12 @@ def contract(name):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    arena_cache.add_cache_argument(parser)
+    args = parser.parse_args()
     torch.set_num_threads(2)
+    st = f.schedule(cache_root=args.cache_root)
     old = baseline()
-    st = f.schedule()
     checks = dict(
         baseline=old,
         runtime=dict(schedule=st.sha256, tokens=st.tokens, steps=st.steps, generation=st.cache_digest),

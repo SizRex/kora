@@ -1,0 +1,39 @@
+=== STAGE 0: KORA v2.5 UNIFIED DREAM PORTFOLIO CPU AUDIT (0% GPU, 0 CU) ===
+  PASS F0_KoraV2_Freeze               | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7742->7.3643
+  PASS G1_FineMoE18x384               | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.3e+00 | leak=0/0/0 | muon=76 | grads=8/8 | L=10.8096->7.2830
+  PASS G2_NoPEKeyShift                | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=12/12 | L=10.7742->7.3687
+  PASS G3_DepthBackout                | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=7.2e-07 | leak=0/0/0 | muon=76 | grads=2/2 | L=10.7742->7.3644
+  PASS G4_LateSemReader               | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=1.5e+00 | leak=0/0/0 | muon=76 | grads=7/7 | L=10.7851->7.3526
+  PASS G5_Stack                       | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.3e+00 | leak=0/0/0 | muon=76 | grads=29/29 | L=10.8145->7.2828
+  PASS C1_CanonFast                   | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7742->7.3890
+  PASS H1_CleanSinkhorn               | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7742->7.3786
+  PASS H2_TriMemNorMuon               | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=87 | grads=0/0 | L=10.7742->7.3537
+  PASS H3_RegAnneal                   | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7742->7.3643
+  PASS H4_ZeroFloorTailEMA            | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=0.0e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7742->7.3643
+  PASS H5_ControlWake                 | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.4e+00 | leak=0/0/0 | muon=76 | grads=0/0 | L=10.7654->7.2508
+  PASS H_Stack                        | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.4e+00 | leak=0/0/0 | muon=87 | grads=0/0 | L=10.7654->7.2662
+  PASS N1_CrossBus                    | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=1.0e+00 | leak=0/0/0 | muon=76 | grads=42/42 | L=10.7863->7.3726
+  PASS N2_SkipHashEngram              | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=1.7e+00 | leak=0/0/0 | muon=76 | grads=2/2 | L=10.7743->7.3493
+  PASS N3_OddsRoute                   | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=1.3e+00 | leak=0/0/0 | muon=76 | grads=8/8 | L=10.7686->7.3894
+  PASS N4_DualCopyDoc                 | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=8.0e-01 | leak=0/0/0 | muon=76 | grads=7/7 | L=10.7857->7.2805
+  PASS N5_SemModMOLS                  | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.5e+00 | leak=0/0/0 | muon=76 | grads=21/21 | L=10.8242->7.3512
+  PASS N_Stack                        | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.5e+00 | leak=0/0/0 | muon=76 | grads=80/80 | L=10.7800->7.3597
+  PASS G1_N3_FineOddsMoE              | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.4e+00 | leak=0/0/0 | muon=76 | grads=16/16 | L=10.8093->7.2574
+  PASS G4_N5_LateSemMOLS              | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.6e+00 | leak=0/0/0 | muon=76 | grads=28/28 | L=10.8386->7.3672
+  PASS G5_H_Stack                     | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=3.0e+00 | leak=0/0/0 | muon=87 | grads=29/29 | L=10.7986->7.1203
+  PASS GN_GrandStack                  | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=3.2e+00 | leak=0/0/0 | muon=76 | grads=109/109 | L=10.8559->7.3161
+  PASS GHN_DreamStack                 | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=3.2e+00 | leak=0/0/0 | muon=87 | grads=109/109 | L=10.7794->7.1189
+  PASS CUSTOM_G1_G3_H1_H2_H3_H4_N2_N3 | P=103,823,888 A=56,637,968 | dFLOP=+0 | init=2.2e+00 | leak=0/0/0 | muon=87 | grads=20/20 | L=10.8349->7.2837
+
+=== DEEP MECHANISTIC PROOFS (A-J) ===
+  PASS A_H1_CleanSinkhorn_12step      | {'engram_nonzero_grad_rows': 335, 'engram_updated_rows_base': 2642, 'engram_updated_rows_h1': 335, 'engram_ghost_ratio_base': 7.8866, 'engram_ghost_ratio_h1': 1.0, 'vocab_rms_ratio_base_vs_adam': 1.3735, 'vocab_rms_ratio_h1_vs_adam': 1.0513}
+  PASS B_H3_RegAnneal_Buffers         | {'0.0': {'anchor': 0.08, 'static_drop': 0.15, 'ptr_drop': 0.1}, '0.5': {'anchor': 0.08, 'static_drop': 0.15, 'ptr_drop': 0.1}, '0.8': {'anchor': 0.08, 'static_drop': 0.15, 'ptr_drop': 0.1}, '0.9': {'anchor': 0.045, 'static_drop': 0.075, 'ptr_drop': 0.05}, '1.0': {'anchor': 0.01, 'static_drop': 0.0, 'ptr_drop': 0.0}}
+  PASS C_H4_ZeroFloor_TailEMA_GHN     | {'f0_end_factor': 0.10000000000000003, 'h4_end_factor': 0.004999999999999949, 'ghn_mini_steps': 30, 'ghn_mini_tokens': 1920, 'ema_updates': 2, 'dropped': 0}
+  PASS D_N2_SkipHash_SinkhornRMS      | {'table_params': 8388608, 'rms_64': 1.0, 'rms_16': 1.0}
+  PASS E_N3_ContrastiveGradTheorem    | {'plain_nonzero_rows_on_16tok': 18, 'odds_nonzero_rows_on_uniform_loss': 18, 'zero_sum_max_err': 7.599592208862305e-07, 'scale_range': [1.02391, 1.04956], 'theta_grad': 0.10954324901103973}
+  PASS F_CacheParity_And_B3Guard      | {'G2_NoPEKeyShift': 1.9073486328125e-06, 'N4_DualCopyDoc': 1.9073486328125e-06, 'N4_DualCopyDoc_b3_max_vs_kora_bits': 0.287795, 'GHN_DreamStack': 1.9073486328125e-06, 'GHN_DreamStack_b3_max_vs_kora_bits': 0.677404}
+  PASS G_N5_GF_MOLS2_Bijection        | {'GF_64': {'total_pairs': 4096, 'unique_pairs': 4096, 'poly': '0x43'}, 'GF_128': {'total_pairs': 16384, 'unique_pairs': 16384, 'poly': '0x83'}}
+  PASS H_GroupedABI_And_Driver        | {'grouped_12x576_cases': 3, 'grouped_18x384_cases': 3, 'driver_dry_run_sha': '261677ce8a0c43a36dd1975bec87aa0cf0c2be170f7dfe422cf7a912a555a63b', 'driver_payload_files': 23}
+  PASS I_N1_N5_FunctionalNeutrality   | {'n1_zero_init_err': 1.4901161193847656e-06, 'n5_zero_init_err': 2.384185791015625e-07, 'n5_slots_identical': True}
+  PASS J_Fullgraph_ZeroRecompile_GHN  | {'compile_count': 1, 'graph_breaks': 0, 'losses_by_progress': {'0.50': 10.8002, '0.85': 10.7041, '0.95': 10.2251, '1.00': 10.1244}}
+=== ALL 25/25 ARMS + 10/10 PROOFS PASSED in 482.27s ===

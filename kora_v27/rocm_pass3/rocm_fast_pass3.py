@@ -17,8 +17,9 @@ from contextvars import ContextVar
 
 sys.dont_write_bytecode = True
 from rocm_kernels_pass3 import ROOT, check
+import arena_cache
 
-DREAM = (ROOT.parents[1] / "kora_v25") if (ROOT.parents[1] / "kora_v25").is_dir() else (ROOT.parent / "kora_v25_dream")
+DREAM = ROOT.parents[1] / "kora_v25"
 sys.path.insert(0, str(DREAM))
 os.environ.setdefault("KORA_CACHE_ONLY", "1")
 os.environ["HF_HUB_OFFLINE"] = "1"
@@ -40,31 +41,12 @@ SEED = 4829
 GIB = 1024**3
 CHAMPION = "CUSTOM:c1+h2+h3+h5+n2+n4+g3"
 MODELS = {"F0": "F0", "Champion": CHAMPION}
-SCHEDULE = "065ca990fe19ae602c793e9de6993dc4ac9f8fcf880daf8eb3a6dbe3c02ff3a3"
+SCHEDULE = arena_cache.SCHEDULES[64][0]
 
 
-def schedule(mib=64):
-    """Same complete-document prefix and PackedSchedule as the 64 MiB P2 test."""
-    directory, digest = data.generation_paths(ROOT.parent / "local_cache_v7", 256)
-    tok, streams, _, _, _ = data.read_generation(directory, digest, 256)
-    check(mib in (64, 256), "expected the 64 MiB prefix or the complete local cache")
-    if mib < 256:
-        lengths = np.array(list(map(len, data.byte_table(tok))), dtype=np.int64)
-        for domain, docs in streams.items():
-            n, goal = 0, (mib << 20) * data.MIX[domain] // 100
-            for i, doc in enumerate(docs):
-                n += int(lengths[doc].sum())
-                if n >= goal:
-                    streams[domain] = docs[: i + 1]
-                    break
-    s = data.PackedSchedule(streams, batch=12, context=1024, seed=SEED)
-    if mib == 64:
-        check(
-            s.sha256 == SCHEDULE and s.steps == 1372 and s.tokens == 16576137,
-            ("Pass 2 schedule mismatch", s.sha256, s.steps, s.tokens),
-        )
-    s.cache_digest, s.mib = digest, mib
-    return s
+def schedule(mib=64, cache_root=None):
+    """Use exactly the same checked generation and document prefix as the Wave runners."""
+    return arena_cache.load(data, mib, SEED, cache_root)["sched"]
 
 
 def factor(step, total):

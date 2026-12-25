@@ -1,5 +1,7 @@
 # Kora v2.7 / v3, Wave 11: Five Iso-Cost Challengers (W1-W5) from a CPU Forensic Probe of the 256 MiB Checkpoints
 
+> Historical design notes. The checkpoint diagnostics here come from separate probes, and their full raw traces and checkpoint hashes are unavailable. Use the [Wave 11 research log](RESEARCH_LOG.md) for measured contrasts and selection limits. The [runner guide](../kora_v27/README.md) describes the implemented schedules and tests.
+
 **Status:** design document. Compute used: 0% GPU, 0 cloud CU. Every probe ran on the CPU-only virtual environment (torch 2.8.0+cpu, CUDA and HIP disabled, 2 intra-op threads, 1 inter-op thread, Windows IDLE priority class) while Stage 2B kept the RX 7900 XTX.
 **Date:** 2026-12-25
 **Inputs (read-only):** `kora_v26_local/run_w10_s2_256m/V25_Base.pt`, `kora_v26_local/run_w10_s2_256m/V26_P1_P2_P4_Q4.pt`, snapshots of `run_w10_s1_64m/results.json` and `run_w10_s2_256m/results.json`. The 256M snapshot already contains the Stage 2B control arms `V26_P1_P2_P4`, `V26_J2`, `V26_J3`, `V26_J2_J3` and `V26_J2_J3_P1_P2_P4`.

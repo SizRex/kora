@@ -14,16 +14,15 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import torch
 
+import arena_cache
 import bench_rocm_pass3 as be
 import rocm_fast_pass3 as f
 from rocm_kernels_pass3 import (
     ROOT,
     WORK,
-    baseline,
     build_id,
     check,
     dump,
-    qualified_path,
 )
 
 
@@ -73,25 +72,16 @@ def local_file(name):
 def train(args):
     from status_pass3 import windows_status
 
+    s = f.schedule(args.mib, args.cache_root)
     start_utc = be.now()
-    memory = be.WindowsMemory()
-    try:
-        dedicated, _, engines = memory.sample()
-        check(dedicated and engines and max(dedicated.values()) < 2 * f.GIB, "GPU already occupied")
-    finally:
-        memory.close()
-    baseline()
     preset = "strict" if args.strict else "p3"
     b = args.micro_b
     resume = local_file(args.resume)
     dest = local_file(args.save)
     check(dest is None or not dest.exists() or dest == resume, "existing checkpoint, use --resume")
     check(not args.strict or b == 6, "strict training uses B6 accumulation")
-    if preset == "p3":
-        qualified_path()
-    be.qualified(args.model, preset, b)
+    be.training_guard(args.model, preset, b)
     device = f.prepare_device()
-    s = f.schedule(args.mib)
     limit = s.steps if args.steps is None else args.steps
     check(1 <= limit <= s.steps and args.every > 0, "invalid schedule range")
     contract = dict(
@@ -196,23 +186,25 @@ def model_name(value):
         return "F0"
     if flags == f.arms.resolve_arm(f.CHAMPION)[1]:
         return "Champion"
-    raise argparse.ArgumentTypeError("?????????????? F0 ? CUSTOM:c1+h2+h3+h5+n2+n4+g3")
+    raise argparse.ArgumentTypeError("Expected F0 or the Champion configuration")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="????????? ???????? Kora ?? Radeon RX 7900 XTX")
+    parser = argparse.ArgumentParser(description="Train F0 or Champion on RX 7900 XTX")
     parser.add_argument(
-        "--model", type=model_name, default="Champion", help="F0, Champion ??? ?????? ??? Champion"
+        "--model", type=model_name, default="Champion", help="F0, Champion or its exact CUSTOM spec"
     )
     parser.add_argument("--micro-b", choices=(6, 12), type=int, default=6)
     parser.add_argument("--mib", choices=(64, 256), type=int, default=64)
-    parser.add_argument("--steps", type=int, help="???????????? ????? ???? N, ???????? ?????? ??????????")
+    parser.add_argument("--steps", type=int, help="Maximum optimizer steps, defaults to the full schedule")
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--save", type=Path)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--every", type=int, default=100)
     parser.add_argument("--out", type=Path, default=WORK / "training.json")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     check(
         args.out.resolve().is_relative_to(ROOT) and args.out.suffix == ".json", "use a lab-local JSON report"
     )

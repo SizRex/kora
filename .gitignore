@@ -44,3 +44,18 @@ _test_*.py
 _live_*.py
 .DS_Store
 Thumbs.db
+
+# Local training, qualification and Stage-0 output. Keep benchmarks publishable.
+runs/
+local_cache_v7/
+work_pass3/
+.hip_cache*/
+*.hsaco
+/audit_v25_dream_cpu.json
+/audit_v2?_cpu.json
+/kora_v25/audit_v25_dream_cpu.json
+/kora_v27/audit_v2?_cpu.json
+/kora_v27/rocm_pass3/work/
+.cpu28/
+.cpu214/
+/kora_v27/rocm_pass3/audit_rocm_pass3.json

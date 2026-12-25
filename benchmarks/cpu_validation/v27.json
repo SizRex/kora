@@ -1,0 +1,1520 @@
+{
+  "all_pass": true,
+  "base_stored": 103823888,
+  "base_active": 56637968,
+  "base_flops16": 2902951968,
+  "w2_cap2_diff": 0.0,
+  "w2_cap4_rel_loss": 0.00011430799894463028,
+  "z3_spherical_norm_err": 3.814697265625e-06,
+  "elapsed_seconds": 363.13,
+  "arms": {
+    "V25_Base": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20827
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 14.72
+    },
+    "V26_J3": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20827
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 13.14
+    },
+    "Z1_SemResurrect": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -1536,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.430511474609375e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.73362,
+          7.24784
+        ],
+        "new_param_tensors": 24,
+        "live_new_grads": 24,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.86
+    },
+    "Z2_DepthNormEngram": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.430511474609375e-06,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.76525,
+          7.32818
+        ],
+        "new_param_tensors": 2,
+        "live_new_grads": 2,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 14.28
+    },
+    "Z3_IsoTiedEmb": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.79311,
+          7.35327
+        ],
+        "new_param_tensors": 4,
+        "live_new_grads": 4,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1144,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.7
+    },
+    "Z4_SpectralGQADiff": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -512,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 8.940696716308594e-07,
+      "max_final_probability_error": 3.725290298461914e-09,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.82963,
+          7.34616
+        ],
+        "new_param_tensors": 48,
+        "live_new_grads": 48,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1150,
+        1150,
+        1150,
+        1150,
+        1151,
+        1152,
+        1103,
+        1053,
+        2255,
+        2255
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.45
+    },
+    "Z5_SharedBoostRouter": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -8192,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0728836059570312e-06,
+      "max_final_probability_error": 4.470348358154297e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75612,
+          7.27531
+        ],
+        "new_param_tensors": 8,
+        "live_new_grads": 8,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1151,
+        1151,
+        1151,
+        1151,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.03
+    },
+    "Z_Stack": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -10240,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.73507,
+          7.32534
+        ],
+        "new_param_tensors": 86,
+        "live_new_grads": 86,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1149,
+        1149,
+        1149,
+        1149,
+        1143,
+        1152,
+        1103,
+        1053,
+        2255,
+        2255
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.3
+    },
+    "W1_SemRecycle": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -512,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.1920928955078125e-06,
+      "max_final_probability_error": 2.2351741790771484e-08,
+      "muon_tensors": 81,
+      "train": {
+        "losses": [
+          10.74204,
+          7.25991
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2672,
+        2670
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.0
+    },
+    "W2_WriteCeiling": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 4.656612873077393e-10,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.73714,
+          7.20447
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 13.46
+    },
+    "W3_BigramDensity": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 3.725290298461914e-09,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.76198,
+          7.33586
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 13.43
+    },
+    "W4_MoEDepthShift": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.85492,
+          7.23948
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        1104,
+        1104
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 12.03
+    },
+    "W5_DenseTilt": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.73995,
+          7.52901
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2768,
+        2768
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 13.06
+    },
+    "W_Stack": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -512,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 8.344650268554688e-07,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 81,
+      "train": {
+        "losses": [
+          10.77663,
+          7.14288
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2032,
+        2030
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 12.46
+    },
+    "D1_SoftCenterSinkhorn": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20893
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.27
+    },
+    "D2_BoundedControlTaper": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20883
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.94
+    },
+    "D3_MonotonicPolishSWA": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20827
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.97
+    },
+    "D4_ZeroSyncZClip": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20712
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.95
+    },
+    "D5_SubspaceBalance": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20705
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.88
+    },
+    "D_Stack": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.21867
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.67
+    },
+    "ZW_SemAlive": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -10240,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.2351741790771484e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.79506,
+          7.14297
+        ],
+        "new_param_tensors": 86,
+        "live_new_grads": 86,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        2302,
+        2302,
+        1149,
+        1149,
+        1142,
+        1151,
+        1103,
+        1053,
+        1615,
+        1615
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 11.87
+    },
+    "ZW_SemRecycle": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -9216,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 81,
+      "train": {
+        "losses": [
+          10.81962,
+          7.13614
+        ],
+        "new_param_tensors": 62,
+        "live_new_grads": 62,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        2302,
+        2302,
+        1149,
+        1149,
+        1142,
+        1151,
+        1103,
+        1053,
+        2031,
+        2029
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 12.09
+    },
+    "ZWD_SemAlive": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -10240,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.2351741790771484e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.79506,
+          7.15617
+        ],
+        "new_param_tensors": 86,
+        "live_new_grads": 86,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        2302,
+        2302,
+        1149,
+        1149,
+        1142,
+        1151,
+        1103,
+        1053,
+        1615,
+        1615
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 12.07
+    },
+    "ZWD_SemRecycle": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -9216,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 9.5367431640625e-07,
+      "max_final_probability_error": 2.9802322387695312e-08,
+      "muon_tensors": 81,
+      "train": {
+        "losses": [
+          10.81962,
+          7.15093
+        ],
+        "new_param_tensors": 62,
+        "live_new_grads": 62,
+        "missing_grads": []
+      },
+      "widths": [
+        1792,
+        1792,
+        2302,
+        2302,
+        1149,
+        1149,
+        1142,
+        1151,
+        1103,
+        1053,
+        2031,
+        2029
+      ],
+      "sites": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "seconds": 12.06
+    },
+    "V27_J3_D1_D3": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.20893
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.11
+    },
+    "V27_J3_D1_D2_D3": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.22283
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 12.28
+    },
+    "V27_J3_D1_D2_D3_D4": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.22332
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.8
+    },
+    "V27_J3_D1_D2_D3_D5": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": 0,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.0132789611816406e-06,
+      "max_final_probability_error": 1.4901161193847656e-08,
+      "muon_tensors": 87,
+      "train": {
+        "losses": [
+          10.75219,
+          7.22316
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.95
+    },
+    "V27_J3_W1_D1_D2_D3_D4_D5": {
+      "ok": true,
+      "d_stored": 0,
+      "d_active": 0,
+      "d_flops_per_tok": -512,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "max_logit_error": 1.1920928955078125e-06,
+      "max_final_probability_error": 2.2351741790771484e-08,
+      "muon_tensors": 81,
+      "train": {
+        "losses": [
+          10.74204,
+          7.27642
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "missing_grads": []
+      },
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2672,
+        2670
+      ],
+      "sites": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "seconds": 11.82
+    }
+  }
+}

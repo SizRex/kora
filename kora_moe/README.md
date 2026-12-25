@@ -95,13 +95,22 @@ If qualification fails on a healthy device, auto uses padded BMM. Explicit `--di
 
 ## Reproduce the offline audit
 
-Use Python 3.12 and the pinned CPU dependencies. Install wheels before going offline if needed. On Windows the native CPU pass needs x64 MSVC C++ tools. The supplied native and PyTorch 2.14.1 reports can be verified without rebuilding them. To refresh native CPU evidence, run `native_cpu.cmd` with an optional Python executable as its first argument.
+Use two Python 3.12 environments in the same project directory. A fresh clone needs the separate grouped matrix multiplication report before the pinned 2.8 environment can package the CPU evidence. On Windows, native_cpu.cmd needs the x64 MSVC C++ tools. A complete extracted CPU package already includes both reports.
 
 ```powershell
-python -m pip install -r .\requirements-cpu.txt
-.\native_cpu.cmd
-python -B -u .\check_v10_cpu.py --threads 5 --require-native --require-torch214 --package
-python -B .\run_v10_kora_moe.py --models M0 M1 M2 M3 --mib 256 --seed 4829 --compile
+py -3.12 -m venv .cpu214
+$Grouped = ".\.cpu214\Scripts\python.exe"
+& $Grouped -m pip install --extra-index-url https://download.pytorch.org/whl/cpu "torch==2.14.1+cpu" "numpy==2.2.6" "matplotlib==3.10.0" "tokenizers==0.22.2" "pillow==11.1.0"
+& $Grouped -B -u .\check_v10_torch214.py
+if ($LASTEXITCODE -ne 0) { throw "Grouped CPU checks failed" }
+
+py -3.12 -m venv .cpu28
+$CPU = ".\.cpu28\Scripts\python.exe"
+& $CPU -m pip install -r .\requirements-cpu.txt
+.\native_cpu.cmd $CPU
+if ($LASTEXITCODE -ne 0) { throw "Native checks failed" }
+& $CPU -B -u .\check_v10_cpu.py --threads 5 --require-native --require-torch214 --package
+& $CPU -B .\run_v10_kora_moe.py --models M0 M1 M2 M3 --mib 256 --seed 4829 --compile
 ```
 
 The last command is a local dry run. The main CPU audit blocks sockets and child processes. Native Inductor runs separately with the local compiler. `audit.json` records full-context FLOP and storage checks, isolation, cache transactions, optimizer coverage, oracle errors, dispatch faults, data and driver tests. [b3_manifest.json](b3_manifest.json) pins the archived B3 CPU ZIP and two independent single-thread seeds by hashes of all state entries, raw logits, hidden states, draft logits, log probabilities, semantic addresses and training loss. Exact fingerprints depend on the pinned CPU build and numerical backend. The old release is never loaded at runtime.

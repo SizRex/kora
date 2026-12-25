@@ -10,7 +10,7 @@ For AMD, Intel, NVIDIA and Apple GPUs, see [Native GPU inference](README_VULKAN.
 
 ### Earlier live NVIDIA A100-80GB run (`Kora-150M-Instruct`, Real Trained Weights, BF16)
 
-Compiled via `nvcc` (SM 80) in `18.3s`. **100% bit-exact parity** across all paths (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). See the [original benchmark report](../benchmarks/kora_rs_a100_bench.json).
+Compiled via `nvcc` (SM 80) in `18.3s`. The archived checks reported matching output IDs for the tested inputs (`cpu_greedy == cuda_greedy == cuda_spec == cuda_spec_graph`). See the [original benchmark report](../benchmarks/kora_rs_a100_bench.json).
 
 | Mode (A100-80GB, `BF16`) | Batch | Greedy (tok/s) | MTP Spec (`96.9%` acc) | Speedup vs PyTorch Eager |
 |---|---:|---:|---:|---:|
@@ -22,7 +22,7 @@ Compiled via `nvcc` (SM 80) in `18.3s`. **100% bit-exact parity** across all pat
 
 ### CPU on AMD Ryzen 7 9800X3D
 
-The Step 10 audit used eight threads, AVX-512, Windows x86-64 and **synthetic** Kora-150M weights with 189,108,388 parameters. Rates are aggregate decode tokens per second over three measured runs after warmup. Each lane started with eight prompt tokens. Batch 1 generated 64 tokens per run. Batch 32 generated 384 per lane, for 36,864 output tokens per format across the three runs.
+The [Step 10 CPU report](../benchmarks/kora_rs_step10_cpu.json) used eight threads, AVX-512, Windows x86-64 and **synthetic** Kora-150M weights with 189,108,388 parameters. Rates are aggregate decode tokens per second over three measured runs after warmup. Each lane started with eight prompt tokens. Batch 1 generated 64 tokens per run. Batch 32 generated 384 per lane, for 36,864 output tokens per format across the three runs.
 
 | Storage | KORA1 bytes | MiB | Greedy, batch 1 | MTP, batch 1 | Greedy, batch 32 | Mean time, batch 32 incl. prefill |
 |---|---:|---:|---:|---:|---:|---:|
@@ -30,7 +30,7 @@ The Step 10 audit used eight threads, AVX-512, Windows x86-64 and **synthetic** 
 | Q8 | 192,788,736 | 183.86 | 351.19 | 228.18 | 946.58 | 13.17 s |
 | **Q4_0** | **107,560,576** | **102.58** | **518.99** | **297.50** | **1,113.92** | **11.19 s** |
 
-The synthetic draft head accepted no proposals in these speed runs. Greedy and speculative outputs matched exactly. Acceptance and throughput on trained checkpoints can differ.
+The synthetic draft head accepted no proposals in these speed runs. Greedy and speculative outputs matched on the tested sequences. The [Vulkan measurements](README_VULKAN.md#clean-uncontended-results-idle-rx-7900-xtx) on trained RLVR weights use distinct prefixes. For three B1 repetitions of 64 tokens, standard greedy/MTP medians are 2,410.9/3,557.5 Q8 and 3,659.0/4,318.9 Q4_0. Text-prompt pairs are 2,386.3/3,598.0 and 3,559.6/4,946.3 tok/s respectively. B32 used 384 tokens per lane. The benchmark's `bit_exact` flag compares speculative to ordinary decoding on its selected backend.
 
 #### Numerical checks
 
@@ -44,7 +44,7 @@ For each format, PyTorch computed in FP32 on the weights independently decoded f
 
 **Quantization changes the model.** Comparing Q4_0 directly with the original BF16 weights in PyTorch gave a maximum absolute LM logit difference of **1.19003** and a maximum mixed log-probability difference of **1.19490**. On this single synthetic prompt, the repeating sequence shifted at the first token and **0/32** positions matched BF16. Q8 gave 0.17980, 0.18596 and 32/32 respectively. This experiment measures numerical fidelity on synthetic data. Quality on trained weights needs a separate evaluation.
 
-The release passed 27 CPU tests on Windows and Linux musl, 31 Windows `cuda-sim` tests, Clippy with warnings denied, and 444 batch plus 28 streaming AddressSanitizer checks. An isolated Linux QEMU TCG run matched Windows batch JSONL byte for byte for all three formats. CUDA 12.8 compiled and linked all 25 kernels for SM 80 and SM 120 with PTX. Step 10 used CPU simulation for CUDA execution. Live GPU behavior remains unverified.
+The release passed 27 CPU tests on Windows and Linux musl, 31 Windows `cuda-sim` tests, Clippy with warnings denied, and 444 batch plus 28 streaming AddressSanitizer checks. An isolated Linux QEMU TCG run matched Windows batch JSONL byte for byte for all three formats. CUDA 12.8 compiled and linked all 25 kernels for SM 80 and SM 120 with PTX. Step 10 used CPU simulation for CUDA execution. Separate [A100](../benchmarks/kora_rs_a100_bench.json), [G4](../benchmarks/kora_rs_g4_bench.json) and [RX tests](audit_vulkan_pass2_clean.json) cover live hardware.
 
 ---
 
@@ -52,17 +52,27 @@ The release passed 27 CPU tests on Windows and Linux musl, 31 Windows `cuda-sim`
 
 Requires Rust `1.89+`. The Step 10 CPU builds used `rustc 1.98.1`. Dependencies are locked in [`Cargo.lock`](Cargo.lock).
 
+Choose one build per executable. All three builds write the same output name. See [release provenance](README_VULKAN.md#release-provenance) and [third-party notices](THIRD_PARTY_NOTICES.md) before redistribution.
+
 ```bash
 # CPU build with runtime SIMD detection and a scalar fallback
 cargo build --release --locked
 cargo test --release --locked
 cargo test --release --locked --features cuda-sim
 cargo clippy --release --locked --all-targets -- -D warnings
+```
 
+Optional native GPU build for `--device vulkan` or `--device gpu`
+
+```bash
 # Native WGSL compute with Vulkan, DX12 or Metal
 cargo build --release --locked --features vulkan
 cargo test --locked --features vulkan
+```
 
+Optional CUDA build for `--device cuda`
+
+```bash
 # A100, Ada, Hopper or Blackwell
 KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 ```

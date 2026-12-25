@@ -11,14 +11,12 @@ from functools import lru_cache
 import hashlib
 import os
 from pathlib import Path
-import subprocess
 import sys
-import tempfile
 
 import torch
 
 HERE = Path(__file__).resolve().parent
-SDK = Path(sys.prefix) / "Lib" / "site-packages" / "_rocm_sdk_core"
+SDK = Path(os.environ.get("KORA_ROCM_SDK", Path(sys.prefix) / "Lib/site-packages/_rocm_sdk_core"))
 SOURCE = HERE / "rocm_ops.hip"
 
 # Checked against the explicit (non-hidden) AMDGPU kernel metadata. Fail on
@@ -101,41 +99,15 @@ ABI = {
 
 
 def compile_local():
+    """Only load the pinned object. Compilation is a separate, device-free step."""
     arch = torch.cuda.get_device_properties(0).gcnArchName.split(":")[0]
-    if arch != "gfx1100" or not torch.version.hip:
-        raise RuntimeError(f"Unqualified GPU for the native HIP kernels: {arch}")
-    flags = ["--genco", "--offload-arch=gfx1100", "-std=c++17", "-O3", "-ffp-contract=off",
-             f"--rocm-path={SDK}", f"--rocm-device-lib-path={SDK / 'lib/llvm/amdgcn/bitcode'}",
-             f"-I{SDK / 'include'}"]
-    source = SOURCE.read_bytes()
-    if hashlib.sha256(source).hexdigest() != SOURCE_SHA256:
-        raise RuntimeError("The HIP source and validated launcher ABI differ. Refusing to load or build.")
-    digest = hashlib.sha256(source + repr((flags, torch.version.hip)).encode()).hexdigest()
-    directory = HERE / ".hip_cache"
-    directory.mkdir(exist_ok=True)
-    target = directory / (digest + ".hsaco")
-    if target.is_file():
-        if target.name == QUALIFIED_OBJECT and hashlib.sha256(target.read_bytes()).hexdigest() != OBJECT_SHA256:
-            raise RuntimeError("The cached gfx1100 object changed. Refusing to load it.")
-        return target
-    if os.environ.get("KORA_CACHE_ONLY") == "1":
-        raise RuntimeError("Missing qualified code object in cache-only mode")
-    with tempfile.TemporaryDirectory(dir=directory) as work:
-        obj = Path(work) / "ops.hsaco"
-        result = subprocess.run([SDK / "bin/hipcc.exe", *flags, SOURCE, "-o", obj], cwd=HERE,
-                                env=dict(os.environ, HIP_PATH=str(SDK), ROCM_PATH=str(SDK), TEMP=work, TMP=work),
-                                capture_output=True, timeout=180, creationflags=subprocess.CREATE_NO_WINDOW)
-        if result.returncode or not obj.is_file():
-            raise RuntimeError((result.stdout + result.stderr).decode("utf-8", "replace")[:2000])
-        if SOURCE.read_bytes() != source:
-            raise RuntimeError("The HIP source changed during compilation")
-        # No worker ever overwrites a live code object on Windows.
-        try:
-            obj.rename(target)
-        except FileExistsError:
-            if target.read_bytes() != obj.read_bytes():
-                raise RuntimeError("Inconsistent concurrent HIP builds")
-    return target
+    if arch != "gfx1100" or torch.version.hip != "7.2.53211-158bd99533":
+        raise RuntimeError(f"Unqualified GPU or HIP runtime for the native HIP kernels: {arch}")
+    if hashlib.sha256(SOURCE.read_bytes()).hexdigest() != SOURCE_SHA256:
+        raise RuntimeError("The HIP source and validated launcher ABI differ. Refusing to load.")
+    from rocm_kernels_pass3 import pass2_path
+
+    return pass2_path(QUALIFIED_OBJECT, OBJECT_SHA256)[0]
 
 
 class Module:

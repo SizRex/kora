@@ -1,0 +1,54 @@
+{
+  "dependencies": {
+    "kora_v21/v7_data.py": "53b365a08c520093c635b3c71d939c78f60394aa45b96a0d17aefc227fb7c3d9",
+    "kora_v23/v9_core.py": "4e966840ca590819bd700475ed13fc29f41b8c317b50ecb336c7adbbae946ae8",
+    "kora_v23/v9_data.py": "02af324cf3dcd801d9de8c3ad377061d4cebf58eb69c9a028b1a10528c79b753",
+    "kora_v23/v9_eval.py": "309760f8ac280e967acbca4eb9178603c2fb172c36c1890c120a18d8bff01d6d",
+    "kora_v23/v9_frontier.py": "34f4eb911e98786b0a6374792faafe4057041eb967088a927c979e08476bab67",
+    "kora_v23/v9_models.py": "4d1bf928f8b3403fa172af42658a257ea948854759d4cc065bb1e337649a9168",
+    "kora_v23/v9_optim.py": "08504dfb429f02c497bf3068ff6b2c23164141d92f15d7e404f33dcd33f4691c",
+    "kora_v27/rocm_pass3/arena_cache.py": "8fd59ee967c75cbcae02464b6706916be34bfe606233f9b3f0bd01311f86f874",
+    "kora_v2_freeze/reference/v10_cache.py": "e2b6a135566a557092fcfea28a6dc3762d740b6e6dd35b3795620b9e5609aa0b",
+    "kora_v2_freeze/reference/v10_contract.py": "1e0af2d035b2b8fee1a16d0750f5f5028b6353fc0e2f4efc7fa364f3fe6dd914",
+    "kora_v2_freeze/reference/v10_core.py": "fe5aa7fc49c60e2b061e3997b1bf66b57a6b2058ea1b3d322027d6cae09a508c",
+    "kora_v2_freeze/reference/v10_dispatch.py": "0e15840019174d7e59cfe9646c53ce7a6e25006669cbfa7dcf11e5d91588d734",
+    "kora_v2_freeze/reference/v10_frontier.py": "9d09b4b5d8993ce98a3fdb1cbb834b695cabda20da9a0dc56216cda27bf3f7e8",
+    "kora_v2_freeze/reference/v10_models.py": "9a2116c3cf6618020f5b7105bd6f0d8546b8f0cb3067f06b4eba2678264f3f30",
+    "kora_v2_freeze/reference/v10_moe.py": "46a8f9038783317f288d1b592767e72091955bb55f6fd74045b58ca8a4af39d2",
+    "kora_v2_freeze/reference/v10_optim.py": "7384b3e65fe4c915cd12d29dec46ee1bf8c0e6393d6ba243f67ffbb5a7ca97c4",
+    "kora_v2_freeze/reference/v10_semantic.py": "a3b9be03439c86b25634a5685f489f65470e4d497c73cd5264f91f56447a68e9",
+    "kora_v2_frontier/v10_optim.py": "ad7bbc6442b009204f19359287357eba81ff9a2bd1c1f3c31a1b9b962f59a9ea"
+  },
+  "historical_audit_crlf_sha256": "4788684aa3b68264483fb3b2288a693bd2d7d5eff338008eec4e31589c9a9bbf",
+  "historical_audit_lf_sha256": "d250036a6365ad5369370fc27413172fc0f015ec2c5b25d311b2c655f02e76c5",
+  "ported_sources": {
+    "README_ROCM.md": {
+      "historical_sha256": "6edd32ee4e6aff0fc2b1bce14cb0225c36374b9f01bc2123fa307e36d7b2e36e",
+      "public_sha256": "3f61ed1c2ed8603f697242397fbb56384caa802de4d9df3978f62f9319d99cd1"
+    },
+    "bench_rocm.py": {
+      "historical_sha256": "e476050e3dabf95cd65105429f9b4695146c096d1abbfc8b21fb1ff457103f4b",
+      "public_sha256": "4a3865b5f361731b500684283e6ffef7381f64551dc418af2b0885878b311ddb"
+    },
+    "check_rocm.py": {
+      "historical_sha256": "4ca89b93ddc61511a5a6914eede7e78f4bbfb3d3ed7dc27c64c6a5fb6382cdd3",
+      "public_sha256": "2dacb5dcb7621acbf59e8c31a1b72b04a3efe2694ab71cd762ead7dc9e9dfa8c"
+    },
+    "local_arena.py": {
+      "historical_sha256": "c2d34710699389f7cdbef5ae903dc4cb332f3b99fce369266234f912c2ddc364",
+      "public_sha256": "76938d988cc99e777618d2dacd3068d94b25ea8b408fdc36e8e8a0844fe5d013"
+    },
+    "mobius_and_t0d2.py": {
+      "historical_sha256": "0b16a16f6fdbe91621309d9c5b3fd0cbc1899c2a58f066415ef940bd3052beb1",
+      "public_sha256": "a7ab7596e11c8adf9952e2a01338be59af1ae056b03f3bd42b778a3bcd5c855d"
+    },
+    "rocm_kernels.py": {
+      "historical_sha256": "b8b956659a6f774f1d1fa0797b0519348db6c44d2950584079f93ad46fa7a247",
+      "public_sha256": "0135601c82749f243506560e8002b474b315581781cae15afa6345816fac25d1"
+    },
+    "run_mobius_t0d2.py": {
+      "historical_sha256": "1f8fe5a1a389f3ca3829516e18393d73f9616e5fc4f0698bdbf67f400190dd0c",
+      "public_sha256": "b22ad9d36067b183bf5ecb5ac17e94e71517f67b1c53395f53878454536cfe45"
+    }
+  }
+}

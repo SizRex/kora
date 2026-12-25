@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import argparse
 import json
+from contextlib import redirect_stdout
 import os
 import sys
 import time
 from pathlib import Path
 
-os.environ["CUDA_VISIBLE_DEVICES"] = ""
+for key in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES"):
+    os.environ[key] = ""
 
 import torch
 import torch.nn.functional as F
@@ -123,8 +126,8 @@ def check_decode_parity(model):
     return max_h, top_match, x.size(1)
 
 
-def check_two_step_grad_liveness(arm_name):
-    model = v26_arms.build_v26_model(arm_name)
+def check_two_step_grad_liveness(arm_name, **options):
+    model = v26_arms.build_v26_model(arm_name, **options)
     opt = v26_optim.build_v26_optimizer(model, torch.device("cpu"))
     v26 = model.v26_flags
     model.train()
@@ -195,9 +198,9 @@ def check_two_step_grad_liveness(arm_name):
     return len(seen_nonzero), len(list(model.parameters())), dead_new, j4_ratio
 
 
-def check_p4_targeted_grad():
-    # Construct a sequence with a guaranteed canonical-only repeat (" the" vs "The")
-    m = v26_arms.build_v26_model("P4_CanonMatch")
+def check_p4_targeted_grad(**options):
+    # Construct a sequence with a guaranteed canonical-only repeat.
+    m = v26_arms.build_v26_model("P4_CanonMatch", **options)
     kappa = m.pointer.kappa
     # Find two distinct tokens in same canonical class
     buckets = {}
@@ -252,8 +255,34 @@ def check_unit_guards():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--tokenizer", type=Path, help="Pinned Wave 10 tokenizer.json")
+    source.add_argument("--cache-root", type=Path, help="Directory holding current_256.json or index.json")
+    source.add_argument("--synthetic-kappa", action="store_true", help="Test mechanics without the real vocabulary")
+    parser.add_argument("--out", default="audit_v26_cpu.json", help="JSON report path or - for stdout")
+    args = parser.parse_args()
+    torch.set_num_threads(2)
+    if args.synthetic_kappa:
+        print("WARNING: synthetic kappa. Real tokenizer identity and historical kappa SHA-256 checks skipped.",
+              file=sys.stderr, flush=True)
+    try:
+        path = None if args.synthetic_kappa else (args.tokenizer or v26_arms.find_arena_tokenizer(args.cache_root))
+        _, classes, sha = v26_arms.build_kappa_table(path, synthetic=args.synthetic_kappa)
+    except (OSError, KeyError, ValueError) as exc:
+        parser.error(str(exc))
+    with redirect_stdout(sys.stderr if args.out == "-" else sys.stdout):
+        report = audit(tokenizer_path=path, synthetic_kappa=args.synthetic_kappa)
+    report["kappa"] = dict(synthetic=args.synthetic_kappa, classes=classes, sha256=sha)
+    payload = json.dumps(report, indent=2, allow_nan=False)
+    if args.out == "-":
+        print(payload)
+    else:
+        Path(args.out).write_text(payload + "\n", encoding="utf-8")
+
+
+def audit(**options):
     t0 = time.perf_counter()
-    torch.set_num_threads(min(8, os.cpu_count() or 4))
     ref_m = v26_arms.build_v26_model("V25_Base")
     ref_census = v25_arms.v25_census(ref_m)
     g = torch.Generator().manual_seed(123)
@@ -284,7 +313,7 @@ def main():
     }
 
     for name in ARMS_TO_AUDIT:
-        m = v26_arms.build_v26_model(name)
+        m = v26_arms.build_v26_model(name, **options)
         c = v25_arms.v25_census(m)
         fl = count_flops(m, x16)
         mkv, ckv = kv_bytes(m)
@@ -311,7 +340,7 @@ def main():
 
         opt = v26_optim.build_v26_optimizer(m, torch.device("cpu"))
         muon_n = sum(len(grp["params"]) for grp in opt.muon.param_groups)
-        nz, tot_p, dead_new, j4_ratio = check_two_step_grad_liveness(name)
+        nz, tot_p, dead_new, j4_ratio = check_two_step_grad_liveness(name, **options)
         assert not dead_new, f"{name} dead new params after 2 steps: {dead_new}"
 
         rec = dict(
@@ -336,15 +365,12 @@ def main():
             flush=True,
         )
 
-    report["p4_targeted"] = check_p4_targeted_grad()
+    report["p4_targeted"] = check_p4_targeted_grad(**options)
     report["unit_guards"] = check_unit_guards()
     report["elapsed_s"] = round(time.perf_counter() - t0, 2)
-    out = _HERE / "audit_v26_cpu.json"
-    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print(
-        f"\nALL {len(ARMS_TO_AUDIT)}/23 KORA V2.6 ARMS PASSED CPU STAGE-0 AUDIT in {report['elapsed_s']}s -> {out}",
-        flush=True,
-    )
+    print(f"ALL {len(ARMS_TO_AUDIT)}/23 KORA V2.6 ARMS PASSED CPU STAGE-0 AUDIT in {report['elapsed_s']}s",
+          flush=True)
+    return report
 
 
 if __name__ == "__main__":

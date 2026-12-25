@@ -920,6 +920,41 @@ class ReportsV25:
         data.log(stage, detail)
 
 
+def validation_ids(val):
+    return {key: [f"{key}-{i}-" + hashlib.sha256(np.asarray(doc, dtype="<u2").tobytes()).hexdigest()
+                  for i, doc in enumerate(docs)] for key, docs in val.items()}
+
+
+def checked_documents(a, b, domain):
+    """Refuse reordered IDs or different all-token / rare-token denominators before drawing."""
+    ids_a, ids_b = a.get("document_ids"), b.get("document_ids")
+    x = np.asarray(a["domains"][domain]["by_document"], dtype=np.float64)
+    y = np.asarray(b["domains"][domain]["by_document"], dtype=np.float64)
+    if (x.ndim != 2 or x.shape != y.shape or x.shape[1] != 4 or len(x) == 0
+            or not np.isfinite(x).all() or not np.isfinite(y).all()
+            or np.any(x[:, 1] <= 0) or not np.array_equal(x[:, 1::2], y[:, 1::2])
+            or ids_a != ids_b or (ids_a is not None and len(ids_a.get(domain, [])) != len(x))):
+        raise ValueError(f"{domain}: validation IDs, order or byte denominators differ")
+    return x, y
+
+
+def validate_preload(results, contract):
+    if not isinstance(results, dict) or not results:
+        raise ValueError("preload requires a nonempty results.json")
+    for key, row in results.items():
+        name, _ = v25_arms.resolve_arm("F0" if key == "F0r" else key)
+        train = row.get("train", {})
+        if (row.get("run_contract") != contract or row.get("token") != key or row.get("canonical") != name
+                or row.get("init_seed") != (9059 if key == "F0r" else contract["seed"])
+                or row.get("document_ids") != contract["validation_ids"]
+                or any(train.get(k) != contract[k] for k in ("steps", "tokens", "schedule_sha"))
+                or set(row.get("benchmarks", {})) != set(contract["benchmarks"])):
+            raise ValueError(f"{key}: incompatible or incomplete preload. Use the same code, data and training settings.")
+        for domain in (*data.MIX, "wiki"):
+            checked_documents(row, row, domain)
+    return results
+
+
 def paired_bootstrap_vs_ref(results: dict, ref_name: str, draws: int = 5000, seed: int = 4829) -> dict:
     if ref_name not in results:
         return {}
@@ -931,8 +966,7 @@ def paired_bootstrap_vs_ref(results: dict, ref_name: str, draws: int = 5000, see
         rng = np.random.default_rng(seed)
         deltas = np.zeros(draws, dtype=np.float64)
         for dom, weight in (("en", 0.45), ("cosmo", 0.30), ("code", 0.25)):
-            a_arr = np.asarray(ref["domains"][dom]["by_document"], dtype=np.float64)
-            b_arr = np.asarray(row["domains"][dom]["by_document"], dtype=np.float64)
+            a_arr, b_arr = checked_documents(ref, row, dom)
             b_a, n_bytes = a_arr[:, 0], a_arr[:, 1]
             b_b = b_arr[:, 0]
             idx = rng.integers(0, len(b_a), size=(draws, len(b_a)))
@@ -944,7 +978,9 @@ def paired_bootstrap_vs_ref(results: dict, ref_name: str, draws: int = 5000, see
             vs=ref_name,
             delta=float(row["weighted_bpb"] - ref["weighted_bpb"]),
             ci95=[float(lo), float(hi)],
+            # Legacy field name retained for consumers of the published bootstrap schema.
             p_better=float((deltas < 0).mean()),
+            bootstrap_wins=int((deltas < 0).sum()), draws=draws,
             domain_delta={
                 k: float(row["domains"][k]["bpb"] - ref["domains"][k]["bpb"])
                 for k in ("en", "cosmo", "code", "wiki")
@@ -1004,13 +1040,17 @@ def run(a, work: Path, reports: ReportsV25):
         bootstrap_draws=data.DRAWS,
         packages={name: importlib.metadata.version(name) for name in ("tokenizers", "numpy")},
     )
-    data.save(work / "manifest.json", meta)
+    contract = dict(source_sha=reports.sha, cache_digest=meta["cache_sha256"], mib=a.mib,
+                    schedule_sha=schedule.sha256, steps=schedule.steps, tokens=schedule.tokens,
+                    seed=a.seed, batch=a.batch, compile=a.compile, dispatch=a.dispatch, turbo=a.turbo,
+                    torch=str(torch.__version__), packages=meta["packages"], validation_ids=validation_ids(val),
+                    benchmarks=sorted(tasks) if tasks else [])
+    meta["run_contract"] = contract
     results = {}
     if a.preload_results:
         pre = json.loads(Path(a.preload_results).read_text(encoding="utf8"))
-        for k, v in pre.items():
-            if v.get("train", {}).get("schedule_sha") == schedule.sha256:
-                results[k] = v
+        results = validate_preload(pre, contract)
+    data.save(work / "manifest.json", meta)
     ref_name = "F0" if "F0" in results else a.models[0]
     for token in a.models:
         arm_seed = 9059 if token == "F0r" else a.seed
@@ -1043,6 +1083,8 @@ def run(a, work: Path, reports: ReportsV25):
                 scores[key] = v11_eval.benchmark(m, key, items, dev, bs=a.batch)
         metrics.update(
             token=token,
+            run_contract=contract,
+            document_ids=contract["validation_ids"],
             canonical=canon,
             init_seed=arm_seed,
             census=cen,
@@ -1064,8 +1106,13 @@ def run(a, work: Path, reports: ReportsV25):
                 code=v["domains"]["code"]["bpb"],
                 wiki=v["domains"]["wiki"]["bpb"],
                 tok_s=v["train"]["tok_s"],
+                all_tok_s=v["train"]["all_tok_s"],
+                steps=v["train"]["steps"],
+                tokens=v["train"]["tokens"],
                 seconds=v["train"]["seconds"],
                 dispatch=v["train"]["dispatch"]["path"],
+                peak_vram_bytes=v["peak_vram_bytes"],
+                peak_reserved_bytes=v["train"]["peak_reserved_bytes"],
                 peak_vram_gib=v["peak_vram_bytes"] / 1024**3,
                 ci_vs_ref=ci.get(k),
                 benchmarks=v["benchmarks"],

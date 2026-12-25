@@ -18,6 +18,7 @@ import traceback
 sys.dont_write_bytecode = True
 import torch
 
+import arena_cache
 import attention_pass3 as att
 import check_rocm_pass3 as c
 import rocm_copy_pass3 as cp
@@ -155,11 +156,13 @@ def run(s, name):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", default=list(f.MODELS), choices=f.MODELS)
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
+    s = f.schedule()
     f.prepare_device()
     c.static()
     c.canary()
-    s = f.schedule()
     for name in args.models:
         run(s, name)
 
@@ -169,6 +172,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

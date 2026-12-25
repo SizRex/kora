@@ -88,4 +88,8 @@ def verify():
 
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
+    missing = [name for name in ("SHA256SUMS.txt", *sorted(EXPECTED)) if not (ROOT / name).is_file()]
+    if missing:
+        sys.exit(f"Missing {missing[0]}. Extract the entire CPU ZIP or follow README.md "
+                 "'Reproducing the CPU audit' (native_cpu.cmd, then check_v10_cpu.py --require-native --package).")
     verify()

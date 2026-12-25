@@ -1,6 +1,6 @@
 # Kora-150M-RLVR
 
-Step 8 trains the 189,108,388-parameter Kora-150M-Instruct policy on executable Python tasks and checkable math. The SFT model is the fixed reference. The release includes an offline CPU audit, a guarded existing-session launcher, two rollout engines, and a paired evaluation.
+Step 8 trains the 189,108,388-parameter Kora-150M-Instruct policy on executable Python tasks and checkable math. The SFT model is the fixed reference. The repository includes CPU audit scripts, an existing-session launcher, two rollout engines and an [aggregate comparison](../benchmarks/kora_150m_rlvr_comparison.json).
 
 The local layout uses this directory beside `kora_150m/` and `kora/kora_rs/`. A sibling `kora_rs/` also works. The launcher bundles only the required source files. It never uploads local weights or a training corpus.
 
@@ -19,6 +19,26 @@ The CPU report (`audit.json`) covers the exact source inventory, full-size synth
 The audit also unpacks the source bundle into a temporary directory, imports modules in isolation, runs the native simulator tests there and compares microbatch gradients with a whole-batch NLL oracle.
 
 The small end-to-end fixture first fits a synthetic policy to two competing answers. Native generation draws the actual responses. The math verifier grades them, the trainer runs an update, and the exported checkpoint is read by PyTorch and both native CPU paths. Its pass rate is a software check. It conveys no information about trained-model accuracy.
+
+## Reconstructing the RLVR inputs
+
+From this directory, download the **Instruct BF16** image from [v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0). Run the [CPU extractor](../kora_150m/restore_instruct.py) with a new destination. It checks the complete image, the payload and tokenizer digests, loads all model entries strictly, then requires a byte-identical KORA1 round-trip.
+
+```powershell
+python -B ../kora_150m/restore_instruct.py kora-150m-instruct-bf16.bin --out runs/recovered/sft
+```
+
+The resulting `model_bf16.pt` and `tokenizer.json` are inputs for a **new** run. Make them available at the worker's SFT directory under the mounted Drive before a live launch. The tokenizer SHA-256 is `e23b53f061b4ddd92e730108df0cd8ad8f5af23b307e90e67c87decd109d9833`. Re-serialization changes the PyTorch container hash. The original SFT export digest in the RLVR header was `b0642477cc09b34d6797f8a52f3655a61ac81dd1cede8f47477d252cc468ce2f`. A reconstructed export cannot authenticate an old optimizer checkpoint.
+
+## Released RLVR settings
+
+This **offline plan** matches all 34 settings in the [training summary](../benchmarks/kora_150m_rlvr_summary.json). The historical source bundle was `e3c856e7f59ac189a9b452b1e6256d0748d2af6b2f68267a7debc14545c2831c`. The public bundle has a separate fingerprint. A matching plan does not reproduce the original sampled rollouts.
+
+```powershell
+python -B run_kora_rlvr.py --run-id rlvr_repro --keep-forever --dry-run --cuda-arch 120 --rollout-engine kora-rs --batch 64 --steps 120 --prompts 8 --group-size 8 --max-tokens 320 --micro-batch 8 --epochs 1 --code-fraction 0.6 --lr 5e-6 --beta 0.08 --sft-anchor 0.02 --mtp-anchor 0.02 --workers 8 --gsm8k-eval 0
+```
+
+The generic G4 example below differs in ten fields. The release used 120 steps, 320 response tokens, microbatch 8, one epoch, 60% code, learning rate 5e−6, beta 0.08, SFT anchor 0.02, eight workers and all 1,319 GSM8K items. The example uses 200, 256, 4, two, 50%, 1e−5, 0.015, 0, four and a sample of 256 respectively. See [the release model card](../MODEL_CARD.md) for the noncommercial training-source notice.
 
 ## Existing-session commands
 
@@ -83,7 +103,7 @@ The worker uses installed Python packages and Rust when available. On a fresh ru
 | [GSM8K main](https://huggingface.co/datasets/openai/gsm8k) | train | 7,473 | 1 | MIT |
 | [NuminaMath-CoT](https://huggingface.co/datasets/project-numina/NuminaMath-CoT) | train | 859,494 | 5 | Apache 2.0 |
 
-The training inventory totals 1,351,528 rows. KodCode has a noncommercial license. The `use_with_caution` split, MBPP prompt and test splits, GSM8K test, and NuminaMath test are outside the training allowlist.
+The training inventory totals 1,351,528 rows. The released RLVR policy enabled KodCode-V1, revision `97d81f0695ddd7c5c02bfe16436db9a17a4a21e5`, by Zhangchen Xu, Yang Liu, Yueqin Yin, Mingyuan Zhou and Radha Poovendran, under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The adapter filters and reformats tasks. At least 267 of the 731 code pool items came from KodCode because the two MBPP splits contain at most 464 items. Per-source rollout counts are unavailable. The `use_with_caution` split, MBPP prompt and test splits, GSM8K test, and NuminaMath test are outside the training allowlist.
 
 The bounded cloud pool defaults to at most 512 accepted tasks per split and at most 20,000 inspected rows per split. It streams selected Parquet columns through Kora's range reader. The exact accepted count can only be measured on the data. The split report separates duplicates, unsupported inputs, contamination, reference failures and accepted tasks. Prompt sampling balances code and math by default.
 

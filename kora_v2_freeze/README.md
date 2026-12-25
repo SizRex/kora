@@ -2,7 +2,15 @@
 
 This CPU release packages five controlled ablations for one existing G4 session. The central comparisons are E1 minus E0 for the optimizer and positional encoding, then E2, E3 and E4 against E1 for the online memory, sliding windows and joint draft. Lower bits per byte (BPB) is better.
 
-**Scope of the evidence.** The included audit (`audit.json`) uses generated documents, fixed synthetic examples and offline fault injection. It consumed 0 CU. The package contains no corpus, credentials, weights or measured G4 results. G4 throughput, quality and draft acceptance must be measured on the assigned device. Synthetic timings include CPU diagnostics and can overlap other local CPU work.
+**Scope of the evidence.** The generated CPU audit (`audit.json`) uses generated documents, fixed synthetic examples and offline fault injection. It consumed 0 CU. The package contains no corpus, credentials, weights or measured G4 results. G4 throughput, quality and draft acceptance must be measured on the assigned device. Synthetic timings include CPU diagnostics and can overlap other local CPU work.
+
+## Fresh clone
+
+From this directory follow [Reproduce the offline release](#reproduce-the-offline-release) first. The build uses two CPU environments and creates native.json, flex28.json, training.json, synthetic fixtures, audit.json, SHA256SUMS.txt and ByteJEPA-Kora-v3-MoE-Freeze-CPU.zip. The Git tree and v0.1.0 assets do not include this generated CPU package.
+
+## Extracted CPU ZIP or completed build
+
+Extract the full generated ZIP in its own directory, or stay in the completed build directory. Run the offline verifier and preview below before considering an assigned G4. For an unopened archive, pass its path to verify_v11.py with --reproducible.
 
 ## Run on an existing G4
 

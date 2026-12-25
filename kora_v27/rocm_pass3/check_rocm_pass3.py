@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import torch
 from torch.utils._python_dispatch import TorchDispatchMode
 
+import arena_cache
 import check_rocm as checks
 import rocm_fast_pass3 as fast
 import rocm_kernels as p2lib
@@ -27,8 +28,8 @@ checks.torch = torch
 SHAPES = {2: 64, 6: 1024, 12: 1024}
 
 
-def static():
-    base = kernels.baseline()
+def static(*, sources_only=False):
+    base = kernels.pass2_sources()[0] if sources_only else kernels.baseline()
     bounds = checks.static_bounds()
     for b, t in SHAPES.items():
         n = b * t
@@ -776,8 +777,8 @@ def single(s, name, preset, b, *, accum=1, draws=None, force=None):
 
 def guard_case(name, b, presets):
     static()
-    device = fast.prepare_device()
     s = fast.schedule()
+    device = fast.prepare_device()
     results = dict(
         device=device,
         shape=[b, SHAPES[b]],
@@ -853,8 +854,8 @@ def guard_case(name, b, presets):
 
 def compare_batches(name, preset):
     static()
-    device = fast.prepare_device()
     s = fast.schedule()
+    device = fast.prepare_device()
     canary()
     # Match the interleaved two B6 dropout streams exactly, including the
     # pointer draws. Otherwise a single rand(12,...) changes the experiment.
@@ -917,7 +918,9 @@ def main():
     parser.add_argument("--presets", nargs="+", default=["eager", "strict", "p2", "p3"])
     parser.add_argument("--out")
     parser.add_argument("--batch-parity", choices=("eager", "strict", "p2", "p3"))
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     if args.batch_parity:
         compare_batches(args.model, args.batch_parity)
         return

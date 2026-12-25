@@ -1,6 +1,6 @@
 # Kora-150M
 
-`Kora-150M` is an autoregressive English + Python + Math decoder with a `2,048`-token context window, using the `kora-150m-v1` checkpoint format. Trained from scratch on **10B tokens** on a **single Google Colab A100-80GB GPU** (~41.5 hours pretraining + 35 minutes SFT).
+`Kora-150M` is an autoregressive English + Python + Math decoder with a `2,048`-token context window, using the `kora-150m-v1` checkpoint format. Trained from scratch on **10B tokens** on a **single Google Colab A100-80GB GPU** (reported durations of ~41.5 hours pretraining and 35 minutes SFT, raw timing logs unavailable).
 
 See [`costs.csv`](costs.csv) for exact parameter and FLOP counts across presets, and [`hf_manifest.json`](hf_manifest.json) for all 18 training datasets and 9 evaluation sets.
 
@@ -30,8 +30,8 @@ Standard preset flags:
 ```
 
 - **Backbone:** 16 layers, `d=768`, GQA `12 Q / 4 KV` heads (`head_dim=64`), SwiGLU `ff=2560`, RoPE `θ=50,000`, tied byte-level `BPE-32,768` tokenizer with isolated digits and 8 control tokens.
-- **Static Engram:** deterministic bigram and trigram hash tables (`65,536 × 64`) injected at layers 2 and 12 (0-indexed), cleanly reset on document BOS boundaries.
-- **SharedSemBank:** `4` Product-Key heads (`128 × 128` grid, `128`-dim values) shared across layers 4, 8, and 12. Top-4 normalized cosine addresses per head; EMA load-balancing bias affects routing selection only (75% local reader load + 25% shared bank load), never distorting read weights (`0.00%` dead slots).
+- **Static Engram:** a `262,144 × 64` bigram table and a `131,072 × 64` trigram table, both reused at layers 2 and 12 (0-indexed), cleanly reset on document BOS boundaries.
+- **SharedSemBank:** `4` Product-Key heads (`128 × 128` grid, `128`-dim values) shared across layers 4, 8, and 12. Top-4 normalized cosine addresses per head; EMA load-balancing bias affects routing selection only (75% local reader load + 25% shared bank load), never distorting read weights.
 - **DepthRoute:** cross-layer residual value shortcut (`V0`) and periodic RMS-normalized depth aggregation every 4 layers.
 - **Single CopyDoc + Witness + ConfidenceGuard:** causal in-document pointer using key `h_{s-1}` for observed token `x_s` (`s ≤ t`), Witness alignment boost on consecutive matches, and `ConfidenceGuard` conditioned on detached `log p_max` of the base LM head. Trained with exact chunked mixture loss `(1 - λ) P_LM(y) + λ Σ_s α_s 1[x_s = y]` without materializing full `[B, T, V]` tensors in autograd.
 - **MTP (`k=1`):** lightweight 1-step draft block predicting `x_{t+2}` from `h_t` and `x_{t+1}` with full transactional KV/CopyDoc/Witness rollback on rejected proposals (`86.6%–90.3%` bit-exact acceptance on trained checkpoints).
@@ -94,29 +94,33 @@ python -B -u check_kora_cpu.py
 
 Runs 38 verification groups covering causality (`0.0` future/BOS leakage), FlexAttention vs SDPA (`max diff 4.77e-7`), KV/MTP cache parity (`≤ 7.63e-6`), chunked mixture gradients (`≤ 2.91e-7`), 450 bit-exact speculative rollback checks, checkpoint resume parity, and supervisor/monitor fault injection.
 
+The 13-gram list above does not cover GSM8K or WikiText. The pretraining blends include 3% and 5% Wikipedia. RLVR adds GSM8K exclusions later. Shared content hashes and a zero group-overlap count cannot rule out cross-source repetition, short questions or paraphrases. The [manifest](hf_manifest.json) pins 18 training revisions. Nine evaluation listings are unversioned, and MetaMathQA has no tree in the manifest, so its Parquet listing is resolved live. A future data release needs the exact shard inventory, hashes, ordering, retained/rejected counts and cross-stage overlap checks.
+
 ### Pretraining, SFT, Evaluation & Local Chat
+
+The following launch recipe reflects the released Base and Instruct headers, including compilation and B32×A2 for both stages. Use an existing assigned runtime and set `CFG` and `SID`. Set `BASE_EXPORT` and `SFT_EXPORT` to the full remote paths of the respective `model_bf16.pt` files under `/content/`. Exact data replay remains subject to the manifest limitations above. For an existing release file see [reconstructing the RLVR inputs](../kora_rlvr/README.md#reconstructing-the-rlvr-inputs).
 
 ```bash
 # 1. Verify all 27 HF streams
-python -B run_kora_150m.py --config $CFG --session $SID --keep-forever --execute --probe-sources
+python -B run_kora_150m.py --config "$CFG" --session "$SID" --keep-forever --execute --probe-sources
 
 # 2. Benchmark micro-batch / CE-chunk / compile throughput
-python -B run_kora_150m.py --config $CFG --session $SID --keep-forever --execute --probe-speed
+python -B run_kora_150m.py --config "$CFG" --session "$SID" --keep-forever --execute --probe-speed
 
 # 3. 10B WSD pretraining with Drive mirroring and immutable plateau snapshots
-python -B run_kora_150m.py --config $CFG --session $SID --keep-forever --execute \
-  --stage pretrain --target-tokens 10003415040 --micro-batch 32 --grad-accum 2 \
+python -B run_kora_150m.py --config "$CFG" --session "$SID" --keep-forever --execute \
+  --stage pretrain --target-tokens 10003415040 --compile --micro-batch 32 --grad-accum 2 \
   --ce-chunk 2048 --attn auto --tok-mib 256 \
   --plateau-snapshots 2976907264 8502902784 --sync-dir /content/drive/MyDrive/Kora-150M
 
 # 4. Phase C SFT
-python -B run_kora_150m.py --config $CFG --session $SID --keep-forever --execute \
-  --stage sft --init /content/drive/MyDrive/Kora-150M/<run>/pretrain/model_bf16.pt \
+python -B run_kora_150m.py --config "$CFG" --session "$SID" --keep-forever --execute \
+  --stage sft --init "$BASE_EXPORT" --compile --micro-batch 32 --grad-accum 2 --ce-chunk 2048 \
   --sft-target-tokens 100663296 --optimizer muon --lr 0.0001 --base-anchor 0.12 --mtp-weight 0.10
 
 # 5. Full 10-benchmark evaluation (Linux libseccomp2 sandbox for HumanEval / MBPP)
-python -B run_kora_150m.py --config $CFG --session $SID --keep-forever --execute \
-  --stage eval --weights <model_bf16.pt> --eval-chat \
+python -B run_kora_150m.py --config "$CFG" --session "$SID" --keep-forever --execute \
+  --stage eval --weights "$SFT_EXPORT" --eval-chat \
   --tasks arc_easy arc_challenge hella piqa boolq lambada wiki human mbpp speed --spec
 
 # 6. Local Python chat (or use ../kora_rs for 6x–18x faster native Rust/CUDA inference)

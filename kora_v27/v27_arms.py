@@ -121,6 +121,12 @@ ALIASES.update({name: name for name in ARM_SPECS})
 
 
 def resolve_v27_arm(token: str) -> tuple[str, frozenset[str]]:
+    # Round-trip canonical result keys through the same flag validation as CUSTOM.
+    if token.startswith("V27_") and token not in ALIASES:
+        resolved = resolve_v27_arm("CUSTOM:" + token[4:].replace("_", "+"))
+        if resolved[0] != token:
+            raise ValueError(f"noncanonical result key: {token!r}")
+        return resolved
     if token in ALIASES:
         canon = ALIASES[token]
         flags = frozenset(ARM_SPECS[canon])

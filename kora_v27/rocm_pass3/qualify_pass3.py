@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 
+import arena_cache
 from bench_rocm import WindowsMemory
 from rocm_kernels_pass3 import ROOT, WORK, build_id, check, dump, engine_hash
 from status_pass3 import windows_status
@@ -59,14 +60,70 @@ def execute(args):
             p.wait(timeout=15)
 
 
+def cpu_checks(args):
+    """No device queries, GPU workers or qualified.json in this path."""
+    os.environ.update(HIP_VISIBLE_DEVICES="", ROCR_VISIBLE_DEVICES="", CUDA_VISIBLE_DEVICES="")
+    import torch
+
+    torch.set_num_threads(2)
+    import bench_rocm
+    import check_rocm_pass3
+    import contracts_pass3
+    import rocm_kernels_pass3 as kernels
+
+    kernels.check_prototypes()
+    src, _, abi = kernels.pass2_sources()
+    print(f"PASS Pass 2 source manifest ({len(src['source_sha256'])} files, "
+          f"{len(src['matched_dream_sources'])} v11 dependencies), ABI {len(abi)} + {len(kernels.ABI)} kernels")
+    bench_rocm.imports()
+    torch.set_num_threads(2)
+    import mobius_and_t0d2
+    import profile_rocm
+    import run_mobius_t0d2
+
+    check_rocm_pass3.static(sources_only=True)
+    print("PASS Wave 8 imports and static bounds")
+    if args.cache_root is not None:
+        for mib in arena_cache.SCHEDULES:
+            s = contracts_pass3.f.schedule(mib, args.cache_root)
+            print(f"PASS {mib} MiB schedule {s.sha256} ({s.steps} steps, {s.tokens} targets)")
+    for name in contracts_pass3.f.MODELS:
+        result = contracts_pass3.contract(name)
+        print(f"PASS {name} contract: {result['parameters']} stored, {result['active']} active")
+    if args.rebuild:
+        previous = kernels.baseline(rebuild=True)
+        current = kernels.build(rebuild=True)
+        print("PASS Pass 2 ELF and", previous["object_origin"], "SHA-256", previous["object"]["sha256"])
+        print("PASS Pass 3 ELF and local SHA-256", current["sha256"])
+    check(not torch.cuda.is_initialized(), "unexpected device initialization")
+    print("PASS CPU only. Hardware qualification and trajectories require a separate run.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--resume", action="store_true", help="reuse complete guards with the same build and engine"
     )
+    parser.add_argument("--cpu-only", action="store_true", help="Source, ABI, import and model checks without GPU")
+    parser.add_argument("--rebuild", action="store_true", help="Offline synthesis and verification of both code objects")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
+    if args.cpu_only:
+        if args.resume:
+            parser.error("--resume is only for hardware qualification")
+        try:
+            cpu_checks(args)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+        return
+    if not os.environ.get("HIP_VISIBLE_DEVICES") or not os.environ.get("ROCR_VISIBLE_DEVICES"):
+        parser.error("Use --cpu-only for offline checks. Hardware qualification requires visible gfx1100 device 0.")
+    import rocm_fast_pass3 as fast
+
+    fast.schedule(cache_root=args.cache_root)
     start = now()
-    execute(["rocm_kernels_pass3.py", "--build"])
+    execute(["rocm_kernels_pass3.py", "--rebuild" if args.rebuild else "--build"])
     execute(["contracts_pass3.py"])
     execute(["check_rocm_pass3.py"])
     engine = engine_hash()
@@ -103,11 +160,17 @@ def main():
         stage(
             WORK / f"batch_{name}_p3.json", ["check_rocm_pass3.py", "--model", name, "--batch-parity", "p3"]
         )
+    from bench_rocm_pass3 import verified_control
+
+    execute(["bench_rocm_pass3.py", "--models", "F0", "--presets", "p2", "--repeat", "1",
+             "--steps", "20", "--warmup", "4", "--out", str(WORK / "pass2_control.json")])
+    control_sha = verified_control()
     check(engine_hash() == engine, "code changed during qualification")
     dump(
         WORK / "qualified.json",
         dict(
-            build_id=build_id(), engine_hash=engine, start=start, finish=now(), windows=windows_status(start)
+            build_id=build_id(), engine_hash=engine, control_sha256=control_sha,
+            start=start, finish=now(), windows=windows_status(start)
         ),
     )
     print("Qualified", engine, flush=True)

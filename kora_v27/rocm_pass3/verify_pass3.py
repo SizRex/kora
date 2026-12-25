@@ -19,6 +19,7 @@ if "--leak" in sys.argv:
         os.environ[key] = "1"
 import torch
 
+import arena_cache
 import bench_rocm_pass3 as bench
 import check_rocm_pass3 as c
 import rocm_fast_pass3 as f
@@ -317,12 +318,14 @@ def main():
     parser.add_argument("--leak", action="store_true")
     parser.add_argument("--trajectory", action="store_true")
     parser.add_argument("--b12", action="store_true")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     check(args.trajectory or args.leak or args.b12, "choose --leak, --trajectory or --b12")
+    s = f.schedule()
     print(f.prepare_device())
     c.static()
     c.canary()
-    s = f.schedule() if args.trajectory or args.b12 else None
     for name in args.models:
         if args.leak:
             leak_test(name)
@@ -337,6 +340,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

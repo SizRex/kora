@@ -1,6 +1,7 @@
 """Local hardware qualification for the optional native GPU backend."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,11 @@ ROOT = audit.ROOT
 TARGET = ROOT / "target"
 WORK = (("b1", 1, 64, False), ("spec", 1, 64, True), ("b32", 32, 384, False))
 LOCK = "820362b0b099406a3617909775da1be2d60f7c17fe36784311168e6b9fa2c669"
+
+
+def lock_digest():
+    """Compare the Git representation even in a Windows autocrlf checkout."""
+    return hashlib.sha256((ROOT / "Cargo.lock").read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def write(path, data):
@@ -48,10 +54,12 @@ def measured(argv):
         clock.close()
 
 
-def time_case(exe, model, case, profile=None, repeats=3):
+def time_case(exe, model, case, profile=None, repeats=3, prompt=None):
     key, batch, tokens, spec = case
     argv = [exe, "bench", "--device", "vulkan", "--model", model, "--batch", str(batch),
             "--max-tokens", str(tokens), "--repeat", str(repeats)]
+    if prompt is not None:
+        argv.extend(["--prompt", prompt])
     if spec:
         argv.append("--spec")
     if profile:
@@ -149,7 +157,7 @@ def main():
     args = parser.parse_args()
     TARGET.mkdir(exist_ok=True)
     prior = json.loads((ROOT/"audit_vulkan.json").read_bytes())
-    audit.check(audit.digest(ROOT/"Cargo.lock") == LOCK, "lockfile changed")
+    audit.check(lock_digest() == LOCK, "lockfile changed")
     if args.qualify:
         qualify(args.exe.resolve(strict=True), args.models.resolve(strict=True), args.out)
         return

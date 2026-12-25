@@ -6,23 +6,23 @@ Kora is an independent project: an original family of small language models plus
 
 ## At a glance
 
-- **Beats a standard Transformer of the same active size.** About 10% lower bits per byte than a matched Llama/Qwen-style Transformer on 131.8M tokens (0.9338 vs 1.0377), at 13.36% fewer FLOPs per token.
+- **G4 arena result.** At 131.8M targets and 60.31M active parameters including the draft, sparse Kora E1 scored 0.93385 vs 1.03772 Mix BPB for a dense Transformer. Its main matrix and CanonConv count was 13.36% lower.
 - **Ships real weights.** Kora-150M (Kora v1) was pretrained on 10B tokens, then instruction-tuned and RL-tuned. The RLVR model scores 15.24% HumanEval, 23.60% MBPP and 12.59% GSM8K pass@1.
-- **Fast on a consumer GPU.** `kora-rs` decodes Kora-150M at 4,946 tok/s (Q4_0) and 3,598 tok/s (Q8) on an RX 7900 XTX through pure-Rust Vulkan, with greedy output bit-identical to the CPU.
-- **Next: Kora v2.7.** 510M parameters, ~160M active per token. In small-scale arena runs on 65.83M tokens, its upgrades reach 0.9786 bits per byte: 0.0078 below Kora v2.6 (95% CI −0.0088 to −0.0068) and 11.56% below a standard Transformer trained on the same tokens, with no extra parameters, FLOPs or KV cache. One seed so far.
+- **Native inference.** On an RX 7900 XTX, Vulkan Pass 2 decoded trained RLVR weights at 4,946 tok/s (Q4_0) and 3,598 tok/s (Q8) with speculative decoding on one text prompt.
+- **Kora v2.7 in the small arena.** At 65.83M targets, one RX run reached 0.97862 validation Mix BPB, 0.00778 below v2.6 (95% document interval [−0.00881, −0.00677]) and 11.56% below the local Transformer. D1–D4 add no inference parameters, counted matrix FLOPs or nominal BF16 KV versus **v2.5** in this arena.
 
 | Version | Status | Size | Evidence |
 |---|---|---|---|
 | **Kora v1** (Kora-150M) | Shipped ([weights](https://github.com/SizRex/kora/releases/tag/v0.1.0)) | 189.1M parameters, dense | Full 10B-token pretraining, SFT and RLVR |
-| **Kora v2** | Architecture frozen | 510M total, ~152M–160M active (sparse MoE) | 60M-active arenas, 131.8M tokens |
-| **Kora v2.5** | Upgrade verified on two GPUs | Same budget as Kora v2 | 56.6M-active arenas, 65.83M tokens |
-| **Kora v2.7** | Arena leader, next to pretrain | Same budget as Kora v2 | 56.6M-active arena, 65.83M tokens, one seed |
+| **Kora v2** | Architecture frozen | Proposed 14-layer sparse MoE | 60M-active arenas, 131.8M tokens |
+| **Kora v2.5** | G4 and RX arena evaluations | 103.82M stored, 56.64M active | Separate 65.83M-token runs |
+| **Kora v2.7** | One-seed arena leader | Same 12-layer inference graph as v2.5 | RX validation on 65.83M targets |
 
 Kora v2.6, a lower learning-rate floor for the last 15% of training, was the stepping stone from v2.5 to v2.7. Kora v2 through v2.7 have not been pretrained at full size yet. Their evidence comes from controlled small-scale arenas.
 
 ## Kora vs a standard Transformer
 
-All runs train on the same 131.8M tokens with the same tokenizer, schedule, seed and GPU model (Colab G4 Blackwell). The baseline is a modern Llama/Qwen-style Transformer (GQA, RoPE, QK-Norm, SwiGLU) with the same 60.31M active parameters. Kora spends 13.36% fewer FLOPs per token (119.9M vs 138.4M). Lower bits per byte (BPB) is better.
+These separate G4 experiments share a tokenizer, packed example order, 131,761,154 valid targets and seed 4829. The Transformer uses GQA, RoPE, QK-Norm and SwiGLU. It and E1 each have 56,637,968 active main parameters plus a 3,672,704-parameter draft. E1 uses 119,924,866 vs 138,413,056 main matrix + CanonConv FLOPs/token (−13.36%). The count excludes routing overhead, memory traffic and training operations. Lower bits per byte (BPB) is better.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_vs_transformer_dark.svg">
@@ -38,33 +38,33 @@ All runs train on the same 131.8M tokens with the same tokenizer, schedule, seed
 | **Kora v2 sparse MoE**, joint MTP | 60.31M / 107.5M | **0.9338** | **−10.01%** | **0.6730** | 1.4001 | **0.6482** | 36.4% |
 | **Kora v2 sparse MoE**, no MTP (frozen design) | 56.64M / 103.8M | 0.9350 | −9.90% | 0.6767 | **1.3988** | 0.6506 | **39.8%** |
 
-- **Mix** averages English web text (45%), Cosmopedia (30%) and code (25%). **Wiki** is held out of training. **Repeat-Rare** scores rare tokens that already appeared earlier in the same document.
-- Parameter counts include the 3.67M multi-token-prediction (MTP) draft head, which the frozen design replaces with KoraFlash. ARC-Easy is raw accuracy; normalized, it is 36.5% for frozen Kora v2 and 33.0% for the Transformer.
+- **Mix** averages English web text (45%), Cosmopedia (30%) and code (25%). **Wiki** is a separate WikiText evaluation, excluded from the arena mixture. **Repeat-Rare** scores earlier repeats in those same documents. Group separation alone cannot exclude cross-source text overlap.
+- Parameter totals include the draft where present. The no-MTP row omits it. KoraFlash is a proposed separate drafter. ARC-Easy shows raw accuracy. Normalized accuracy is 36.5% for E4 and 33.0% for the Transformer.
 - FastWeight, a 16 KiB online memory, helps dense models but trailed plain MoE by 0.0017 BPB, so Kora v2 leaves it out.
-- **Equal wall-clock time:** when the Transformer finished its 131.8M tokens (477.6 s), Kora Dense + FastWeight had seen about 84.8M tokens and was already ahead (1.0299 vs 1.0566 validation BPB).
+- **Equal elapsed time, interpolated.** At 477.6 s, the Transformer had finished 131.8M targets and the dense FastWeight model had seen about 84.8M. Their probe BPBs were 1.0566 and 1.0299 respectively.
 
-The [research log](docs/RESEARCH_LOG.md) has the learning curves, every ablation with its 95% confidence interval, and the negative results.
+The [research log](docs/RESEARCH_LOG.md) gives the measured contrasts and limitations. Run `python -B benchmarks/replay.py` with NumPy to recompute the published document intervals without a corpus or accelerator. [Full-size figures](docs/README.md#diagrams) are available in both themes.
 
 ### Kora v2.7 upgrade, measured on 65.83M tokens
 
-These are separate, shorter runs: 256 MiB of text, or 65.83M tokens. Shorter training raises every model's BPB, so compare these numbers only with each other, not with the table above. Every model below trained on the local RX 7900 XTX with the same data, schedule and seed (4829) and was scored on the same held-out documents, so each step up the ladder is a paired comparison.
+This shorter RX 7900 XTX cohort uses 256 MiB, 65,830,590 valid targets, the same packed example order, seed 4829 and validation documents. The first three runs used ROCm Pass 2 and the last three Pass 3. Architectures, MTP, learning-rate schedules and numerical implementations vary. Interpret the ladder as an observed sequence on one device. The [Wave 8 controls](kora_v27/rocm_pass3/README_ROCM.md) and [Wave 10–11 instructions](kora_v27/README.md) describe their separate runners.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v27_benchmarks_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v27_benchmarks_light.svg">
-  <img alt="Kora v2.7 at 65.83M tokens: the paired RX 7900 XTX ladder from the standard Transformer (1.1066) to Kora v2.7 (0.9786 Mix BPB, -11.56%), learning curves, domain and benchmark gains, and Blackwell Pass 2 and ROCm Pass 3 training speeds" src="docs/diagrams/kora_v27_benchmarks_light.svg">
+  <img alt="One RX training seed, 65.83M targets. Validation Mix BPB fell from Transformer 1.1066 on Pass 2 to v2.7 0.9786 on Pass 3. The speed panel uses separate fixtures." src="docs/diagrams/kora_v27_benchmarks_light.svg">
 </picture>
 
 | 65.83M tokens, RX 7900 XTX | What changed | Mix BPB ↓ | vs Transformer |
 |---|---|---:|---:|
-| Standard Transformer | Llama/Qwen-style baseline, 60.31M parameters | 1.1066 | baseline |
-| Transformer + Kora optimizer | Kora's optimizer only | 1.0520 | −4.93% |
-| Kora v2 (frozen) | Kora architecture, 56.64M of 103.8M parameters active | 0.9961 | −9.98% |
-| Kora v2.5 | Three architecture and four training upgrades | 0.9905 | −10.49% |
-| Kora v2.6 | Lower learning-rate floor at the end of training | 0.9864 | −10.86% |
-| **Kora v2.7** | **Four training-dynamics fixes** | **0.9786** | **−11.56%** |
+| Standard Transformer · P2 | 56.64M main + 3.67M draft | 1.1066 | baseline |
+| Transformer + Kora optimizer · P2 | Same model with the D2 optimizer | 1.0520 | −4.93% |
+| Frozen Kora v2 · P2 | 56.64M active / 103.82M stored, no draft | 0.9961 | −9.98% |
+| Kora v2.5 · P3 | Wave 10 RX rerun | 0.9905 | −10.49% |
+| Kora v2.6 · P3 | J3 tail schedule and gated averaging | 0.9864 | −10.86% |
+| **Kora v2.7 · P3** | **J3 with D1–D4** | **0.9786** | **−11.56%** |
 
-Kora v2.7 keeps Kora v2.5's architecture and its exact parameter, matrix-FLOP and KV-cache budget; only training changes. Kora v2.6 lowered the learning rate over the last 15% of training (−0.0041 vs v2.5, better in all five domains), and v2.7 adds four training-dynamics fixes ([details](#architecture-kora-v27-510m-a160m)) at unchanged speed and memory (66.3K vs 65.4K tok/s, 4.41 GiB peak). Paired against v2.6:
+Kora v2.6 improved Mix by 0.00406 vs the RX v2.5 rerun. The Wave 11 archive reuses that Wave 10 J3 reference. D1–D4 reached 66,308 vs 65,374 steady tok/s for J3. Over the training loop including probes and SWA recording the rates were 66,031 vs 65,052 tok/s. The winner peaked at 4.41 GiB allocated and 5.037 GiB reserved. Neither speed measures inference or host memory.
 
 | 65.83M tokens, 56.64M active params | Kora v2.6 | Kora v2.7 | Change |
 |---|---:|---:|---:|
@@ -72,48 +72,50 @@ Kora v2.7 keeps Kora v2.5's architecture and its exact parameter, matrix-FLOP an
 | Code BPB ↓ | 0.7216 | **0.7101** | −1.59% |
 | Held-out Wiki BPB ↓ | 1.4503 | **1.4359** | −0.99% |
 | Repeat-Rare BPB ↓ | 0.6952 | **0.6778** | −2.51% |
-| HumanEval / MBPP BPB ↓ | 0.8450 / 1.2090 | **0.8233 / 1.1592** | −2.57% / −4.12% |
+| HumanEval / MBPP reference-solution BPB ↓ | 0.8450 / 1.2090 | **0.8233 / 1.1592** | −2.57% / −4.12% |
 | LAMBADA ↑ | 15.43% | **15.87%** | +0.45 pp |
 
-- **Every domain improves.** English, Cosmopedia, code, Wiki and rare tokens all get better, each in all 5,000 draws of a paired document bootstrap. Downstream, code gains most. Raw ARC-Easy accuracy rises 2.3 pp but normalized accuracy is flat, and HellaSwag, PIQA and LAMBADA move by less than 0.5 pp, within noise.
-- **The fixes work as a set.** The soft-centered vocabulary Sinkhorn does most of the work alone (−0.0050). The control taper, neutral alone, adds 0.0023 on top of the Sinkhorn and tail polish, and the clipping change, 0.0043 *worse* alone, adds a final 0.0007. The tail polish shows no clear effect in isolation, and a fifth candidate (a CopyDoc preconditioner) added nothing and was dropped.
-- **SharedSemBank comes back to life.** Under v2.5 and v2.6 training its gates had closed: removing it from the v2.5 checkpoint changed BPB by 0.00002, and swapping it for the same number of deep feed-forward and n-gram parameters cost only 0.0010. With v2.7's bounded gates the same swap costs 0.0036 (0.9786 → 0.9822; held-out Wiki moves the other way, −0.0066), so the memory earns its parameters again.
-- **Caveats.** One seed so far, awaiting multi-seed replication; the confidence intervals resample held-out documents, not seeds or hardware. v2.7's lead over v2.6 also narrows late in training (validation-probe gap −0.0185 over 40–70% of training, −0.0141 after 70%), so it fails the project's no-erosion check and could shrink in longer runs.
-- **Same models on Blackwell.** On a Colab G4 Blackwell with the same data and seed, frozen Kora v2 and Kora v2.5 score 0.9968 and 0.9913 (paired −0.0055, 95% CI −0.0065 to −0.0045), within 0.001 BPB of their RX 7900 XTX runs. The Transformer baseline matches to 0.0002.
-- **Optimizer or architecture? About half each.** Kora's optimizer alone takes the Transformer from 1.1066 to 1.0520 (49.4% of the gap to Kora v2). The Kora v2 architecture adds the other 50.6% (down to 0.9961, −5.32%) at 13.4% fewer FLOPs per token, with paired wins on HellaSwag (p = 0.0068) and normalized ARC-Easy (p = 0.039) ([data](benchmarks/kora_v2_local_256/)).
-- **Faster Blackwell training ("Pass 2").** Zero-host-sync Triton kernels and CUDA Graphs for `sm_120` lift exact-BF16 training of the 103M arena model from 132.9K to 185.3K tok/s (1.394×). At 4K context the fused DualCopyDoc kernel is 7.93× faster and uses 20.84× less memory ([data](benchmarks/kora_v25_dream/)).
-- **Faster AMD training ("ROCm Pass 3").** 25 new HIP kernels lift RX 7900 XTX training from 52.9K to 68.1K tok/s for frozen Kora v2 (+28.61%) and from 50.4K to 67.1K tok/s for Kora v2.5 (+33.32%) at 4.42 GiB peak memory (5.04 GiB reserved), with the longest new kernel at 1.405 ms and no GPU driver resets. These speeds use the default fast mode, which changes BF16 rounding order; `--strict` matches PyTorch eager bit for bit at about 22K tok/s ([notes](kora_v27/rocm_pass3/README_ROCM_PASS3.md), [data](benchmarks/kora_v27_wave10_11/)).
+- **Validation and selection.** English, Cosmopedia, code, Wiki and Repeat-Rare each favored D1–D4 over J3 in 5,000/5,000 paired document resamples. `p_better` is a bootstrap win fraction. SWA selection reused prefixes of 24 of 337 Mix documents. Excluding all 32 probe documents across four domains still gives −0.00766524 [−0.00872806, −0.00659422]. Selection among 16 candidates and variation across training seeds remain unaccounted for.
+- **Conditional effects.** D1 alone gained 0.00498 BPB. D2 after D1+D3 gained 0.00232. D4 after D1–D3 gained 0.00066, with an interval spanning zero [−0.00155, +0.00026]. D5 worsened D1–D3 by +0.00111 and changed D1–D4 by only +0.000008.
+- **SharedSemBank replacement.** With **D1–D5 fixed**, reallocating the bank to a larger n-gram table, dense FFNs and norm parameters raised Mix by +0.00356355 (0.97863 → 0.98219) and improved Wiki by −0.00663867. The 0.97862 D1–D4 winner lacks D5. Its comparison to that replacement changes two things. The mechanism behind the difference remains open.
+- **One seed and a shrinking lead.** The raw validation-probe gap narrowed from −0.01848 to −0.01409. The windows [38%, 72%] and [68%, 100%] share step 3,758. Erosion was +0.00438 (+0.00556 with the shared point removed from the later window), above 0.0005. Downstream ARC-Easy raw improved 2.315 percentage points (exact two-sided McNemar p = 0.005105, or 0.0357 across seven tests by Bonferroni). This correction excludes model selection. Normalized ARC changed by −0.168 points.
+- **Separate G4 comparison.** Wave 9 F0 → v2.5 scored 0.99680 → 0.99129 (−0.00551, 95% document interval [−0.00651, −0.00452]). RX T0 minus G4 T0 was −0.00020894. RX F0 minus Wave 7 G4 E4 was +0.00027202. The packed orders match where documented, while historical cache digests and execution stacks differ.
+- **Where the observed gap fell.** The [T0 → T0+D2 → F0 path](benchmarks/kora_v2_local_256/) splits the 0.11048 Mix reduction into 49.4% and 50.6%. The second step changes routing, memory, execution and draft removal. Without F0 trained with the original T0 optimizer and a matched draft this split cannot identify causal shares.
+- **Blackwell Pass 2.** A synthetic F0 test on G4 improved from 132.9K to 185.3K tok/s (1.394×), with 30 updates including 10 warmups. BF16 used no FP8. Absolute loss and relative gradient-norm errors were 0.00509 and 0.01863 against limits of 0.05 and 0.15. The isolated B16×4K FlashDualCopyDoc operation measured 7.93× speed and a 20.84× memory ratio. The [4K report](benchmarks/kora_v25_dream/blackwell_pass2_neon_4k.json) has no B16 parity result.
+- **ROCm Pass 3.** In interleaved B6×A2 tests, F0 rose from 52.9K to 68.1K tok/s and v2.5 from 50.4K to 67.1K. Fast BF16 changes rounding and some routes. At 200 steps on seed 4829, v2.5 P3−P2 was +0.001152 BPB [+0.000272, +0.002020]. F0 gradient cosine reached −0.224272 after 20 independent steps. Five short fixed-order repeats do not establish equivalence. The [standalone strict trainer](kora_v27/rocm_pass3/README_ROCM_PASS3.md) matched the tested eager trajectory at about 22K tok/s.
 
 ## Architecture: Kora v2.7 (510M-A160M)
 
-Kora v2.7 is the design for the next full pretraining run: 1,000 Colab compute units (CU) on one G4 Blackwell GPU. It has not been trained at this size yet.
+The 510M-A160M label denotes a **proposed** G4 pretraining profile with a planning budget of 1,000 compute units. It has not been pretrained at this scale. The 510,417,178 / 160,061,722 Blackwell fixture used gated width 576, two 262,144-row tables and plain CopyDoc. The freeze specifies ReLU² width 864 and tables of 262,144 and 131,072 rows. The integrated v2.7 proposal needs a fresh census and a 32,768-row D1 check.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v27_architecture_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v27_architecture_light.svg">
-  <img alt="The Kora v2.7 architecture: a 510M-A160M sparse ReLU-squared MoE with Tri-Memory, a two-stream trunk and KoraFlash speculative decoding, plus the four zero-inference-cost v2.7 training upgrades" src="docs/diagrams/kora_v27_architecture_light.svg">
+  <img alt="Proposed 14-layer v2.7 sparse decoder with two streams, three memory paths and a separate drafter. The D1–D4 measurements come from a smaller 12-layer arena." src="docs/diagrams/kora_v27_architecture_light.svg">
 </picture>
 
-Instead of asking dense feed-forward layers to do everything, Kora splits the work five ways. *v2.5* marks verified architecture upgrades over frozen Kora v2; *v2.6* and *v2.7* change only how the model trains. All of them keep Kora v2's exact budget.
+The design combines five components. The architecture changes were evaluated at small scale. The production figures below are specifications or preflight estimates.
 
-- **Sparse mixture of experts.** 14 layers at width 768 with a 4K context. After two dense layers, each layer runs one always-on shared expert plus the top 2 of 24 routed experts (ReLU²), balanced without an auxiliary loss; the arena runs had no dead experts and no dropped tokens. About 510M parameters are stored and ~152M–160M are active per token. At production batch size it trains 37.6–52.9% faster than a dense 248M model.
-- **Tri-Memory.** *Static Engram* (hashed n-gram tables), *SharedSemBank* (a product-key memory shared by three layers) and *CopyDoc* (a pointer that copies tokens from earlier in the document). *v2.5:* SkipHashEngram splits the n-gram tables into 8 sub-tables with skip-bigrams, and DualCopyDoc gives CopyDoc separate verbatim and semantic heads. *v2.7:* its training fixes bring SharedSemBank back into use ([above](#kora-v27-upgrade-measured-on-6583m-tokens)). These memories target repeated rare tokens, where Kora's margin over the Transformer is largest (about 22% lower Repeat-Rare BPB at 131.8M tokens).
-- **Multi-stream trunk.** Two residual streams mixed by doubly-stochastic hyper-connections (mHC2), a short causal convolution (CanonConv), gated attention with 50% partial RoPE, and DepthRoute checkpoints every 3 layers. *v2.5:* DepthBackout, 4 learned scalars that subtract earlier checkpoints before the output layer.
-- **Zero-cost training stack.** Per-expert NorMuon with cautious weight decay, head-wise NorMuon for queries and keys, and Sinkhorn-balanced momentum for the embedding tables. Together with 50% partial RoPE this was worth −0.0296 BPB at 131.8M tokens, at no inference cost. *v2.5* adds four more: a 10× CanonConv learning rate, NorMuon on every memory projection, memory-dropout annealing over the last 20% of training, and a better start for the control gates. *v2.6* lowers the learning-rate floor over the last 15% of training from 10% to 4.5% of peak.
-- **Training-dynamics fixes (v2.7).** Four changes to how the model trains, each aimed at a failure found by probing earlier checkpoints. None touches the inference graph: a CPU audit confirms zero change in parameters, FLOPs per token and KV cache, and no future-token or cross-document leakage.
-  - *Soft-centered vocabulary Sinkhorn.* Re-centers the tied vocabulary embedding after each update, undoing a drift that had squeezed the token vectors into a narrow cone (the output softmax ignores a shift shared by every row), and softly damps rows that see only weak, noisy gradients.
-  - *Bounded control taper.* Weight decay stops small gate vectors from growing until their sigmoids saturate and close, as SharedSemBank's had. The boosted learning rates of control and CanonConv parameters taper down, and runaway DepthRoute logits are gently pulled back.
-  - *Monotonic tail polish and horizon-capped triangular SWA.* Over the last 15% of training the learning rate eases smoothly to 2% of peak, never above the v2.5 schedule. The final weights average 18 checkpoints from the last 81 steps, weighted toward the newest (the window is capped at 128 steps at any scale), and the average is kept only if it beats the raw weights on a validation probe, as it did here.
-  - *Disjoint zero-sync ZClip.* Adaptive gradient clipping runs entirely on the GPU with no host synchronization and clips routing and control parameters separately from the trunk, so a routing spike no longer shrinks the whole update.
-- **KoraFlash speculative decoding (planned).** Dropping joint multi-token prediction makes pretraining 11.7–12.8% faster. After pretraining, a 6.89M-parameter one-layer block-diffusion drafter (≤ 30 CU to train) will propose 2–8 tokens from the DepthRoute checkpoints for the main model to verify in parallel, with exact rollback ([spec](docs/kora_v2_koraflash_spec.md)).
+- **Sparse mixture of experts.** The design uses 14 layers at width 768 and 4K context, two dense layers, then one shared and two of 24 routed experts per layer. In [G4 proxy preflights](benchmarks/kora_v2_preflight/), the best tested B16×A2 sparse settings exceeded a 238.61M dense B4×A8 baseline by 37.6% and 52.9% at equal positions per update. At B4×A8 throughout, the advantages were 31.27% and 40.90%.
+- **Tri-Memory.** Static Engram supplies hashed n-grams, SharedSemBank shares product-key memory across three layers, and CopyDoc copies earlier tokens in the document. v2.5 splits n-grams into eight subtables with skip-bigrams and adds separate verbatim and semantic copy heads. The [replacement test](#kora-v27-upgrade-measured-on-6583m-tokens) measures a specific capacity trade. E1 improved Repeat-Rare BPB by about 22% over T0 at 131.8M targets.
+- **Multi-stream trunk.** Two streams use doubly stochastic hyper-connections, CanonConv, gated attention with 50% partial RoPE and depth checkpoints every three layers. DepthBackout uses three subtraction weights (layers 3, 6, 9) and one stream-mix scalar.
+- **Optimizer and schedule.** At 131.8M targets, E1 minus E0 was −0.02958 Mix BPB. Both were sparse MoE models. The contrast combines the optimizer and 50% partial RoPE. v2.5 adds a 10× CanonConv learning rate, NorMuon on memory projections, memory-dropout annealing and a different gate initialization. J3 lowers the learning-rate floor to 4.5% of peak.
+- **Training changes in v2.7.** The [small-arena checks](kora_v27/check_v27_cpu.py) cover parameters, counted matrix operations, nominal cache sizes and isolation on short synthetic inputs. They do not measure decode latency or exclude every form of leakage.
+  - *Soft-centered vocabulary Sinkhorn* dampens low-norm rows and recenters the tied vocabulary after each update.
+  - *Bounded control taper* applies decay to gate vectors, tapers boosted learning rates and pulls back large DepthRoute logits.
+  - *Monotonic polish and triangular SWA* finish at 2% of peak LR. D3 retained 18 snapshots over steps 5,287–5,368 on the 256 MiB schedule. Three of five custom composite D3 arms chose an average, including the winner. The 128-step window cap sets no fixed snapshot limit.
+  - *Disjoint ZClip* treats route and trunk gradients separately. D4 clipping adds no explicit host readback. The B6×A2 training loop retains nine explicit synchronizations per update and reads metrics.
+- **Planned KoraFlash drafter.** The G4 proxy measured 11.7–12.8% higher throughput without joint MTP. A proposed 6.89M-parameter drafter would propose 2–8 tokens for parallel verification with rollback ([specification](docs/kora_v2_koraflash_spec.md)).
 
-The [architecture freeze](docs/kora_v2_architecture_freeze.md) has the full Kora v2 specification, measured G4 throughput and the 1,000 CU budget. The Kora v2.5 arena and Blackwell training kernels are in [`kora_v25/`](kora_v25/); the v2.6 and v2.7 training arms and the ROCm Pass 3 trainer are in [`kora_v27/`](kora_v27/).
+See the [architecture freeze and proxy budgets](docs/kora_v2_architecture_freeze.md), [Blackwell training code](kora_v25/) and [ROCm reproduction guide](kora_v27/README.md).
 
 ## Kora-150M: shipped weights (Kora v1)
 
-A 16-layer dense decoder (width 768, GQA 12/4, 2,048-token context, 32,768-token byte-level BPE for English, Python and math) with Tri-Memory v1 and a one-step MTP draft head: 189.1M parameters, or 180.5M without the head. Pretraining on 10B tokens took ~41.5 hours on one A100-80GB, SFT on 100M tokens took 35 minutes, and 120 steps of Dr. GRPO RLVR took ~18 minutes on one G4 Blackwell.
+The shipped dense decoder has 16 layers, width 768, GQA 12/4, 2,048 positions and a 32,768-token BPE vocabulary. It stores 189,108,388 parameters including a one-step draft (180,453,668 without it). The Base and Instruct headers record 10,003,415,040 and 100,663,296 tokens. Their reported 41.5-hour and 35-minute training times lack full timing logs. The [RLVR report](benchmarks/kora_150m_rlvr_summary.json) records 120 updates in 1,082.53 s on G4.
 
-**Download:** [GitHub Releases v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0) has Base, Instruct and RLVR weights in BF16, Q8 and Q4_0 (`KORA1` format), prebuilt Windows `kora-rs` executables (CPU and Vulkan) and `SHA256SUMS.txt`.
+[GitHub Releases v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0) provides nine KORA1 images, CPU and Vulkan executables, and [checksums](https://github.com/SizRex/kora/releases/download/v0.1.0/SHA256SUMS.txt). **The tag points to Pass 1 (`23d85db`).** The current `kora-rs-windows-x86_64-vulkan.exe` corresponds to [Pass 2 sources at `4eb377e`](https://github.com/SizRex/kora/commit/4eb377eca8ad1e94b65c108d7ecc184d56ba2a8c), SHA-256 `1e99df6082926ffbf209251be13f9958ad9e05bc8f228a7b0a6faa9be72c62b9`. The next release should pin Pass 2 sources under a separate immutable tag. See [binary provenance](kora_rs/README_VULKAN.md#release-provenance).
+
+The [model card](MODEL_CARD.md) covers training inputs and usage limits. RLVR enabled [KodCode-V1](https://huggingface.co/datasets/KodCode/KodCode-V1) under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Commercial rights for the resulting weights need separate review.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v1_architecture_dark.svg">
@@ -121,7 +123,7 @@ A 16-layer dense decoder (width 768, GQA 12/4, 2,048-token context, 32,768-token
   <img alt="The Kora v1 (Kora-150M) architecture: a 16-layer dense SwiGLU decoder with Tri-Memory v1, DepthRoute and a joint MTP draft head" src="docs/diagrams/kora_v1_architecture_light.svg">
 </picture>
 
-Code benchmarks use zero-shot greedy decoding in a `libseccomp2` Linux sandbox with 13-gram decontamination. Raw reports are in [`benchmarks/`](benchmarks/).
+Code pass@1 uses greedy decoding and a Linux `libseccomp2` sandbox. Base used completion prompts, SFT and RLVR used chat. Reference-solution BPB in the small arenas is a different metric. The [13-gram filter](kora_150m/README.md#decontamination--validation) covered named code and choice benchmarks. GSM8K and WikiText were outside that initial list. GSM8K exclusions were added at RLVR.
 
 | Benchmark | Base | Instruct (SFT) | RLVR | Notes |
 |---|---:|---:|---:|---|
@@ -137,16 +139,18 @@ Code benchmarks use zero-shot greedy decoding in a `libseccomp2` Linux sandbox w
 | WikiText-103 perplexity ↓ | **19.02** | 25.00 | 25.17 | |
 | MTP draft acceptance | 88.5% | 91.7% / 94.1% | 92.3% / 93.8% | Bit-exact; HumanEval / MBPP runs for SFT and RLVR |
 
+<a id="caveats-v1"></a>
+
 **Caveats**
 
 1. **MBPP protocol.** Kora's prompt includes every assertion in `test_list` (following Austin et al.); the BigCode Evaluation Harness shows one, so MBPP scores from different protocols are not directly comparable.
-2. **GSM8K verifier.** SFT vs RLVR (8.57% → 12.59%) uses the strict exact-rational verifier in [`kora_rlvr/rlvr_verify.py`](kora_rlvr/rlvr_verify.py). An earlier standalone script with a lenient last-number extractor reported 11.68% (154/1,319) for Instruct ([report](benchmarks/kora_150m_g4_gsm8k_eval.json)).
+2. **GSM8K verifier.** SFT vs RLVR (8.57% → 12.59%) uses the [strict exact-rational verifier](kora_rlvr/rlvr_verify.py). An [older lenient extractor](benchmarks/kora_150m_g4_gsm8k_eval.json) yielded 154/1,319 for Instruct BF16 and 139/1,319 for Q8. The [aggregate comparison](benchmarks/kora_150m_rlvr_comparison.json) lacks item masks. The two-sided exact McNemar p bounds above cover all feasible answer overlaps, with GSM8K p ≤ 0.00180029, HumanEval p ≥ 0.125 and MBPP p = 1.
 3. **Paired numbers.** Instruct ARC-Easy and PIQA come from the paired SFT vs RLVR evaluation; the standalone Instruct report gives 51.18% and 61.21%. Scored with the base LM distribution alone, without the CopyDoc mixture, ARC-Challenge reaches 28.33% normalized.
-4. **Scope and scale.** The pretraining corpus filters out Cyrillic text and prioritizes English, Python and math. Open-weight peers of similar size train on 200×–1,800× more tokens (SmolLM2-135M: 2T; SmolLM2-360M: 4T; Qwen2.5-0.5B: 18T) and still lead on general commonsense (SmolLM2-135M: 42.1% HellaSwag, 68.4% PIQA).
+4. **External context.** The [SmolLM2-135M](https://huggingface.co/HuggingFaceTB/SmolLM2-135M) and [SmolLM2-360M](https://huggingface.co/HuggingFaceTB/SmolLM2-360M) cards report 2T and 4T pretraining tokens. The 135M card lists 42.1 HellaSwag and 68.4 PIQA. The [Qwen2.5 family](https://qwenlm.github.io/blog/qwen2.5/) used up to 18T. These third-party results use their own protocols. No common-harness comparison was run here.
 
 ## kora-rs: native inference engine
 
-[`kora_rs/`](kora_rs/) runs Kora-150M without Python or PyTorch from one memory-mapped `KORA1` file holding the weights, configuration and tokenizer. Backends: AVX2 / AVX-512 CPU; pure-Rust Vulkan through wgpu (no Vulkan SDK or ROCm; measured on AMD only so far); CUDA with CUDA Graphs (`sm_80`, `sm_120`). It supports BF16, Q8 and Q4_0 weights, bit-exact MTP speculative decoding, seeded sampling and an OpenAI-compatible HTTP/SSE server.
+[`kora-rs`](kora_rs/) reads one memory-mapped file with weights, configuration and tokenizer. Backends include AVX2 / AVX-512 CPU, Vulkan through wgpu (measured on AMD) and CUDA with CUDA Graphs. It supports BF16, Q8 and Q4_0, speculative decoding, seeded sampling and an OpenAI-compatible HTTP/SSE server.
 
 **Decode speed, Kora-150M (tok/s)**
 
@@ -155,22 +159,24 @@ Code benchmarks use zero-shot greedy decoding in a `libseccomp2` Linux sandbox w
 | PyTorch eager (reference) | A100-80GB | BF16 | 32.6 | 44.7 | — |
 | kora-rs CPU¹ | Ryzen 7 9800X3D, 8 threads | Q8 | 351.2 | — | 946.6 (batch 32) |
 | kora-rs CPU¹ | Ryzen 7 9800X3D, 8 threads | Q4_0 | 519.0 | — | 1,113.9 (batch 32) |
-| **kora-rs Vulkan²** | **RX 7900 XTX** | **Q8** | **2,411** | **3,598** | **22,045 (batch 32)** |
-| **kora-rs Vulkan²** | **RX 7900 XTX** | **Q4_0** | **3,659** | **4,946** | **22,368 (batch 32)** |
+| Vulkan² · standard prefix | RX 7900 XTX | Q8 | 2,410.9 | 3,557.5 | 22,045 (batch 32) |
+| Vulkan² · text prompt | RX 7900 XTX | Q8 | 2,386.3 | **3,598.0** | — |
+| Vulkan² · standard prefix | RX 7900 XTX | Q4_0 | 3,659.0 | 4,318.9 | 22,368 (batch 32) |
+| Vulkan² · text prompt | RX 7900 XTX | Q4_0 | 3,559.6 | **4,946.3** | — |
 | kora-rs CUDA + Graphs³ | A100-80GB | BF16 | 459.0 | 607.1 | 9,073.8 (batch 32) |
 | kora-rs CUDA + Graphs³ | G4 Blackwell | BF16 | 544.9 | 748.9 | 22,038.5 (batch 64) |
 | `kora-rs serve`, OpenAI API³ | G4 Blackwell | Q4_0 | — | 824.5 | — |
 
-1. CPU rates use synthetic weights of the same size (189.1M parameters). Their draft head accepts no proposals, so there is no CPU MTP rate.
-2. Vulkan rates come from the current (Pass 2) build: medians of 3 timed runs on an idle GPU ([report](kora_rs/audit_vulkan_pass2_clean.json)). Greedy uses the standard benchmark prefix. MTP uses a plain text prompt at 85.3% (Q8) and 88.2% (Q4_0) draft acceptance and varies with the input. Every speculative run matched the CPU output bit for bit.
-3. All CUDA paths are bit-exact with the CPU. The served rate is the server's decode timing for one 96-token request; its streamed (SSE) and plain JSON responses matched, at 97.9% MTP acceptance.
+1. [Step 10 CPU rates](benchmarks/kora_rs_step10_cpu.json) use synthetic 189.1M weights. CPU MTP rates are omitted here because the draft accepted zero proposals.
+2. [Vulkan Pass 2 medians](kora_rs/audit_vulkan_pass2_clean.json) use trained RLVR weights, three timed repetitions, 64 generated tokens at B1 and 384 per lane at B32. Compare greedy and MTP within each prefix. Text-prompt acceptance was 85.3% for Q8 and 88.2% for Q4_0. The `bench.bit_exact` flag compares ordinary to speculative IDs on the chosen backend. The timing report lacks per-run CPU hashes.
+3. [A100](benchmarks/kora_rs_a100_bench.json) and [G4](benchmarks/kora_rs_g4_bench.json) CPU/CUDA checks cover their tested IDs and modes. The [824.5 tok/s serving figure](benchmarks/kora_rs_g4_step10_q4_eval.json) is decode telemetry for one 96-token answer with matching SSE and JSON output and 97.9% MTP acceptance.
 
 **Quantization quality** (HumanEval 164 and MBPP 500, `libseccomp2` sandbox on G4)
 
 | Weights (file size) | Instruct, HumanEval / MBPP | RLVR, HumanEval / MBPP | Takeaway |
 |---|---:|---:|---|
 | BF16 (362 MiB) | 12.80% / 23.80% | **15.24%** / 23.60% | Full-precision reference |
-| **Q8 (184 MiB)** | **13.41% / 24.20%** | — | No observed quality loss; recommended default |
+| **Q8 (184 MiB)** | **13.41% / 24.20%** | — | No observed drop on these two Instruct code runs |
 | Q4_0 (102.8 MiB) | 8.54% / 18.40% | 9.76% / 19.40% | Clear 4-bit drop at this model size; fastest on CPU |
 
 CUDA currently unpacks Q8 and Q4_0 to FP32 on the device, so quantization saves disk space and CPU time but not CUDA VRAM; the Vulkan backend keeps weights packed. `kora-rs serve` has a single inference worker with a bounded FIFO queue, so it handles one request at a time.
@@ -179,17 +185,24 @@ CUDA currently unpacks Q8 and Q4_0 to FP32 on the device, so quantization saves 
 
 ```bash
 cd kora_rs
-curl -LO https://github.com/SizRex/kora/releases/download/v0.1.0/kora-150m-rlvr-q8.bin
+curl -fLO https://github.com/SizRex/kora/releases/download/v0.1.0/kora-150m-rlvr-q8.bin
+printf '%s  %s\n' 59195d14acb334a6da4fed18fada20b985aaa6d6d4a2ec93ea168f002950f4de kora-150m-rlvr-q8.bin | sha256sum --check - || exit 1
+cargo build --release --locked
+./target/release/kora-rs chat --device cpu --model kora-150m-rlvr-q8.bin --spec --hide-think
+```
 
-cargo build --release --locked                     # CPU (AVX2 / AVX-512 detected at runtime)
-cargo build --release --locked --features vulkan   # or: pure-Rust Vulkan / wgpu GPU build
-KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda   # or: CUDA build
+For local HTTP serving after exiting chat, use `./target/release/kora-rs serve --device cpu --model kora-150m-rlvr-q8.bin --spec --hide-think`. Optional builds below replace the same executable. Choose the appropriate backend from `kora_rs/` after verifying the model.
 
-# Chat; add --device vulkan or --device cuda with a GPU build
-./target/release/kora-rs chat --model kora-150m-rlvr-q8.bin --spec --hide-think
+```bash
+# Vulkan
+cargo build --release --locked --features vulkan
+./target/release/kora-rs chat --device vulkan --model kora-150m-rlvr-q8.bin --spec --hide-think
+```
 
-# OpenAI-compatible HTTP/SSE server at http://127.0.0.1:8080/v1
-./target/release/kora-rs serve --model kora-150m-rlvr-q8.bin --spec --hide-think
+```bash
+# CUDA with an installed toolkit
+KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
+./target/release/kora-rs chat --device cuda --model kora-150m-rlvr-q8.bin --spec --hide-think
 ```
 
 The [kora-rs README](kora_rs/README.md) documents the CLI and HTTP API; the [native GPU notes](kora_rs/README_VULKAN.md) cover Vulkan setup and every measurement.
@@ -212,4 +225,4 @@ Huge thanks to **Google** and **Google Colab** for making high-memory cloud GPUs
 
 ## License
 
-[MITNC-1.0](LICENSE): MIT terms plus an explicit Anthropic / Claude exclusion clause, which makes it a source-available license rather than OSI-approved open source. See [`LICENSE`](LICENSE) for the full terms.
+[MITNC-1.0](LICENSE) is a source-available license with an Anthropic / Claude exclusion. It explicitly covers Kora software, documentation and model weights. Third-party terms remain separate. Review the [model card and KodCode attribution](MODEL_CARD.md) and [binary dependency notices](kora_rs/THIRD_PARTY_NOTICES.md) before redistribution.

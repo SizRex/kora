@@ -19,7 +19,8 @@ import time
 import unicodedata
 
 sys.dont_write_bytecode = True
-os.environ.update(CUDA_VISIBLE_DEVICES="-1", TOKENIZERS_PARALLELISM="false", PYTHONUTF8="1")
+os.environ.update(CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="", ROCR_VISIBLE_DEVICES="",
+                  TOKENIZERS_PARALLELISM="false", PYTHONUTF8="1")
 ROOT = Path(__file__).resolve().parent
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
 BIN = TARGET / "release" / ("kora-rs.exe" if os.name == "nt" else "kora-rs")

@@ -1,0 +1,10 @@
+# Source and published checksums use the Git (LF) representation.
+*.py text eol=lf
+*.hip text eol=lf
+*.svg text eol=lf
+*.md text eol=lf
+kora_v27/rocm_pass3/audit_rocm_pass2.json text eol=lf
+.gitattributes text eol=lf
+.gitignore text eol=lf
+requirements-cpu.txt text eol=lf
+kora_rs/licenses/*.txt text eol=lf

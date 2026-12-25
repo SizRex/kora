@@ -19,6 +19,7 @@ sys.dont_write_bytecode = True
 import numpy as np
 import torch
 
+import arena_cache
 import bench_rocm as be
 import bench_rocm_pass3 as bench
 import check_rocm_pass3 as c
@@ -27,9 +28,9 @@ from rocm_kernels_pass3 import WORK, check, dump, engine_hash
 from status_pass3 import windows_status
 
 
-def data(s):
-    directory, digest = f.data.generation_paths(f.ROOT.parent / "local_cache_v7", 256)
-    tok, _, validation, _, _ = f.data.read_generation(directory, digest, 256)
+def data(s, cache_root=None):
+    _, digest, (tok, _, validation, _, _) = f.arena_cache.generation(f.data, cache_root, s.mib)
+    check(digest == s.cache_digest, "training and evaluation cache mismatch")
     lengths = np.array(list(map(len, f.data.byte_table(tok))), dtype=np.int64)
     freq = np.zeros(f.core.V, dtype=np.int64)
     for row in s.y:
@@ -233,14 +234,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", nargs="+", default=list(f.MODELS), choices=f.MODELS)
     parser.add_argument("--steps", type=int, default=200)
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     check(20 <= args.steps <= 200, "20..200 complete updates")
+    s = f.schedule(cache_root=args.cache_root)
+    heldout = data(s, args.cache_root)
     start = bench.now()
     f.prepare_device()
     c.static()
     c.canary()
-    s = f.schedule()
-    heldout = data(s)
     for name in args.models:
         out = dict(start=start, model=name, schedule=s.sha256, engine_hash=engine_hash(), runs={})
         for preset in ("p2", "p3"):
@@ -265,6 +268,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

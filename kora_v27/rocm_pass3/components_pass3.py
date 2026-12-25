@@ -11,6 +11,7 @@ import traceback
 
 import torch
 
+import arena_cache
 import check_rocm_pass3 as c
 import rocm_copy_pass3 as cp
 from rocm_kernels_pass3 import WORK, build_id, check, dump, qualified_path
@@ -462,7 +463,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--b", type=int, required=True, choices=c.SHAPES)
     parser.add_argument("--models", nargs="+", default=list(f.MODELS), choices=f.MODELS)
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
+    s = f.schedule()
     c.static()
     qualified_path()
     out = dict(
@@ -472,7 +476,6 @@ def main():
         canary=c.canary(),
         runs={},
     )
-    s = f.schedule()
     for name in args.models:
         out["runs"][name] = run(s, args.b, name)
         dump(WORK / f"components_{args.b}.json", out)
@@ -483,6 +486,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

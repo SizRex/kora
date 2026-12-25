@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+
+import arena_cache
 import contextlib
 import dataclasses
 import gc
@@ -19,8 +21,7 @@ import traceback
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT / "work"
-FREEZE = ROOT.parent / "kora_v3_moe_freeze"
-CACHE = ROOT.parent / "local_cache_v7"
+FREEZE = ROOT.parents[1] / "kora_v2_freeze"
 SEED = 4829
 GIB = 1024**3
 
@@ -34,7 +35,11 @@ def imports():
     sys.path.insert(0, str(FREEZE / "reference"))
     import v10_models
     import v10_optim
-    torch.set_num_threads(6)
+    for module in (v10_models, v10_optim):
+        expected = FREEZE / "reference" / (module.__name__ + ".py")
+        if Path(module.__file__).resolve() != expected:
+            raise ImportError(f"Wrong M0 implementation: expected {expected}")
+    torch.set_num_threads(6 if torch.version.hip else 2)
 
 
 def dump(path, obj):
@@ -45,9 +50,9 @@ def dump(path, obj):
     path.write_text(json.dumps(obj, indent=2, allow_nan=False, ensure_ascii=True) + "\n", encoding="utf-8")
 
 
-def schedule():
+def schedule(cache_root=None):
     # Keep a single set of real examples across all comparisons.
-    _, _, train, _, _, _, _, digest = lab.load_local_cache(CACHE, 64)
+    _, _, train, _, _, _, _, digest = lab.load_local_cache(arena_cache.cache_root(cache_root), 64)
     s = lab.v7_data.PackedSchedule(train, batch=12, context=1024, seed=SEED)
     return s, digest
 
@@ -510,8 +515,7 @@ def observed_worker(args):
     peak, samples, engines = {}, 0, {}
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", HIP_VISIBLE_DEVICES="0",
                KORA_CACHE_ONLY="1", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1")
-    python = ROOT.parent / ".venv_rocm" / "Scripts" / "python.exe"
-    cmd = [str(python), "-B", "-X", "utf8", "-u", str(ROOT / "bench_rocm.py"), *args, "--out", "-"]
+    cmd = [sys.executable, "-B", "-X", "utf8", "-u", str(ROOT / "bench_rocm.py"), *args, "--out", "-"]
     child = None
     try:
         d0, _, prev = counters.sample()
@@ -622,7 +626,9 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--out", type=Path, default=WORK / "bench.json")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     if args.paired:
         if args.repeat < 1:
             raise ValueError("use at least one pair")

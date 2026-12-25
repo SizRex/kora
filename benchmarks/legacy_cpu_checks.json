@@ -1,0 +1,2599 @@
+{
+  "kora_v22": {
+    "source_sha": "9094f9bc0304e34e1fb63aa75c3ccb9cea0157d85c55a3d742ec7517fed5c45f",
+    "audit_sha256_lf": "ad3d8d48af02d2554e56d6a42698d723bba524fab8c759365d70b5c20e52e235",
+    "status": "PASS",
+    "tests": [
+      {
+        "name": "English sources and parsed Python string literals",
+        "status": "PASS"
+      },
+      {
+        "name": "Self-contained G4 payload with no corpus download clients",
+        "status": "PASS",
+        "dependencies": [
+          "matplotlib",
+          "numpy",
+          "tokenizers",
+          "torch"
+        ]
+      },
+      {
+        "name": "Offline device and corpus guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Exhaustive Canon layouts against independent grouped Conv1d",
+        "status": "PASS"
+      },
+      {
+        "name": "FP32 six-step Sinkhorn and nonnegative marginal repair on adversarial logits",
+        "status": "PASS"
+      },
+      {
+        "name": "Bayesian B0-B3 mixture, direct 16-policy oracle and streaming bounds",
+        "status": "PASS"
+      },
+      {
+        "name": "BPE-16384, v7 read-only immutable cache, corruption, packed coverage, 256/512 MiB",
+        "status": "PASS"
+      },
+      {
+        "name": "Production pilot schedule, training callbacks and counters on a CPU fixture",
+        "status": "PASS"
+      },
+      {
+        "name": "Archived A5 digest, B0 all outputs and gradients, B4 zero-gate equality",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes active mirrored skips and 44 per-head cached value mixes",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra exact FFN dimensions and functional equation",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra active mirrored skips and 44 per-head cached value mixes",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra 12 full-size 1024-token Muon and AdamW updates",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "Shared initializations, exact counter parity, ReLU2 and router compensation",
+        "status": "PASS"
+      },
+      {
+        "name": "72 finite Muon and AdamW updates, zero leakage, cache parity within 1e-5",
+        "status": "PASS"
+      },
+      {
+        "name": "All 15 paired contrasts, 5000 draws, 95% CIs and denominator checks",
+        "status": "PASS"
+      },
+      {
+        "name": "English light and GitHub dark PNG pairs",
+        "status": "PASS",
+        "images": 10
+      },
+      {
+        "name": "Driver cli_path",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver status_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver exists_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver heartbeat_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver probe_retries_exhausted",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver zero_exit_disconnect",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver non_transient_probe",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_launch_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_upload_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_download_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver cli_allowlist",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver physical_idle_guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver metric_integrity",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver normal",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver lost_ack",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver resume",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver beat_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver state_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver absent",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver unknown",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver ambiguous",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy_detached",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver wrong_gpu",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver collision",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver upload_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver worker_error",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver stale",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver final_corrupt",
+        "status": "PASS"
+      },
+      {
+        "name": "Atomic snapshots after all six contenders and CRC rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "B0_KoraV21 native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "B1_mHC2_CanonNoGate native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "B2_mHC4_Sinkhorn native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "B3_ReLU2_FFN native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "B4_UNet_ValRes native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "B5_KoraV22_Ultra native Inductor FlexAttention and SDPA inference",
+        "status": "PASS"
+      },
+      {
+        "name": "Offline execution, source integrity, zero Cyrillic across release artifacts",
+        "status": "PASS"
+      }
+    ]
+  },
+  "kora_moe": {
+    "source_sha": "c1b25f7c3b9533041c391f2a42eafaec57fa9c7a5918d223972e6c62f9801027",
+    "audit_sha256_lf": "39f54066a98b2df55168f77297f7172877a63c123aca6cf4ca6d4c0823523766",
+    "status": "PASS",
+    "tests": [
+      {
+        "name": "English sources and parsed Python string literals",
+        "status": "PASS"
+      },
+      {
+        "name": "Self-contained G4 payload with no corpus download clients",
+        "status": "PASS",
+        "dependencies": [
+          "matplotlib",
+          "numpy",
+          "tokenizers",
+          "torch"
+        ]
+      },
+      {
+        "name": "Offline device and corpus guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Exhaustive Canon layouts against independent grouped Conv1d",
+        "status": "PASS"
+      },
+      {
+        "name": "Archived B3 state, hidden, head, log probabilities, draft and objective",
+        "status": "PASS"
+      },
+      {
+        "name": "All-expert oracle versus sorted, grouped ABI and BMM, forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "Lower-index ties, unbiased softmax, EMA, zero hits and freeze",
+        "status": "PASS"
+      },
+      {
+        "name": "Per-expert polar5 and full updates versus standalone 2D matrices",
+        "status": "PASS"
+      },
+      {
+        "name": "Overflow replay, RNG, skipped/failed updates and state restore",
+        "status": "PASS"
+      },
+      {
+        "name": "Repeated collapse switches to bounded tiled BMM and flags dead experts",
+        "status": "PASS"
+      },
+      {
+        "name": "Bayesian B0-B3 mixture, direct 16-policy oracle and streaming bounds",
+        "status": "PASS"
+      },
+      {
+        "name": "BPE-16384, v7 read-only immutable cache, corruption, packed coverage, 256/512 MiB",
+        "status": "PASS"
+      },
+      {
+        "name": "Production pilot schedule, training callbacks and counters on a CPU fixture",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M joint batched dispatch, row isolation, unchanged routes and gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M 20 full-size 1024-token Muon and AdamW updates, baseline and 20 probes",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M joint batched dispatch, row isolation, unchanged routes and gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M 20 full-size 1024-token Muon and AdamW updates, baseline and 20 probes",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M joint batched dispatch, row isolation, unchanged routes and gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M 20 full-size 1024-token Muon and AdamW updates, baseline and 20 probes",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M joint batched dispatch, row isolation, unchanged routes and gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M 20 full-size 1024-token Muon and AdamW updates, baseline and 20 probes",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "Matched non-FFN trunk, initial branch RMS, schedules and held-out prefixes",
+        "status": "PASS"
+      },
+      {
+        "name": "Shared initializations, exact counter parity, ReLU2 and router compensation",
+        "status": "PASS"
+      },
+      {
+        "name": "80 finite Muon and AdamW updates, zero leakage, cache parity within 1e-5",
+        "status": "PASS"
+      },
+      {
+        "name": "All six paired contrasts, 5000 draws, 95% CIs and denominator checks",
+        "status": "PASS"
+      },
+      {
+        "name": "English light and GitHub dark PNG pairs",
+        "status": "PASS",
+        "images": 12
+      },
+      {
+        "name": "Driver cli_path",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver status_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver exists_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver heartbeat_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver probe_retries_exhausted",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver zero_exit_disconnect",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver non_transient_probe",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_launch_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_upload_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_download_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver cli_allowlist",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver physical_idle_guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver replication",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver metric_integrity",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver copydoc_contract",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver normal",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver lost_ack",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver resume",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver beat_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver state_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver absent",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver unknown",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver ambiguous",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy_detached",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver wrong_gpu",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver collision",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver upload_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver worker_error",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver stale",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver final_corrupt",
+        "status": "PASS"
+      },
+      {
+        "name": "Atomic snapshots after all four contenders and CRC rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "Two real paired M0/M1 CPU seeds, opposite orders and 12 extra full-size updates",
+        "status": "PASS"
+      },
+      {
+        "name": "Actual PyTorch 2.14.1 CPU grouped_mm, two production widths, eager and AOTAutograd",
+        "status": "PASS"
+      },
+      {
+        "name": "M0_Dense_60M native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "M1_MoE_107M_A60M native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "M2_MoE_60M_A48M native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "M3_Dense_107M native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "Offline execution, source integrity, zero Cyrillic across release artifacts",
+        "status": "PASS"
+      }
+    ]
+  },
+  "kora_v2_frontier": {
+    "source_sha": "52c446f6448755d3df0d15a601de34800919a9d99aa9172ebf1b2982f101e8db",
+    "audit_sha256_lf": "a052c77e8e9edb8f215604a5f61d9506be7235d686c6d8d2684d35711f021a39",
+    "status": "PASS",
+    "tests": [
+      {
+        "name": "English sources and parsed Python string literals",
+        "status": "PASS"
+      },
+      {
+        "name": "Self-contained G4 payload with no corpus download clients",
+        "status": "PASS",
+        "dependencies": [
+          "matplotlib",
+          "numpy",
+          "tokenizers",
+          "torch"
+        ]
+      },
+      {
+        "name": "Offline device and corpus guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Exhaustive Canon layouts against independent grouped Conv1d",
+        "status": "PASS"
+      },
+      {
+        "name": "D0 versus sealed C5 weights, logits, backward and optimizer",
+        "status": "PASS"
+      },
+      {
+        "name": "Partial RoPE against complex arithmetic, including backward",
+        "status": "PASS"
+      },
+      {
+        "name": "C5 row EMA, CWD signs and optimizer resume",
+        "status": "PASS"
+      },
+      {
+        "name": "Five physical C5 shapes against FP64",
+        "status": "PASS"
+      },
+      {
+        "name": "Folded gains with non-unit taps and zeroed D4 gate versus D2",
+        "status": "PASS"
+      },
+      {
+        "name": "Q/K per-head polar5, full V, separate row statistics and CWD",
+        "status": "PASS"
+      },
+      {
+        "name": "Balanced momentum, RMS, mask, 5x LR and checkpoint",
+        "status": "PASS"
+      },
+      {
+        "name": "Clipped lookup, head, tied and static gradients versus AdamW",
+        "status": "PASS"
+      },
+      {
+        "name": "Twelve-step same-gradient shadow AdamW replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Chunked delta forward, backward and segmented independence",
+        "status": "PASS"
+      },
+      {
+        "name": "Full D4 objective and all gradients versus serial at 137/1024",
+        "status": "PASS"
+      },
+      {
+        "name": "16385 consecutive updates within FP32 and BF16 norm bounds",
+        "status": "PASS"
+      },
+      {
+        "name": "Bayesian B0-B3 mixture, direct 16-policy oracle and streaming bounds",
+        "status": "PASS"
+      },
+      {
+        "name": "BPE-16384, v7 read-only immutable cache, corruption, packed coverage, 256/512 MiB",
+        "status": "PASS"
+      },
+      {
+        "name": "D2 same-gradient AdamW replay on 147456 generated BPE targets across 12 packed lanes",
+        "status": "PASS"
+      },
+      {
+        "name": "Production pilot schedule, training callbacks and counters on a CPU fixture",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control active mirrored skips and 44 per-head cached value mixes",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control 12 full-size 1024-token updates and complete new-gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 12 full-size 1024-token updates and complete new-gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim 12 full-size 1024-token updates and complete new-gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 12 full-size 1024-token updates and complete new-gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank analytical layout, functional FFN, optimizer assignment and tied draft",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank doubly stochastic matrices and spectral norm",
+        "status": "PASS"
+      },
+      {
+        "name": "D4 controlled associative recall, frozen base and 54 verifier transactions",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank FlopCounterMode inference, training forward and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank future, cross-BOS, draft targets and embedding gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank prefill, token decoding, all rollback lengths and context reclamation",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank bit-exact BF16 KV partitions and storage-matched draft rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank second-seed cache partitions at 64, 128, 255 and 513 tokens",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank 1024-token mixed prefill and decode at seed 9059 in FP32 and BF16 KV",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank fullgraph training at 137 tokens with two different document masks",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank 1024-token fullgraph training, FlexAttention versus SDPA backward",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank fullgraph BF16 autocast and finite gradients",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank 12 full-size 1024-token updates and complete new-gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank post-training document and future isolation",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank trained KV prefill, decode, acceptance and rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank synthetic BPB, six benchmarks and independent greedy draft checks",
+        "status": "PASS"
+      },
+      {
+        "name": "Matched embeddings, MTP weights, schedules, held-out prefixes and optimizer-only initial states",
+        "status": "PASS"
+      },
+      {
+        "name": "Shared initializations, exact counter parity, ReLU2 and router compensation",
+        "status": "PASS"
+      },
+      {
+        "name": "60 finite core updates, zero leakage, cache parity within 1e-5",
+        "status": "PASS"
+      },
+      {
+        "name": "All 10 paired contrasts, 5000 draws, 95% CIs and denominator checks",
+        "status": "PASS"
+      },
+      {
+        "name": "English light and GitHub dark PNG pairs",
+        "status": "PASS",
+        "images": 14
+      },
+      {
+        "name": "Driver cli_path",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver status_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver exists_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver heartbeat_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver probe_retries_exhausted",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver zero_exit_disconnect",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver non_transient_probe",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_launch_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_upload_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_download_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver cli_allowlist",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver physical_idle_guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver speed_gate",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver replication",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver metric_integrity",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver guard_contract",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver valid_crc_wrong_semantics",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver normal",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver lost_ack",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver resume",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver beat_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver state_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver absent",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver unknown",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver ambiguous",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy_detached",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver wrong_gpu",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver collision",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver upload_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver worker_error",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver stale",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver final_corrupt",
+        "status": "PASS"
+      },
+      {
+        "name": "Atomic snapshots after all five contenders and CRC rollback",
+        "status": "PASS"
+      },
+      {
+        "name": "Two paired D0/D1 synthetic CPU seeds, opposite orders and 12 extra full-size updates",
+        "status": "PASS"
+      },
+      {
+        "name": "CPU Inductor training throughput including optimizer, paired D4 versus D2",
+        "status": "PASS"
+      },
+      {
+        "name": "D0_C5_Control native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "D1_B3_pRoPE_C5 native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "D2_DS41_Optim native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "D3_SinglePass_mHC4 native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "D4_FastWeight_SemBank native Inductor inference with flex",
+        "status": "PASS"
+      },
+      {
+        "name": "Offline execution, source integrity, zero Cyrillic across release artifacts",
+        "status": "PASS"
+      }
+    ]
+  },
+  "kora_v2_freeze": {
+    "source_sha": "e64bb90f0c265df4f5ef23037530f1265dda12936c035ea59ad466abe02debe6",
+    "audit_sha256_lf": "e5dd72bdae12147f15e47063ec6de712c7520d01fc3be87d7b8c014e59cb283f",
+    "status": "PASS",
+    "tests": [
+      {
+        "name": "archived_m1",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 27.578
+      },
+      {
+        "name": "expert_normuon",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 7.843
+      },
+      {
+        "name": "headwise_qk",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.172
+      },
+      {
+        "name": "balanced_nesterov",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.141
+      },
+      {
+        "name": "tied_head",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.828
+      },
+      {
+        "name": "plain_muon",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.375
+      },
+      {
+        "name": "canon_oracle",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.172
+      },
+      {
+        "name": "router_controller",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.172
+      },
+      {
+        "name": "transaction_replay",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 7.578
+      },
+      {
+        "name": "sustained_collapse",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.75
+      },
+      {
+        "name": "dispatch",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.766
+      },
+      {
+        "name": "public_grouped_mm",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.578
+      },
+      {
+        "name": "fast_dyadic",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.172
+      },
+      {
+        "name": "fast_wy_serial",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.281
+      },
+      {
+        "name": "fast_model_gradients",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 8.578
+      },
+      {
+        "name": "fast_stability",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.609
+      },
+      {
+        "name": "no_draft",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.094
+      },
+      {
+        "name": "streaming_guard",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.922
+      },
+      {
+        "name": "pilot_loop",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.531
+      },
+      {
+        "name": "token_by_token_window",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 53.0
+      },
+      {
+        "name": "E0 design",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.532
+      },
+      {
+        "name": "E0 cost",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 10.922
+      },
+      {
+        "name": "E0 rope",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.86
+      },
+      {
+        "name": "E0 mhc",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.812
+      },
+      {
+        "name": "E0 batched",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.422
+      },
+      {
+        "name": "E0 isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.468
+      },
+      {
+        "name": "E0 long_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.203
+      },
+      {
+        "name": "E0 grad_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.968
+      },
+      {
+        "name": "E0 decode",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.094
+      },
+      {
+        "name": "E0 overflow",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.5
+      },
+      {
+        "name": "E0 rounded_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 7.578
+      },
+      {
+        "name": "E0 compile",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 24.297
+      },
+      {
+        "name": "E0 bf16",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 19.828
+      },
+      {
+        "name": "E0 chunks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.875
+      },
+      {
+        "name": "E0 full_window_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 9.062
+      },
+      {
+        "name": "E0 grouped_integration",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.297
+      },
+      {
+        "name": "E1 design",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.719
+      },
+      {
+        "name": "E1 cost",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 10.797
+      },
+      {
+        "name": "E1 rope",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.891
+      },
+      {
+        "name": "E1 mhc",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.859
+      },
+      {
+        "name": "E1 batched",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.562
+      },
+      {
+        "name": "E1 isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.359
+      },
+      {
+        "name": "E1 long_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.125
+      },
+      {
+        "name": "E1 grad_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.0
+      },
+      {
+        "name": "E1 decode",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.328
+      },
+      {
+        "name": "E1 overflow",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.688
+      },
+      {
+        "name": "E1 rounded_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 6.422
+      },
+      {
+        "name": "E1 compile",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 29.75
+      },
+      {
+        "name": "E1 bf16",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 22.141
+      },
+      {
+        "name": "E1 chunks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 8.14
+      },
+      {
+        "name": "E1 full_window_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 10.204
+      },
+      {
+        "name": "E1 grouped_integration",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.39
+      },
+      {
+        "name": "E2 design",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.735
+      },
+      {
+        "name": "E2 cost",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 11.203
+      },
+      {
+        "name": "E2 rope",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.843
+      },
+      {
+        "name": "E2 mhc",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.829
+      },
+      {
+        "name": "E2 batched",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.562
+      },
+      {
+        "name": "E2 isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.359
+      },
+      {
+        "name": "E2 long_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 8.157
+      },
+      {
+        "name": "E2 grad_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.969
+      },
+      {
+        "name": "E2 decode",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.391
+      },
+      {
+        "name": "E2 overflow",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.688
+      },
+      {
+        "name": "E2 rounded_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 6.625
+      },
+      {
+        "name": "E2 compile",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 29.328
+      },
+      {
+        "name": "E2 bf16",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 22.062
+      },
+      {
+        "name": "E2 chunks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 8.016
+      },
+      {
+        "name": "E2 full_window_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 9.891
+      },
+      {
+        "name": "E2 grouped_integration",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.406
+      },
+      {
+        "name": "E2 recall",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.937
+      },
+      {
+        "name": "E2 fast_transactions",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 81.282
+      },
+      {
+        "name": "E3 design",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.593
+      },
+      {
+        "name": "E3 cost",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 10.188
+      },
+      {
+        "name": "E3 rope",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.844
+      },
+      {
+        "name": "E3 mhc",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.86
+      },
+      {
+        "name": "E3 batched",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 2.593
+      },
+      {
+        "name": "E3 isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.204
+      },
+      {
+        "name": "E3 long_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 7.781
+      },
+      {
+        "name": "E3 grad_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.032
+      },
+      {
+        "name": "E3 decode",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.328
+      },
+      {
+        "name": "E3 overflow",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.765
+      },
+      {
+        "name": "E3 rounded_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 10.047
+      },
+      {
+        "name": "E3 compile",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 32.219
+      },
+      {
+        "name": "E3 bf16",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 23.687
+      },
+      {
+        "name": "E3 chunks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 9.25
+      },
+      {
+        "name": "E3 full_window_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 13.61
+      },
+      {
+        "name": "E3 grouped_integration",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 7.203
+      },
+      {
+        "name": "E3 dual_masks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.656
+      },
+      {
+        "name": "E3 ring",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 62.296
+      },
+      {
+        "name": "E4 design",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.922
+      },
+      {
+        "name": "E4 cost",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 11.735
+      },
+      {
+        "name": "E4 rope",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 0.907
+      },
+      {
+        "name": "E4 mhc",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.14
+      },
+      {
+        "name": "E4 batched",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 3.015
+      },
+      {
+        "name": "E4 isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 8.36
+      },
+      {
+        "name": "E4 long_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.515
+      },
+      {
+        "name": "E4 grad_isolation",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.204
+      },
+      {
+        "name": "E4 decode",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 4.0
+      },
+      {
+        "name": "E4 overflow",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 1.906
+      },
+      {
+        "name": "E4 rounded_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 6.469
+      },
+      {
+        "name": "E4 compile",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 35.969
+      },
+      {
+        "name": "E4 bf16",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 25.562
+      },
+      {
+        "name": "E4 chunks",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 14.906
+      },
+      {
+        "name": "E4 full_window_cache",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 13.203
+      },
+      {
+        "name": "E4 grouped_integration",
+        "status": "PASS",
+        "reused": false,
+        "seconds": 5.297
+      },
+      {
+        "name": "English sources, parsed literals and filenames",
+        "status": "PASS"
+      },
+      {
+        "name": "Self-contained G4 payload and offline data guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Offline driver arguments for 256 MiB",
+        "status": "PASS"
+      },
+      {
+        "name": "Offline driver arguments for 512 MiB",
+        "status": "PASS"
+      },
+      {
+        "name": "Native Inductor backward for public BF16 grouped_mm, aligned tiles and padded BMM",
+        "status": "PASS"
+      },
+      {
+        "name": "Exact global and sliding-window gradient support inside a long packed document",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 full-context native Inductor and FlexAttention inference",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 full-context 2.8 FlexAttention training and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 full-context native Inductor and FlexAttention inference",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 full-context 2.8 FlexAttention training and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 full-context native Inductor and FlexAttention inference",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 full-context 2.8 FlexAttention training and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 full-context native Inductor and FlexAttention inference",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 full-context 2.8 FlexAttention training and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 full-context native Inductor and FlexAttention inference",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 full-context 2.8 FlexAttention training and backward",
+        "status": "PASS"
+      },
+      {
+        "name": "Real grouped_mm CPU API, full pilot shape, FP32 and BF16",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 and E1 retimed after compilation with identical non-timing outputs",
+        "status": "PASS"
+      },
+      {
+        "name": "Generated BPE-16384 cache, corruption, exact byte budgets and immutable reads",
+        "status": "PASS"
+      },
+      {
+        "name": "Paired control trunk, tied vocabulary and eligible MTP heads",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 with zero read gate recovers E1 exactly and a live read changes predictions",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 first differs at position 256 and matches E1 exactly on shorter documents",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 native grouped full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 dropless tiled full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 measured optimizer storage and nonzero gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 trained isolation, FP32 decode and BF16 commit parity",
+        "status": "PASS"
+      },
+      {
+        "name": "E0 held-out BPB, rare targets, six benchmarks and draft applicability",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 native grouped full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 dropless tiled full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 measured optimizer storage and nonzero gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 trained isolation, FP32 decode and BF16 commit parity",
+        "status": "PASS"
+      },
+      {
+        "name": "E1 held-out BPB, rare targets, six benchmarks and draft applicability",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 native grouped full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 dropless tiled full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 measured optimizer storage and nonzero gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 trained isolation, FP32 decode and BF16 commit parity",
+        "status": "PASS"
+      },
+      {
+        "name": "E2 held-out BPB, rare targets, six benchmarks and draft applicability",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 native grouped full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 dropless tiled full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 measured optimizer storage and nonzero gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 trained isolation, FP32 decode and BF16 commit parity",
+        "status": "PASS"
+      },
+      {
+        "name": "E3 held-out BPB, rare targets, six benchmarks and draft applicability",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 native grouped full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 dropless tiled full-size optimizer updates",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 measured optimizer storage and nonzero gradient coverage",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 trained isolation, FP32 decode and BF16 commit parity",
+        "status": "PASS"
+      },
+      {
+        "name": "E4 held-out BPB, rare targets, six benchmarks and draft applicability",
+        "status": "PASS"
+      },
+      {
+        "name": "Ten paired contrasts with 5000 document resamples",
+        "status": "PASS"
+      },
+      {
+        "name": "Direct E4/E1 synchronized targets, equal-token wall speed and two opposite seed orders",
+        "status": "PASS"
+      },
+      {
+        "name": "Seven light and dark figure pairs, English, 2160 by 1215",
+        "status": "PASS"
+      },
+      {
+        "name": "E4-only figures with all draft values inapplicable",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver cli_path",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver status_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver exists_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver heartbeat_connection_lost",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver probe_retries_exhausted",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver zero_exit_disconnect",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver non_transient_probe",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_launch_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_upload_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver no_download_replay",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver cli_allowlist",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver physical_idle_guard",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver replication",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver compiled_qualification",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver metric_integrity",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver copydoc_and_draft_contract",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver single_arm_e4",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver compiled_reverse",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver normal",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver lost_ack",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver resume",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver beat_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver state_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver absent",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver unknown",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver ambiguous",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver busy_detached",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver wrong_gpu",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver collision",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver upload_glitch",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver worker_error",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver stale",
+        "status": "PASS"
+      },
+      {
+        "name": "Driver final_corrupt",
+        "status": "PASS"
+      },
+      {
+        "name": "Atomic prefix archives, integrity and partial download recovery",
+        "status": "PASS"
+      }
+    ]
+  }
+}

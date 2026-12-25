@@ -1,0 +1,6101 @@
+{
+  "expected_stored": 103823888,
+  "expected_active": 56637968,
+  "f0_flops_1x16": 1510443040,
+  "arms": {
+    "F0_KoraV2_Freeze": {
+      "census": {
+        "arm": "F0_KoraV2_Freeze",
+        "flags": [],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.36429
+      ]
+    },
+    "G1_FineMoE18x384": {
+      "census": {
+        "arm": "G1_FineMoE18x384",
+        "flags": [
+          "g1"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.3446526527404785,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1032
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1032,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1290305,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84664320,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 8,
+      "step_losses": [
+        10.80958,
+        7.28298
+      ]
+    },
+    "G2_NoPEKeyShift": {
+      "census": {
+        "arm": "G2_NoPEKeyShift",
+        "flags": [
+          "g2"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22431,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "shift": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 12,
+      "step_losses": [
+        10.77422,
+        7.36866
+      ]
+    },
+    "G3_DepthBackout": {
+      "census": {
+        "arm": "G3_DepthBackout",
+        "flags": [
+          "g3"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 7.152557373046875e-07,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 107,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 2,
+      "step_losses": [
+        10.77422,
+        7.36444
+      ]
+    },
+    "G4_LateSemReader": {
+      "census": {
+        "arm": "G4_LateSemReader",
+        "flags": [
+          "g4"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 1.45845627784729,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 7,
+      "step_losses": [
+        10.78507,
+        7.35264
+      ]
+    },
+    "G5_Stack": {
+      "census": {
+        "arm": "G5_Stack",
+        "flags": [
+          "g1",
+          "g2",
+          "g3",
+          "g4"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.2999227046966553,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1032
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1032,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1290305,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 107,
+            "numel": 22431,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "shift": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84664320,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 29,
+      "step_losses": [
+        10.81451,
+        7.28279
+      ]
+    },
+    "C1_CanonFast": {
+      "census": {
+        "arm": "C1_CanonFast",
+        "flags": [
+          "c1"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 61,
+            "numel": 1216577,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "canon": {
+            "count": 24,
+            "numel": 49152,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.38901
+      ]
+    },
+    "H1_CleanSinkhorn": {
+      "census": {
+        "arm": "H1_CleanSinkhorn",
+        "flags": [
+          "h1"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": true,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.03
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.03
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.37864
+      ]
+    },
+    "H2_TriMemNorMuon": {
+      "census": {
+        "arm": "H2_TriMemNorMuon",
+        "flags": [
+          "h2"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 87,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              64,
+              512
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              256,
+              512
+            ],
+            "split": [
+              [
+                8,
+                32,
+                512
+              ]
+            ],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              128
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              256
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 74,
+            "numel": 249921,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 87,
+            "numel": 85704704,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.35374
+      ]
+    },
+    "H3_RegAnneal": {
+      "census": {
+        "arm": "H3_RegAnneal",
+        "flags": [
+          "h3"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.36429
+      ]
+    },
+    "H4_ZeroFloorTailEMA": {
+      "census": {
+        "arm": "H4_ZeroFloorTailEMA",
+        "flags": [
+          "h4"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.0,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.77422,
+        7.36429
+      ]
+    },
+    "H5_ControlWake": {
+      "census": {
+        "arm": "H5_ControlWake",
+        "flags": [
+          "h5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.448366641998291,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 81,
+            "numel": 1262848,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 59,
+            "numel": 16770,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "control": {
+            "count": 50,
+            "numel": 8590,
+            "mult": 8.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.76536,
+        7.25082
+      ]
+    },
+    "H_Stack": {
+      "census": {
+        "arm": "H_Stack",
+        "flags": [
+          "h1",
+          "h2",
+          "h3",
+          "h4",
+          "h5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.448366641998291,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": true,
+        "muon_tensors": 87,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              64,
+              512
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              256,
+              512
+            ],
+            "split": [
+              [
+                8,
+                32,
+                512
+              ]
+            ],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              128
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              256
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 70,
+            "numel": 247040,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 59,
+            "numel": 16770,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "control": {
+            "count": 50,
+            "numel": 8590,
+            "mult": 8.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 87,
+            "numel": 85704704,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.03
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.03
+          }
+        }
+      },
+      "new_param_grads_nonzero": 0,
+      "step_losses": [
+        10.76536,
+        7.26624
+      ]
+    },
+    "N1_CrossBus": {
+      "census": {
+        "arm": "N1_CrossBus",
+        "flags": [
+          "n1"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 1.0182485580444336,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1084
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1084,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 105,
+            "numel": 1286209,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22424,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "bus_ctrl": {
+            "count": 22,
+            "numel": 55,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84668416,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 42,
+      "step_losses": [
+        10.78627,
+        7.37262
+      ]
+    },
+    "N2_SkipHashEngram": {
+      "census": {
+        "arm": "N2_SkipHashEngram",
+        "flags": [
+          "n2"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 1.670539140701294,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 2,
+      "step_losses": [
+        10.77428,
+        7.34929
+      ]
+    },
+    "N3_OddsRoute": {
+      "census": {
+        "arm": "N3_OddsRoute",
+        "flags": [
+          "n3"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 1.3253276348114014,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1265729,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 113,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84688896,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 8,
+      "step_losses": [
+        10.76856,
+        7.38937
+      ]
+    },
+    "N4_DualCopyDoc": {
+      "census": {
+        "arm": "N4_DualCopyDoc",
+        "flags": [
+          "n4"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 0.8001695275306702,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1054
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1054,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 86,
+            "numel": 1267777,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 111,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84686848,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 7,
+      "step_losses": [
+        10.78567,
+        7.28046
+      ]
+    },
+    "N5_SemModMOLS": {
+      "census": {
+        "arm": "N5_SemModMOLS",
+        "flags": [
+          "n5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.4837806224823,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1098
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1128
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1098,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1128,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 91,
+            "numel": 1413185,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22431,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 6,
+            "numel": 26624,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "sem_ctrl": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84535296,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 21,
+      "step_losses": [
+        10.82418,
+        7.3512
+      ]
+    },
+    "N_Stack": {
+      "census": {
+        "arm": "N_Stack",
+        "flags": [
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.5139222145080566,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1054
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1078
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1128
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1054,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1078,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1128,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 112,
+            "numel": 1435713,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 119,
+            "numel": 22376,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 6,
+            "numel": 26624,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "bus_ctrl": {
+            "count": 22,
+            "numel": 55,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "sem_ctrl": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84512768,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 80,
+      "step_losses": [
+        10.78002,
+        7.35972
+      ]
+    },
+    "G1_N3_FineOddsMoE": {
+      "census": {
+        "arm": "G1_N3_FineOddsMoE",
+        "flags": [
+          "g1",
+          "n3"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.3507490158081055,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1032
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1032,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 85,
+            "numel": 1290305,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 113,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84664320,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 16,
+      "step_losses": [
+        10.80931,
+        7.25741
+      ]
+    },
+    "G4_N5_LateSemMOLS": {
+      "census": {
+        "arm": "G4_N5_LateSemMOLS",
+        "flags": [
+          "g4",
+          "n5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 12,
+        "top_k": 2,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.646149158477783,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              12,
+              512,
+              576
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              12,
+              576,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1056
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1098
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1128
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1056,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1098,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1128,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 91,
+            "numel": 1413185,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 105,
+            "numel": 22431,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 6,
+            "numel": 26624,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "sem_ctrl": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84535296,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 28,
+      "step_losses": [
+        10.8386,
+        7.36722
+      ]
+    },
+    "G5_H_Stack": {
+      "census": {
+        "arm": "G5_H_Stack",
+        "flags": [
+          "c1",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "h1",
+          "h2",
+          "h3",
+          "h4",
+          "h5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.996206521987915,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": true,
+        "muon_tensors": 87,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              64,
+              512
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              256,
+              512
+            ],
+            "split": [
+              [
+                8,
+                32,
+                512
+              ]
+            ],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              128
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              256
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1032
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1032,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 46,
+            "numel": 222464,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 61,
+            "numel": 16722,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "shift": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "canon": {
+            "count": 24,
+            "numel": 49152,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "control": {
+            "count": 50,
+            "numel": 8590,
+            "mult": 8.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 87,
+            "numel": 85680128,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.03
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.03
+          }
+        }
+      },
+      "new_param_grads_nonzero": 29,
+      "step_losses": [
+        10.79857,
+        7.12031
+      ]
+    },
+    "GN_GrandStack": {
+      "census": {
+        "arm": "GN_GrandStack",
+        "flags": [
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 3.177692174911499,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": false,
+        "muon_tensors": 76,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1030
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1078
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1128
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1030,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1078,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1128,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 112,
+            "numel": 1460289,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 121,
+            "numel": 22328,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 6,
+            "numel": 26624,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "shift": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "bus_ctrl": {
+            "count": 22,
+            "numel": 55,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "sem_ctrl": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 76,
+            "numel": 84488192,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.0
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.0
+          }
+        }
+      },
+      "new_param_grads_nonzero": 109,
+      "step_losses": [
+        10.85587,
+        7.31606
+      ]
+    },
+    "GHN_DreamStack": {
+      "census": {
+        "arm": "GHN_DreamStack",
+        "flags": [
+          "c1",
+          "g1",
+          "g2",
+          "g3",
+          "g4",
+          "h1",
+          "h2",
+          "h3",
+          "h4",
+          "h5",
+          "n1",
+          "n2",
+          "n3",
+          "n4",
+          "n5"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          6,
+          9,
+          11
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 3.248429775238037,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": true,
+        "muon_tensors": 87,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              64,
+              512
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              256,
+              512
+            ],
+            "split": [
+              [
+                8,
+                32,
+                512
+              ]
+            ],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              128
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              256
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1030
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1078
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1128
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1030,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1078,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1128,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 73,
+            "numel": 392448,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 73,
+            "numel": 16614,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 6,
+            "numel": 26624,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "shift": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "canon": {
+            "count": 24,
+            "numel": 49152,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "bus_ctrl": {
+            "count": 22,
+            "numel": 55,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "sem_ctrl": {
+            "count": 12,
+            "numel": 48,
+            "mult": 10.0,
+            "wd": 0.0
+          },
+          "control": {
+            "count": 52,
+            "numel": 8595,
+            "mult": 8.0,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 87,
+            "numel": 85504000,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.03
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.03
+          }
+        }
+      },
+      "new_param_grads_nonzero": 109,
+      "step_losses": [
+        10.77935,
+        7.11895
+      ]
+    },
+    "CUSTOM_G1_G3_H1_H2_H3_H4_N2_N3": {
+      "census": {
+        "arm": "CUSTOM_G1_G3_H1_H2_H3_H4_N2_N3",
+        "flags": [
+          "g1",
+          "g3",
+          "h1",
+          "h2",
+          "h3",
+          "h4",
+          "n2",
+          "n3"
+        ],
+        "stored_params": 103823888,
+        "active_params": 56637968,
+        "inactive_params": 47185920,
+        "routed_params": 56623104,
+        "experts": 18,
+        "top_k": 3,
+        "readers": [
+          3,
+          6,
+          9
+        ]
+      },
+      "dflop16": 0,
+      "init_diff_vs_f0": 2.2328150272369385,
+      "leakage": {
+        "future_max_abs": 0.0,
+        "cross_bos_max_abs": 0.0,
+        "mid_doc_col0_max_abs": 0.0
+      },
+      "optimizer": {
+        "clean_sinkhorn": true,
+        "muon_tensors": 87,
+        "muon_shapes": [
+          {
+            "shape": [
+              18,
+              384,
+              512
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              18,
+              512,
+              384
+            ],
+            "split": [],
+            "count": 8
+          },
+          {
+            "shape": [
+              64,
+              512
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              256,
+              512
+            ],
+            "split": [
+              [
+                8,
+                32,
+                512
+              ]
+            ],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              128
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              256
+            ],
+            "split": [],
+            "count": 3
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                4,
+                64,
+                512
+              ],
+              [
+                1,
+                256,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              512
+            ],
+            "split": [
+              [
+                8,
+                64,
+                512
+              ]
+            ],
+            "count": 12
+          },
+          {
+            "shape": [
+              512,
+              1032
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1104
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              512,
+              1152
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              512,
+              2256
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              512,
+              2304
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              1032,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1104,
+              512
+            ],
+            "split": [],
+            "count": 1
+          },
+          {
+            "shape": [
+              1152,
+              512
+            ],
+            "split": [],
+            "count": 6
+          },
+          {
+            "shape": [
+              2256,
+              512
+            ],
+            "split": [],
+            "count": 2
+          },
+          {
+            "shape": [
+              2304,
+              512
+            ],
+            "split": [],
+            "count": 2
+          }
+        ],
+        "sinkhorn_tensors": [
+          "emb.weight",
+          "memory.tables.0.weight",
+          "memory.tables.1.weight"
+        ],
+        "groups": {
+          "matrix": {
+            "count": 74,
+            "numel": 274497,
+            "mult": 1,
+            "wd": 0.03
+          },
+          "nodecay": {
+            "count": 115,
+            "numel": 22479,
+            "mult": 1,
+            "wd": 0.0
+          },
+          "values": {
+            "count": 1,
+            "numel": 1048576,
+            "mult": 5,
+            "wd": 0.0
+          },
+          "keys": {
+            "count": 3,
+            "numel": 20480,
+            "mult": 2,
+            "wd": 0.0
+          },
+          "muon": {
+            "count": 87,
+            "numel": 85680128,
+            "mult": 50.0,
+            "wd": 0.03
+          },
+          "tied_vocab": {
+            "count": 1,
+            "numel": 8389120,
+            "mult": 1.0,
+            "wd": 0.03
+          },
+          "static_engram": {
+            "count": 2,
+            "numel": 8388608,
+            "mult": 5.0,
+            "wd": 0.03
+          }
+        }
+      },
+      "new_param_grads_nonzero": 20,
+      "step_losses": [
+        10.83487,
+        7.28369
+      ]
+    }
+  },
+  "proofs": {
+    "A_H1_CleanSinkhorn_12step": {
+      "engram_nonzero_grad_rows": 335,
+      "engram_updated_rows_base": 2642,
+      "engram_updated_rows_h1": 335,
+      "engram_ghost_ratio_base": 7.8866,
+      "engram_ghost_ratio_h1": 1.0,
+      "vocab_rms_ratio_base_vs_adam": 1.3735,
+      "vocab_rms_ratio_h1_vs_adam": 1.0513
+    },
+    "B_H3_RegAnneal_Buffers": {
+      "0.0": {
+        "anchor": 0.08,
+        "static_drop": 0.15,
+        "ptr_drop": 0.1
+      },
+      "0.5": {
+        "anchor": 0.08,
+        "static_drop": 0.15,
+        "ptr_drop": 0.1
+      },
+      "0.8": {
+        "anchor": 0.08,
+        "static_drop": 0.15,
+        "ptr_drop": 0.1
+      },
+      "0.9": {
+        "anchor": 0.045,
+        "static_drop": 0.075,
+        "ptr_drop": 0.05
+      },
+      "1.0": {
+        "anchor": 0.01,
+        "static_drop": 0.0,
+        "ptr_drop": 0.0
+      }
+    },
+    "C_H4_ZeroFloor_TailEMA_GHN": {
+      "f0_end_factor": 0.10000000000000003,
+      "h4_end_factor": 0.004999999999999949,
+      "ghn_mini_steps": 30,
+      "ghn_mini_tokens": 1920,
+      "ema_updates": 2,
+      "dropped": 0
+    },
+    "D_N2_SkipHash_SinkhornRMS": {
+      "table_params": 8388608,
+      "rms_64": 1.0,
+      "rms_16": 1.0
+    },
+    "E_N3_ContrastiveGradTheorem": {
+      "plain_nonzero_rows_on_16tok": 18,
+      "odds_nonzero_rows_on_uniform_loss": 18,
+      "zero_sum_max_err": 7.599592208862305e-07,
+      "scale_range": [
+        1.02391,
+        1.04956
+      ],
+      "theta_grad": 0.10954324901103973
+    },
+    "F_CacheParity_And_B3Guard": {
+      "G2_NoPEKeyShift": 1.9073486328125e-06,
+      "N4_DualCopyDoc": 1.9073486328125e-06,
+      "N4_DualCopyDoc_b3_max_vs_kora_bits": 0.287795,
+      "GHN_DreamStack": 1.9073486328125e-06,
+      "GHN_DreamStack_b3_max_vs_kora_bits": 0.677404
+    },
+    "G_N5_GF_MOLS2_Bijection": {
+      "GF_64": {
+        "total_pairs": 4096,
+        "unique_pairs": 4096,
+        "poly": "0x43"
+      },
+      "GF_128": {
+        "total_pairs": 16384,
+        "unique_pairs": 16384,
+        "poly": "0x83"
+      }
+    },
+    "H_GroupedABI_And_Driver": {
+      "grouped_12x576_cases": 3,
+      "grouped_18x384_cases": 3,
+      "driver_dry_run_sha": "261677ce8a0c43a36dd1975bec87aa0cf0c2be170f7dfe422cf7a912a555a63b",
+      "driver_payload_files": 23
+    },
+    "I_N1_N5_FunctionalNeutrality": {
+      "n1_zero_init_err": 1.4901161193847656e-06,
+      "n5_zero_init_err": 2.384185791015625e-07,
+      "n5_slots_identical": true
+    },
+    "J_Fullgraph_ZeroRecompile_GHN": {
+      "compile_count": 1,
+      "graph_breaks": 0,
+      "losses_by_progress": {
+        "0.50": 10.8002,
+        "0.85": 10.7041,
+        "0.95": 10.2251,
+        "1.00": 10.1244
+      }
+    }
+  },
+  "elapsed_seconds": 482.27,
+  "total_arms_passed": 25,
+  "total_proofs_passed": 10
+}

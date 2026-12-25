@@ -117,6 +117,12 @@ _KAPPA_CACHE: dict[str, tuple[torch.Tensor, int, str]] = {}
 
 
 def resolve_v26_arm(token: str) -> tuple[str, frozenset[str]]:
+    # Round-trip canonical result keys through the same flag validation as CUSTOM.
+    if token.startswith("V26_") and token not in ALIASES:
+        resolved = resolve_v26_arm("CUSTOM:" + token[4:].replace("_", "+"))
+        if resolved[0] != token:
+            raise ValueError(f"noncanonical result key: {token!r}")
+        return resolved
     if token in ALIASES:
         canon = ALIASES[token]
         flags = frozenset(ARM_SPECS[canon])
@@ -166,29 +172,48 @@ def _canonical_key(token_bytes: bytes):
     return ("txt", unicodedata.normalize("NFKC", s).casefold())
 
 
+TOKENIZER_SHA = "ef2a71410598e0c363a5753f0e9a1699112c7d16ec752482e9b59baa7a948859"
+KAPPA_SHA = "c02775c957957ac37803c90a10c47783e09190a295fde0ea35817206910bbfbc"
+
+
 def find_arena_tokenizer(cache_dir: str | Path | None = None) -> Path:
-    candidates = []
-    if cache_dir is not None:
-        p = Path(cache_dir)
-        candidates.append(p / "tokenizer.json")
-        candidates.extend(sorted(p.glob("v1_*/tokenizer.json")))
-    root = Path(__file__).resolve().parent.parent
-    candidates.extend(sorted((root / "local_cache_v7").glob("v1_*/tokenizer.json")))
-    for c in candidates:
-        if c.is_file():
-            return c
-    raise FileNotFoundError("could not locate arena tokenizer.json for kappa table")
+    import v11_data
+
+    root = Path(cache_dir) if cache_dir is not None else _V25_DIR.parent / "local_cache_v7"
+    generation = v11_data.generation_paths(root, 256)
+    if generation is None:
+        raise ValueError(f"Missing {root / 'current_256.json'}. Supply --tokenizer FILE, "
+                         "--cache-root DIR or --synthetic-kappa for a CPU-only structural test.")
+    directory, _ = generation
+    if directory.is_symlink():
+        raise ValueError("refusing a redirected tokenizer generation")
+    return directory / "tokenizer.json"
 
 
-def build_kappa_table(tokenizer_path: str | Path | None = None, vocab_size: int = v11_core.V) -> tuple[torch.Tensor, int, str]:
-    """Deterministic canonical equivalence-class surjection kappa: V+{BOS,MISSING} -> C+{BOS,MISSING}."""
+def build_kappa_table(tokenizer_path: str | Path | None = None, vocab_size: int = v11_core.V,
+                      *, synthetic: bool = False) -> tuple[torch.Tensor, int, str]:
+    """Return a checked Wave 10 map, or an explicit CPU-test fixture with one collision."""
+    if vocab_size != v11_core.V:
+        raise ValueError("Wave 10 requires the 16,384-token arena vocabulary")
+    if synthetic:
+        if tokenizer_path is not None:
+            raise ValueError("choose either a real tokenizer or synthetic kappa")
+        table = torch.arange(vocab_size + 2, dtype=torch.int32)
+        table[11:vocab_size] -= 1  # IDs 10 and 11 share a class. Leave BOS/MISSING untouched.
+        return table, vocab_size - 1, hashlib.sha256(table.numpy().tobytes()).hexdigest()
     path = find_arena_tokenizer() if tokenizer_path is None else Path(tokenizer_path)
-    key = f"{path.resolve()}:{vocab_size}"
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"Missing or redirected arena tokenizer {path}. Supply --tokenizer FILE.")
+    payload = path.read_bytes()
+    key = hashlib.sha256(payload).hexdigest()
+    if key != TOKENIZER_SHA:
+        raise ValueError(f"tokenizer SHA-256 mismatch for {path}: expected {TOKENIZER_SHA}, got {key}")
     if key in _KAPPA_CACHE:
         t, n_cls, sha = _KAPPA_CACHE[key]
         return t.clone(), n_cls, sha
-    obj = json.loads(path.read_text(encoding="utf-8"))
-    vocab = obj["model"]["vocab"]
+    vocab = json.loads(payload)["model"]["vocab"]
+    if len(vocab) != vocab_size:
+        raise ValueError("unexpected arena tokenizer vocabulary size")
     id_to_tok = [None] * vocab_size
     for tok_str, idx in vocab.items():
         if 0 <= idx < vocab_size:
@@ -204,6 +229,8 @@ def build_kappa_table(tokenizer_path: str | Path | None = None, vocab_size: int 
     kappa[v11_core.BOS] = v11_core.BOS
     kappa[v11_core.MISSING] = v11_core.MISSING
     sha = hashlib.sha256(kappa.numpy().tobytes()).hexdigest()
+    if sha != KAPPA_SHA or len(classes) != 11742:
+        raise ValueError(f"kappa SHA-256 or class count mismatch: {sha}, {len(classes)} classes")
     _KAPPA_CACHE[key] = (kappa.clone(), len(classes), sha)
     return kappa, len(classes), sha
 
@@ -993,6 +1020,7 @@ def build_v26_model(
     seed: int = SEED,
     *,
     tokenizer_path: str | Path | None = None,
+    synthetic_kappa: bool = False,
 ) -> v11_models.Model:
     """Build any Kora v2.6 arm cleanly on top of the verified Kora v2.5 champion."""
     canon, v26 = resolve_v26_arm(arm_token)
@@ -1012,8 +1040,10 @@ def build_v26_model(
     kappa = None
     kappa_meta = None
     if v26 & {"p1", "p4"}:
-        kappa, n_cls, k_sha = build_kappa_table(tokenizer_path=tokenizer_path)
+        kappa, n_cls, k_sha = build_kappa_table(tokenizer_path=tokenizer_path, synthetic=synthetic_kappa)
         kappa_meta = dict(classes=n_cls, sha256=k_sha)
+        if synthetic_kappa:
+            kappa_meta["synthetic"] = True
     m.kappa_meta = kappa_meta
 
     # 1. Exact additive FFN trim schedule (disjoint from v2.5's L9 -2)

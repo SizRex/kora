@@ -1,7 +1,6 @@
 """Local AMD RX 7900 XTX (ROCm Pass 3) Wave 10 Kora v2.6 Arena Runner.
 
-Reuses the verified Pass 3 HIP kernels in kora_v2_local_lab/ read-only (zero edits
-to Pass 2/3 files), runs strictly ONE GPU process at a time with Windows WDDM TDR
+Uses the qualified kora_v27/rocm_pass3 kernels and Windows WDDM TDR
 phase barriers (13.5 GiB cap), evaluates with clean PyTorch eval + 5,000-draw paired
 document bootstrap + optional 6 real benchmarks with full per-item paired_correct
 bitstrings & per-document BPB arrays.
@@ -9,12 +8,9 @@ bitstrings & per-document BPB arrays.
 
 from __future__ import annotations
 
-import argparse
 import contextlib
 import dataclasses
 import gc
-import hashlib
-import json
 import math
 import os
 import sys
@@ -25,8 +21,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
-os.environ.setdefault("HIP_VISIBLE_DEVICES", "0")
-os.environ.setdefault("ROCR_VISIBLE_DEVICES", "0")
+if "--preflight" in sys.argv[1:]:
+    os.environ.update(HIP_VISIBLE_DEVICES="", ROCR_VISIBLE_DEVICES="", CUDA_VISIBLE_DEVICES="")
+else:
+    os.environ.setdefault("HIP_VISIBLE_DEVICES", "0")
+    os.environ.setdefault("ROCR_VISIBLE_DEVICES", "0")
 os.environ.setdefault("KORA_CACHE_ONLY", "1")
 os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
@@ -47,9 +46,7 @@ import v11_core as core  # noqa: E402
 import v11_data as data  # noqa: E402
 import v11_eval  # noqa: E402
 import v11_frontier as frontier  # noqa: E402
-import v11_models  # noqa: E402
 import v11_optim  # noqa: E402
-import v25_arms  # noqa: E402
 import v26_arms  # noqa: E402
 import v26_optim  # noqa: E402
 
@@ -64,7 +61,7 @@ import semantic_pass3 as p3_sem  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
-# Pass 3 V2.6 Forward / Backward Adapters (Zero Edits to kora_v2_local_lab)
+# Pass 3 V2.6 Forward / Backward Adapters (Zero Edits to kora_v27/rocm_pass3)
 # ---------------------------------------------------------------------------
 
 def pointer_pass3_v26(module, h, x, a, prev, rel, y, draw=None, *, tile=p3_copy.COPY_TILE):
@@ -518,30 +515,11 @@ class V26Pass3Runner:
 # Data Loading, Probe, Enhanced Benchmarks & Paired Bootstrap
 # ---------------------------------------------------------------------------
 
-def load_arena_data(mib: int, seed: int):
-    directory, digest = data.generation_paths(_ROOT / "local_cache_v7", 256)
-    tok, streams, val, bench, _meta = data.read_generation(directory, digest, 256)
-    lengths = np.array(list(map(len, data.byte_table(tok))), dtype=np.int64)
-    if mib < 256:
-        for domain, docs in streams.items():
-            n, goal = 0, (mib << 20) * data.MIX[domain] // 100
-            for i, doc in enumerate(docs):
-                n += int(lengths[doc].sum())
-                if n >= goal:
-                    streams[domain] = docs[: i + 1]
-                    break
-    rare, _ = data.rare_set(streams)
-    sched = data.PackedSchedule(streams, batch=12, context=1024, seed=seed)
-    return dict(
-        cache_dir=directory,
-        cache_digest=digest,
-        tok=tok,
-        lengths=lengths,
-        val=val,
-        rare=rare,
-        bench=bench,
-        sched=sched,
-    )
+def load_arena_data(mib: int, seed: int, cache_root=None):
+    bundle = p3.arena_cache.load(data, mib, seed, cache_root)
+    bundle["rare"], _ = data.rare_set(bundle.pop("train"))
+    bundle["validation_ids"] = p3.arena_cache.document_ids(bundle["val"])
+    return bundle
 
 
 def eval_probe(model, probe_obj, dev) -> dict:
@@ -619,12 +597,19 @@ def benchmark_with_items(model, key: str, items, dev, bs: int = 16) -> dict:
 
 
 def paired_bootstrap_vs_base(base_nat: dict, arm_nat: dict, draws: int = 5000) -> dict:
+    # Historical exports supply the same pinned cache and positional byte counts.
+    # Current runs additionally carry ordered document IDs. Never mix those schemas.
+    if base_nat.get("document_ids") != arm_nat.get("document_ids"):
+        raise ValueError("paired bootstrap requires identical validation IDs and order")
     rng = np.random.default_rng(data.SEED)
     per_dom = {}
     for k in (*data.MIX, "wiki"):
         mb = np.asarray(base_nat["domains"][k]["by_document"], np.float64)
         ma = np.asarray(arm_nat["domains"][k]["by_document"], np.float64)
-        assert mb.shape == ma.shape and np.all(mb[:, 1::2] == ma[:, 1::2])
+        if (mb.ndim != 2 or mb.shape != ma.shape or mb.shape[1] != 4 or len(mb) == 0
+                or not np.isfinite(mb).all() or not np.isfinite(ma).all() or (mb[:, 1] <= 0).any()
+                or not np.array_equal(mb[:, 1::2], ma[:, 1::2])):
+            raise ValueError(f"{k}: paired bootstrap requires identical byte denominators")
         n_docs = mb.shape[0]
         sb, sa = [], []
         for j in range(0, draws, 250):
@@ -671,6 +656,15 @@ def paired_bootstrap_vs_base(base_nat: dict, arm_nat: dict, draws: int = 5000) -
 # ---------------------------------------------------------------------------
 # Train & Evaluate One Arm
 # ---------------------------------------------------------------------------
+
+def swa_payload_bytes(swa):
+    """Retained CPU tensors only, excluding temporary candidates, raw backup and allocator overhead."""
+    if hasattr(swa, "snaps"):
+        tensors = (t for _, snapshot in swa.snaps for t in snapshot.values())
+    else:
+        tensors = swa.acc or []
+    return sum(t.numel() * t.element_size() for t in tensors)
+
 
 def run_one_arm(
     arm_token: str,
@@ -740,6 +734,7 @@ def run_one_arm(
     steady_s = 0.0
     steady_toks = 0
     total_toks = 0
+    swa_steps, swa_record_seconds = [], 0.0
     min_exp_count = 10**9
     max_step_ms = 0.0
     last_loss = last_gnorm = 0.0
@@ -768,7 +763,10 @@ def run_one_arm(
                 step_ms_list.append(dt_ms)
 
             if swa is not None:
-                swa.maybe_record(model, j + 1)
+                capture_start = time.perf_counter()
+                if swa.maybe_record(model, j + 1):
+                    swa_steps.append(j + 1)
+                    swa_record_seconds += time.perf_counter() - capture_start
 
             if (j + 1) in eval_at and limit >= 100:
                 pr = run_probe_clean(j + 1, "mid" if j + 1 < limit else "final_raw")
@@ -788,8 +786,8 @@ def run_one_arm(
                 )
 
     train_s = time.perf_counter() - t_train_start
-    peak_alloc = torch.cuda.max_memory_allocated() / p3.GIB
-    peak_res = torch.cuda.max_memory_reserved() / p3.GIB
+    peak_alloc_bytes = torch.cuda.max_memory_allocated()
+    peak_reserved_bytes = torch.cuda.max_memory_reserved()
     steady_tps = steady_toks / max(steady_s, 1e-9)
     med_ms = float(np.median(step_ms_list)) if step_ms_list else 0.0
 
@@ -800,9 +798,16 @@ def run_one_arm(
     swa_report = None
     if swa is not None and limit == total_steps:
         raw_p = probe_curve[-1]["mix_bpb"] if probe_curve else eval_probe(model, probe_obj, dev)["mix_bpb"]
+        selection_start = time.perf_counter()
         swa_report = swa.evaluate_and_gate(model, raw_p, lambda: eval_probe(model, probe_obj, dev)["mix_bpb"])
+        swa_report.update(
+            snapshot_steps=swa_steps,
+            recording_seconds=swa_record_seconds,
+            selection_seconds=time.perf_counter() - selection_start,
+            retained_cpu_tensor_bytes=swa_payload_bytes(swa),
+        )
         print(
-            f"  [J3 SWA gate] accepted={swa_report['accepted']} raw={swa_report['raw_bpb']:.5f} "
+            f"  [SWA gate] accepted={swa_report['accepted']} raw={swa_report['raw_bpb']:.5f} "
             f"swa={swa_report['swa_bpb']:.5f} snaps={swa_report['snapshots']}",
             flush=True,
         )
@@ -861,12 +866,15 @@ def run_one_arm(
         steps=limit,
         total_steps=total_steps,
         tokens=total_toks,
-        train_seconds=round(train_s, 2),
+        train_seconds=train_s,
+        loop_tok_s=total_toks / train_s,
         steady_tok_s=round(steady_tps, 2),
         median_step_ms=round(med_ms, 2),
         max_step_ms=round(max_step_ms, 2),
-        peak_alloc_gib=round(peak_alloc, 3),
-        peak_reserved_gib=round(peak_res, 3),
+        peak_alloc_bytes=peak_alloc_bytes,
+        peak_reserved_bytes=peak_reserved_bytes,
+        peak_alloc_gib=round(peak_alloc_bytes / p3.GIB, 3),
+        peak_reserved_gib=round(peak_reserved_bytes / p3.GIB, 3),
         last_loss=round(last_loss, 6),
         last_gnorm=round(last_gnorm, 5),
         min_expert_count=min_exp_count,
@@ -885,94 +893,10 @@ def run_one_arm(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Kora v2.6 Local RX 7900 XTX ROCm Pass 3 Arena")
-    parser.add_argument("--mib", type=int, choices=(64, 256), default=64)
-    parser.add_argument("--seed", type=int, default=v26_arms.SEED)
-    parser.add_argument("--steps", type=int, default=None, help="Cap steps (e.g. 6 for GPU smoke test)")
-    parser.add_argument("--arms", nargs="+", required=True, help="List of Kora v2.6 arms or CUSTOM:... specs")
-    parser.add_argument("--benchmarks", action="store_true", help="Run all 6 real downstream benchmarks")
-    parser.add_argument("--save-ckpts", action="store_true", help="Save .pt checkpoints for each arm")
-    parser.add_argument("--out", type=Path, required=True, help="Output directory for results.json")
-    parser.add_argument("--log-every", type=int, default=200)
-    args = parser.parse_args()
+    import arena_run
 
-    dev_info = p3.prepare_device(cap=13.5)
-    p3_hip.qualified_path()
-    bundle = load_arena_data(args.mib, args.seed)
-    args.out.mkdir(parents=True, exist_ok=True)
-    res_path = args.out / "results.json"
-
-    if res_path.exists():
-        archive = json.loads(res_path.read_text(encoding="utf-8"))
-    else:
-        archive = dict(
-            device=dev_info,
-            mib=args.mib,
-            seed=args.seed,
-            schedule_sha=bundle["sched"].sha256,
-            cache_digest=bundle["cache_digest"],
-            steps_total=bundle["sched"].steps,
-            tokens_total=bundle["sched"].tokens,
-            arms={},
-            bootstrap_vs_base={},
-        )
-
-    for arm_tok in args.arms:
-        canon, _ = v26_arms.resolve_v26_arm(arm_tok)
-        key = canon if args.seed == v26_arms.SEED else f"{canon}_s{args.seed}"
-        if key in archive["arms"] and args.steps is None:
-            print(f"SKIP already completed: {key}", flush=True)
-            continue
-        ckpt_p = (args.out / f"{key}.pt") if args.save_ckpts else None
-        rec = run_one_arm(
-            arm_tok,
-            bundle,
-            seed=args.seed,
-            max_steps=args.steps,
-            do_benchmarks=args.benchmarks,
-            save_ckpt=ckpt_p,
-            log_every=args.log_every,
-        )
-        archive["arms"][key] = rec
-        # Recompute paired bootstrap vs V25_Base whenever available
-        base_key = "V25_Base" if "V25_Base" in archive["arms"] else (
-            f"V25_Base_s{args.seed}" if f"V25_Base_s{args.seed}" in archive["arms"] else None
-        )
-        if base_key and archive["arms"][base_key].get("natural") is not None:
-            base_nat = archive["arms"][base_key]["natural"]
-            for ak, arec in archive["arms"].items():
-                if ak != base_key and arec.get("natural") is not None:
-                    archive["bootstrap_vs_base"][ak] = paired_bootstrap_vs_base(base_nat, arec["natural"])
-        tmp = res_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(archive, indent=2), encoding="utf-8")
-        tmp.replace(res_path)
-
-    # Final concise summary table
-    print("\n================ WAVE 10 KORA V2.6 SUMMARY ================", flush=True)
-    base_key = "V25_Base" if "V25_Base" in archive["arms"] else None
-    base_mix = archive["arms"][base_key]["natural"]["weighted_bpb"] if (base_key and archive["arms"][base_key].get("natural")) else None
-    for ak, r in archive["arms"].items():
-        if r.get("natural"):
-            mix = r["natural"]["weighted_bpb"]
-            dm = (mix - base_mix) if base_mix is not None else 0.0
-            pb = archive["bootstrap_vs_base"].get(ak, {}).get("mix_bpb", {}).get("p_better")
-            pb_s = f" p={pb:.3f}" if pb is not None else ""
-            print(
-                f"{ak:26s} Mix={mix:.5f} ({dm:+.5f}{pb_s}) "
-                f"en={r['natural']['domains']['en']['bpb']:.5f} "
-                f"cos={r['natural']['domains']['cosmo']['bpb']:.5f} "
-                f"code={r['natural']['domains']['code']['bpb']:.5f} "
-                f"wiki={r['natural']['domains']['wiki']['bpb']:.5f} "
-                f"rare={r['natural']['rare_bpb']:.5f} "
-                f"tps={r['steady_tok_s']:,.0f} vram={r['peak_reserved_gib']:.2f}G",
-                flush=True,
-            )
-        else:
-            print(
-                f"{ak:26s} SMOKE loss={r['last_loss']:.5f} gnorm={r['last_gnorm']:.4f} "
-                f"tps={r['steady_tok_s']:,.0f} med_ms={r['median_step_ms']:.1f} vram={r['peak_reserved_gib']:.2f}G",
-                flush=True,
-            )
+    arena_run.main(version="v26", resolve=v26_arms.resolve_v26_arm, loader=load_arena_data,
+                   train=run_one_arm, bootstrap=paired_bootstrap_vs_base)
 
 
 if __name__ == "__main__":

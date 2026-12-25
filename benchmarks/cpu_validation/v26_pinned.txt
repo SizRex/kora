@@ -1,0 +1,25 @@
+REF V25_Base: stored=103823888 active=56637968 flops16=3171387424 kv=25165824+524288 B
+PASS V25_Base                 dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS J1_WakeTaperPhaseLR      dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS J2_FullCooldownAnneal    dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS J3_TailPolishGatedSWA    dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS J4_SubtableDualPtrOpt    dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282 j4=1.00
+PASS J5_AntiSpikeCopyAnchor   dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS J_Stack                  dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282 j4=1.00
+PASS P1_KappaGapEngram        dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS P2_CopyBridge            dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=277/283
+PASS P3_EngramRelay           dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/282
+PASS P4_CanonMatch            dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=276/284 s0=0.0e+00
+PASS P5_PtrBackout            dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=278/284 s0=0.0e+00
+PASS P_Stack                  dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=279/287
+PASS Q1_OctaSemTangent        dS=0 dA=0 dFL16=  -40960 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=291/297
+PASS Q2_CopyCtxReadout        dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=88 grad=278/284
+PASS Q3_ContextKeyedEngram    dS=0 dA=0 dFL16=   -8192 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=89 grad=280/286
+PASS Q4_GramSchmidtDepthRoute dS=0 dA=0 dFL16=       0 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=87 grad=311/317 s0=1.4e-06
+PASS Q5_KroneckerAttnGate     dS=0 dA=0 dFL16= -196608 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=99 grad=300/306
+PASS Q_Stack                  dS=0 dA=0 dFL16= -245760 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=102 grad=356/362
+PASS PQ_Core_P2               dS=0 dA=0 dFL16= -237568 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=99 grad=353/361
+PASS PQ_Core_Q2               dS=0 dA=0 dFL16= -237568 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=100 grad=354/362
+PASS V26_Grand_P2             dS=0 dA=0 dFL16= -245760 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=101 grad=357/365 j4=1.00
+PASS V26_Grand_Q2             dS=0 dA=0 dFL16= -245760 leak=(0.0,0.0) dec=24/24(0.00e+00) muon=102 grad=358/366 j4=1.00
+ALL 23/23 KORA V2.6 ARMS PASSED CPU STAGE-0 AUDIT in 293.94s

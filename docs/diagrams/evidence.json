@@ -1,0 +1,97 @@
+{
+  "schema": 1,
+  "sources_lf_sha256": {
+    "kora_150m/costs.csv": "7708aade1a6f149479b35c917aa6079ab070745889910089f255545cad718fae",
+    "benchmarks/kora_150m_rlvr_eval.json": "1ca258b66a47964d367aba7310698098b153339f954a5f1a95361e0fe4da5ec3",
+    "benchmarks/kora_rs_step10_cpu.json": "cd31b210193d7bd8d9adc8974ad7cbb0bd22dc44b1249b4bea621c6fc21d5867",
+    "kora_rs/audit_vulkan_pass2_clean.json": "8fab01b4890b3f3dc41531e55907da5a02102faedacdfe164b8d20f8d9505ef1",
+    "benchmarks/kora_moe/bootstrap.json": "2ca84f1a0d191ebb89fd4af02b908b05d81e36a71e765dc0dd166285b1cb8efe",
+    "benchmarks/kora_v23/summary.json": "892d09036ac6b8daf5e02b195e65702e23bd5c46c2f312b58775665a61d87a80",
+    "benchmarks/kora_v2_local_256/summary.json": "261680d3caad079338d74192813277f0146aa1fc362b91f7262fa44695747644",
+    "benchmarks/kora_v25_dream/stage2b_256m_champion_summary.json": "96a9f543ce5b65706ee2f729d5893f2af4e3be32bea5101e9711f3f69c94b7c1",
+    "benchmarks/kora_v25_dream/stage2b_256m_champion_bootstrap.json": "133ae04eb0d9427d9798efac466e0f87a09149db0e8ab0fdbc8a8a1726e867f6",
+    "benchmarks/kora_v25_dream/stage2b_256m_champion_validation.json": "0455651602a90bef6a206462dce974cdf31eaca7b8cac0ee43f0d2e239aeb993",
+    "benchmarks/kora_v25_dream/blackwell_pass2_astra.json": "202bd5af8b516b0ecd7410d6f4f964c66cf8fb770933f094f5bc8ea5426cdf6d",
+    "benchmarks/kora_v25_dream/blackwell_pass2_neon_4k.json": "866d832de0c6c14178786ed674ab38f2b15caa6d519dc4aa0971bb5b96ea6c6c",
+    "benchmarks/kora_v27_wave10_11/wave10_256m_12arms_results.json": "b548bd2b16b2286f3849a414110316075241fc8975c449e3b3b57031ef1482ce",
+    "benchmarks/kora_v27_wave10_11/wave11_256m_17arms_results.json": "92655f31a35849d9f648b3aa2bf1caabf7c7fd6ebc4d72f752c864a0fcc69f51",
+    "benchmarks/kora_v27_wave10_11/audit_v27_cpu.json": "680206f16b8ed7b159af35eba406a2ddcb394dbff1cc7fbf519dec33c775df1c",
+    "benchmarks/kora_v27_wave10_11/audit_rocm_pass3.json": "f499041db207befe9f1eeb094a479a324932a860cfeb547c9b3791e4ed09d2fc"
+  },
+  "wave11_base": "V26_J3",
+  "wave11_labels": {
+    "V27_J3_D1_D2_D3_D4": {
+      "label": "Kora v2.7 Champion",
+      "category": "win"
+    },
+    "D_Stack": {
+      "label": "v2.7 + Subspace Balance",
+      "category": "cf"
+    },
+    "V27_J3_D1_D2_D3": {
+      "label": "Sinkhorn + Taper + Monotonic",
+      "category": "win"
+    },
+    "V27_J3_D1_D2_D3_D5": {
+      "label": "Swap ZClip → Subspace Bal.",
+      "category": "cf"
+    },
+    "D1_SoftCenterSinkhorn": {
+      "label": "Soft-Centered Sinkhorn (solo)",
+      "category": "win"
+    },
+    "V27_J3_D1_D3": {
+      "label": "Sinkhorn + Monotonic Tail",
+      "category": "win"
+    },
+    "V27_J3_W1_D1_D2_D3_D4_D5": {
+      "label": "Bank swap with D1–D5",
+      "category": "cf"
+    },
+    "D3_MonotonicPolishSWA": {
+      "label": "Monotonic Tail + Tri-SWA",
+      "category": "win"
+    },
+    "D2_BoundedControlTaper": {
+      "label": "Bounded Control Taper (solo)",
+      "category": "cf"
+    },
+    "W3_BigramDensity": {
+      "label": "Bigram Density Engram",
+      "category": "killed"
+    },
+    "W1_SemRecycle": {
+      "label": "Recycle SharedSemBank (solo)",
+      "category": "killed"
+    },
+    "Z1_SemResurrect": {
+      "label": "SemBank Gate Resurrect",
+      "category": "killed"
+    },
+    "D4_ZeroSyncZClip": {
+      "label": "Disjoint ZClip (solo)",
+      "category": "cf"
+    },
+    "W4_MoEDepthShift": {
+      "label": "MoE Depth Shift (L4–L11)",
+      "category": "killed"
+    },
+    "D5_SubspaceBalance": {
+      "label": "Subspace Balance (solo)",
+      "category": "killed"
+    },
+    "Z3_IsoTiedEmb": {
+      "label": "Spherical Tied Embedding",
+      "category": "killed"
+    }
+  },
+  "bank_replacement": {
+    "candidate": "V27_J3_W1_D1_D2_D3_D4_D5",
+    "reference": "D_Stack"
+  },
+  "wave9_curves": {
+    "F0": "F0",
+    "H4": "CUSTOM:c1+h2+h3+h4+h5+n2+n4+g3",
+    "V25": "CUSTOM:c1+h2+h3+h5+n2+n4+g3"
+  }
+}

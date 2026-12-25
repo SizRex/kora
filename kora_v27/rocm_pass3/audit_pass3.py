@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import statistics
 
-from bench_rocm_pass3 import now, provenance, summary
+from bench_rocm_pass3 import now, provenance, summary, verified_control
 from rocm_kernels_pass3 import (
     ABI,
     ROOT,
@@ -20,7 +20,7 @@ from rocm_kernels_pass3 import (
     qualified_path,
     sha,
 )
-from status_pass3 import START, windows_status
+from status_pass3 import windows_status
 
 MODELS = ("F0", "Champion")
 
@@ -297,7 +297,13 @@ def main():
             ),
             "strict runner mismatch",
         )
-    windows = windows_status(START)
+    check(verified.get("control_sha256") == verified_control(), "F0 trajectory was not qualified")
+    ramp = read("b12_ramp")
+    check(ramp["completed"] and ramp["engine_hash"] == engine and len(ramp["runs"]) == 2
+          and {r["model"] for r in ramp["runs"]} == set(MODELS)
+          and all(r["steps"] == 5 and r["micro_batch"] == 12 and r["b6_primed"] for r in ramp["runs"]),
+          "missing B12 priming control")
+    windows = windows_status(verified["start"])
     check(not windows["lab_processes"], ("remaining lab workers", windows["lab_processes"]))
     diagnostic = {}
     for key in (
@@ -330,7 +336,7 @@ def main():
     files["rocm_ops_pass3.hip"] = obj["source_sha256"]
     report = dict(
         schema="kora.rocm.pass3/1",
-        start_utc=START,
+        start_utc=verified["start"],
         finish_utc=now(),
         summary=results,
         local_only=True,
@@ -352,7 +358,7 @@ def main():
             summary="median rate and latency, maximum memory",
             optimizer="NorMuon + BalancedNesterov + AdamW, synchronized phase boundaries",
             order="Rotate model and preset order each round. Independent serial processes.",
-            baseline="Unchanged P2 F0. Champion uses G3 bridge, differentiable N4 lift, Dream ownership and H3 schedule in an external P2 adapter.",
+            baseline="Trajectory-checked P2 F0. Champion uses G3 bridge, differentiable N4 lift, Dream ownership and H3 schedule in an external P2 adapter.",
             fast="BF16 autocast with FP32 masters. Free choices throughout timed runs. Not bitwise eager.",
             strict="P3 native hashing and ReLU square with the strict P2 reduction and projection path.",
             conditional="Additional eager replay fixes discrete addresses only. Unconditional and same-checkpoint comparisons are reported separately.",
@@ -363,7 +369,7 @@ def main():
             pass3_sources=files,
             dream_sources=contracts["dream"],
             engine_hash=engine,
-            unchanged_P2_F0=True,
+            p2_f0_trajectory_verified=True,
         ),
         safety=dict(
             windows=windows,
@@ -387,7 +393,7 @@ def main():
         strict_timing_one_run=strict_timing,
         training_cli=cli,
         b12=joint,
-        b12_priming=read("b12_ramp"),
+        b12_priming=ramp,
         b12_full_hashes_step_1_20=joint_check,
         seed_followup_champion=followup,
         batch_parity=equality,
@@ -402,8 +408,8 @@ def main():
         limitations=[
             "Only strict mode reproduced the eager trajectory bitwise. Pass 3 speed measurements use the fast numerical path.",
             "At step 20, independent F0 trajectories had opposite signed components in the CopyDoc gate. Compare both common-state replays and the head-only VJPs before interpreting this as a local derivative error.",
-            "The original P2 loader has no complete Champion runner. Its comparison uses a compatibility bridge outside the unchanged baseline files.",
-            "The five paired control steps preceded B12 speed tests. A single B12 forward/backward retains six-lane reduction boundaries for reproducibility.",
+            "The original P2 loader has no complete Champion runner. Its comparison uses a compatibility bridge outside the original training path.",
+            "The B12 priming check uses five updates per model. A single B12 forward/backward retains six-lane reduction boundaries for reproducibility.",
             "The primary sustained run covers 200 updates with one seed. Confidence intervals resample paired documents only. The extra Champion runs vary initialization and dropout with data order fixed.",
             "Per-kernel times are fenced diagnostics. ATen times report the blocking wait after the operator returned.",
         ],

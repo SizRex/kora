@@ -1,6 +1,8 @@
 """Local differential checks for training kernels and the original arena arms."""
 
 import argparse
+
+import arena_cache
 import gc
 import json
 import os
@@ -956,9 +958,6 @@ def runner_smoke(be, code):
 def main():
     global torch, F, lab, fast
     import bench_rocm as be
-    if "--cpu" in sys.argv:
-        # Provides optional tokenizer dependencies in the CPU-only venv.
-        import mobius_and_t0d2
     be.imports()
     torch, lab, fast = be.torch, be.lab, be.fast
     F = torch.nn.functional
@@ -971,7 +970,9 @@ def main():
     parser.add_argument("--model", default="F0")
     group.add_argument("--gpu-arms", action="store_true")
     group.add_argument("--twenty-steps", action="store_true")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     if not args.cpu:
         props = torch.cuda.get_device_properties(0)
         if "gfx1100" not in props.gcnArchName or not torch.version.hip:

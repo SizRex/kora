@@ -202,6 +202,11 @@ def main():
     parser.add_argument("--reproducible", action="store_true", help="compare a byte-for-byte rebuild")
     parser.add_argument("--repack", type=Path, help="write a fresh ZIP from verified files, no overwrite")
     args = parser.parse_args()
+    missing = next((name for name in CONTENTS if not (args.path / name).is_file()), None) if args.path.is_dir() else None
+    if not args.path.exists() or missing or (args.reproducible and args.path.is_dir() and not (args.path / ARCHIVE).is_file()):
+        parser.error(f"Missing {missing or (ARCHIVE if args.path.is_dir() else args.path)}. "
+                     "Pass the complete CPU ZIP, extract it, or follow README.md 'Reproduce the offline release' "
+                     "(native, Flex 2.8 and training checks, then check_v11_cpu.py --package).")
     data = verify(args.path, reproducible=args.reproducible)
     if args.repack:
         blob = pack(data)

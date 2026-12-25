@@ -17,7 +17,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-SDK = Path(sys.prefix) / "Lib/site-packages/_rocm_sdk_core"
+SDK = Path(os.environ.get("KORA_ROCM_SDK", Path(sys.prefix) / "Lib/site-packages/_rocm_sdk_core")).resolve()
 CACHE = ROOT / ".hip_cache_pass3"
 WORK = ROOT / "work_pass3"
 SRC = ROOT / "rocm_ops_pass3.hip"
@@ -188,31 +188,85 @@ def inspect_object(path, abi, wmma):
     )
 
 
-def baseline():
-    old = json.loads((ROOT / "audit_rocm_pass2.json").read_text(encoding="utf-8"))
-    src = old["integrity"]["source_sha256"]
-    for fn, checksum in src.items():
-        check(Path(fn).name == fn and sha((ROOT / fn).read_bytes()) == checksum, "changed " + fn)
+# Explicit compilation-unit IDs make the public build independent of absolute source paths.
+# These are distinct from the original path-derived ELF symbol names. Both full hashes are pinned.
+CUID = {"rocm_ops.hip": "a8595aecfd2eea40", "rocm_ops_pass3.hip": "bb77dd06a1446164"}
+PORT_P2_SHA = "dc4170a346f533b8d07eb5cc022a5f4838282012bf5a476353318b73e988b2ec"
+PORT_P3_SHA = "ed9c221aef0193fc2765b9433e3c8ad522066c8539f934313dd6489d7eeff778"
+PORT_P2 = ROOT / ".hip_cache" / (PORT_P2_SHA + ".hsaco")
+AUDIT_SHA = "d250036a6365ad5369370fc27413172fc0f015ec2c5b25d311b2c655f02e76c5"
+
+
+def require_sdk():
+    version = SDK / ".info/version"
+    check(version.is_file() and version.read_text().strip() == "7.2.1"
+          and (SDK / "bin/hipcc.exe").is_file() and (SDK / "lib/llvm/bin/llvm-objdump.exe").is_file(),
+          "Install the Windows rocm-sdk-core 7.2.1 wheel or set KORA_ROCM_SDK to its _rocm_sdk_core directory.")
+
+
+def pass2_sources():
+    """Check all original hashes or explicitly enumerated, LF-normalized port replacements."""
+    raw = (ROOT / "audit_rocm_pass2.json").read_bytes()
+    check(sha(raw) == AUDIT_SHA, "changed historical Pass 2 audit")
+    old = json.loads(raw)
+    historical = old["integrity"]["source_sha256"]
+    manifest = json.loads((ROOT / "pass2_port.json").read_text(encoding="utf-8"))
+    changes = manifest["ported_sources"]
+    check(manifest["historical_audit_lf_sha256"] == AUDIT_SHA and set(changes) <= historical.keys(),
+          "unrecognized Pass 2 port manifest")
+    src = {}
+    for fn, checksum in historical.items():
+        check(Path(fn).name == fn, "bad source filename")
+        if fn in changes:
+            check(changes[fn]["historical_sha256"] == checksum, "changed historical checksum " + fn)
+            checksum = changes[fn]["public_sha256"]
+        src[fn] = sha((ROOT / fn).read_bytes())
+        check(src[fn] == checksum, "changed " + fn)
+    check(src["rocm_ops.hip"] == old["code_object"]["source_sha256"], "changed P2 kernel source")
+    for fn, digest in manifest["dependencies"].items():
+        file = (ROOT.parents[1] / fn).resolve()
+        check(file.is_relative_to(ROOT.parents[1]) and sha(file.read_bytes()) == digest, "changed " + fn)
     tree = ast.parse((ROOT / "rocm_kernels.py").read_text(encoding="utf-8"))
-    abi = next(
-        ast.literal_eval(s.value)
-        for s in tree.body
-        if isinstance(s, ast.Assign) and getattr(s.targets[0], "id", None) == "ABI"
-    )
+    values = {s.targets[0].id: ast.literal_eval(s.value) for s in tree.body
+              if isinstance(s, ast.Assign) and getattr(s.targets[0], "id", None)
+              in {"ABI", "SOURCE_SHA256", "QUALIFIED_OBJECT", "OBJECT_SHA256"}}
     prev = old["code_object"]
-    obj = inspect_object(
-        ROOT / ".hip_cache" / prev["cache_file"], abi, {k for k, v in prev["symbols"].items() if v["wmma"]}
-    )
-    check(prev["sha256"] == obj["sha256"], "changed P2 binary")
+    check(values["SOURCE_SHA256"] == prev["source_sha256"] and values["OBJECT_SHA256"] == prev["sha256"]
+          and values["QUALIFIED_OBJECT"] == prev["cache_file"], "P2 launcher checksum mismatch")
+    abi = values["ABI"]
+    check(abi == {k: (v["args"], v["threads"]) for k, v in prev["symbols"].items()},
+          "P2 launcher ABI mismatch")
+    dream = ROOT.parents[1] / "kora_v25"
+    deps = {f.name: sha(f.read_bytes()) for f in dream.glob("v11_*.py")}
+    check(len(deps) == 17 and all(old["reference_before"].get(k) == v for k, v in deps.items()),
+          "v11 dependency drift")
+    return dict(source_sha256=src, historical_source_sha256=historical, matched_dream_sources=deps), prev, abi
+
+
+def pass2_path(historical_name, historical_sha):
+    historical = ROOT / ".hip_cache" / historical_name
+    if historical.exists():
+        check(sha(historical.read_bytes()) == historical_sha, "changed historical P2 binary")
+    if PORT_P2.is_file():
+        check(sha(PORT_P2.read_bytes()) == PORT_P2_SHA, "changed public P2 binary")
+        return PORT_P2, PORT_P2_SHA, "portable"
+    check(historical.is_file(), "Missing Pass 2 object. Run qualify_pass3.py --cpu-only --rebuild.")
+    return historical, historical_sha, "historical"
+
+
+def baseline(*, rebuild=False):
+    """Verify the exact binary for the selected build and all historical ELF constraints."""
+    result, prev, abi = pass2_sources()
+    if rebuild:
+        compile_object(ROOT / "rocm_ops.hip", PORT_P2, PORT_P2_SHA)
+    path, expected, origin = pass2_path(prev["cache_file"], prev["sha256"])
+    require_sdk()
+    obj = inspect_object(path, abi, {k for k, v in prev["symbols"].items() if v["wmma"]})
+    check(expected == obj["sha256"], "changed P2 binary")
+    result.update(object_origin=origin, historical_object_sha256=prev["sha256"])
     for nm, fields in prev["symbols"].items():
         check(all(obj["symbols"][nm][k] == v for k, v in fields.items()), "P2 ELF mismatch " + nm)
-    _dream = (ROOT.parents[1] / "kora_v25") if (ROOT.parents[1] / "kora_v25").is_dir() else (ROOT.parent / "kora_v25_dream")
-    deps = {f.name: sha(f.read_bytes()) for f in _dream.glob("v11_*.py")}
-    check(
-        len(deps) >= 10 and all(old["reference_before"][k] == v for k, v in deps.items()),
-        "v11 dependency drift",
-    )
-    return dict(source_sha256=src, matched_dream_sources=deps, object=obj)
+    return dict(result, object=obj)
 
 
 def engine_hash():
@@ -220,6 +274,8 @@ def engine_hash():
     paths = [
         ROOT / name
         for name in (
+            "arena_cache.py",
+            "pass2_port.json",
             "rocm_fast.py",
             "rocm_ops.hip",
             "rocm_kernels.py",
@@ -234,17 +290,44 @@ def engine_hash():
             "semantic_pass3.py",
         )
     ]
-    dream = (ROOT.parents[1] / "kora_v25") if (ROOT.parents[1] / "kora_v25").is_dir() else (ROOT.parent / "kora_v25_dream")
+    dream = ROOT.parents[1] / "kora_v25"
     paths.extend(sorted(dream.glob("v11_*.py")))
     paths.extend((dream / "v25_arms.py", dream / "v25_optim.py"))
     return sha(json.dumps({p.name: sha(p.read_bytes()) for p in paths}, sort_keys=True).encode())
 
 
 def build_id():
-    return sha(SRC.read_bytes() + repr((FLAGS, ABI, sorted(WMMA))).encode())
+    # SDK directory names must not change the identity of the compiled image.
+    flags = tuple(flag.replace(str(SDK), "<SDK>") for flag in FLAGS)
+    return sha(SRC.read_bytes() + repr((flags, CUID, PORT_P3_SHA, ABI, sorted(WMMA))).encode())
 
 
-def build():
+def compile_object(source, path, expected_sha=None):
+    """Offline code generation for an explicit architecture. Never load a HIP runtime."""
+    require_sdk()
+    before = source.read_bytes()
+    path.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as wd:
+        target = Path(wd) / "ops.hsaco"
+        proc = subprocess.run(
+            [SDK / "bin/hipcc.exe", *FLAGS, "-cuid=" + CUID[source.name], source, "-o", target],
+            env=dict(os.environ, HIP_PATH=str(SDK), ROCM_PATH=str(SDK), TMP=wd, TEMP=wd,
+                     HIP_VISIBLE_DEVICES="", ROCR_VISIBLE_DEVICES="", CUDA_VISIBLE_DEVICES=""),
+            cwd=ROOT, timeout=180, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if proc.returncode or not target.is_file():
+            raise RuntimeError((proc.stdout + proc.stderr).decode("utf-8", "replace")[:4000])
+        check(before == source.read_bytes(), "changed during compilation")
+        if expected_sha:
+            check(sha(target.read_bytes()) == expected_sha, "Recompiled object differs from its pinned digest")
+        # A conflicting cache entry is an integrity failure. Never replace a live image.
+        if path.exists():
+            check(path.read_bytes() == target.read_bytes(), "inconsistent binary in " + path.name)
+        else:
+            target.rename(path)
+
+
+def check_prototypes():
     source = SRC.read_text(encoding="utf-8")
     # ELF does not distinguish f32 and i32. Check the source prototypes as well.
     for name, (sig, threads) in ABI.items():
@@ -254,27 +337,20 @@ def build():
         check(m is not None, "missing definition " + name)
         kinds = "".join("P" if "*" in arg else "f" if "float" in arg else "i" for arg in m[2].split(","))
         check((kinds, int(m[1])) == (sig, threads), (name, sig, kinds, threads, m[1]))
+
+
+def build(*, rebuild=False):
+    require_sdk()
+    check_prototypes()
     key = build_id()
-    CACHE.mkdir(exist_ok=True)
     path = CACHE / (key + ".hsaco")
-    if not path.is_file():
-        with tempfile.TemporaryDirectory(dir=CACHE) as wd:
-            target = Path(wd) / "pass3.hsaco"
-            proc = subprocess.run(
-                [SDK / "bin/hipcc.exe", *FLAGS, SRC, "-o", target],
-                env=dict(os.environ, HIP_PATH=str(SDK), ROCM_PATH=str(SDK), TMP=wd, TEMP=wd),
-                cwd=ROOT,
-                timeout=180,
-                capture_output=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                check=False,
-            )
-            if proc.returncode:
-                raise RuntimeError((proc.stdout + proc.stderr).decode("utf-8", "replace")[:4000])
-            check(build_id() == key, "changed during compilation")
-            target.rename(path)
+    if rebuild or not path.is_file():
+        compile_object(SRC, path, PORT_P3_SHA)
+    check(build_id() == key, "changed during compilation")
     audit = inspect_object(path, ABI, WMMA)
-    audit.update(source_sha256=sha(SRC.read_bytes()), flags=FLAGS, key=key)
+    check(audit["sha256"] == PORT_P3_SHA, "changed Pass 3 binary")
+    audit.update(source_sha256=sha(SRC.read_bytes()), flags=[flag.replace(str(SDK), "<SDK>") for flag in FLAGS],
+                 compiler_unit=CUID[SRC.name], sdk="7.2.1", key=key)
     dump(path.with_suffix(".json"), audit)
     return audit
 
@@ -282,8 +358,11 @@ def build():
 def qualified_path():
     key = build_id()
     path = CACHE / (key + ".hsaco")
+    check(path.is_file() and path.with_suffix(".json").is_file(),
+          "Missing Pass 3 object or ABI report. Run qualify_pass3.py --cpu-only --rebuild, then hardware qualification.")
     report = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-    check(report["key"] == key and sha(path.read_bytes()) == report["sha256"], "changed P3 object")
+    check(report["key"] == key and sha(path.read_bytes()) == report["sha256"] == PORT_P3_SHA
+          and report["source_sha256"] == sha(SRC.read_bytes()), "changed P3 object")
     return path
 
 
@@ -349,8 +428,9 @@ def launch(name, grid, *args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", action="store_true")
+    parser.add_argument("--rebuild", action="store_true", help="Recompile and verify both objects offline")
     args = parser.parse_args()
-    base = baseline()
+    base = baseline(rebuild=args.rebuild)
     dump(WORK / "baseline.json", base)
     print(
         "Pass 2",
@@ -359,8 +439,8 @@ if __name__ == "__main__":
         len(base["matched_dream_sources"]),
         "matched v11 sources",
     )
-    if args.build:
-        result = build()
+    if args.build or args.rebuild:
+        result = build(rebuild=args.rebuild)
         print(result["key"])
         for name, spec in result["symbols"].items():
             print(name, "VGPR", spec["vgpr"], "LDS", spec["lds"], "WMMA", spec["wmma"])

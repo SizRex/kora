@@ -11,16 +11,16 @@ Self-contained, Stage-0 CPU-verified experimental arena and Colab G4 Blackwell (
 
 ## 1. Exact Zero-Delta Iso-Cost Contract
 
-Every arm, pair, and stack in this package preserves the exact frozen **`F0_KoraV2_Freeze`** resource budget:
+The CPU test checks the following resources against frozen F0 for the 24 named arms and one explicit custom stack. Other combinations require their own checks.
 
-| Resource | Exact Value (All 24 Named Arms & All `CUSTOM:...` Stacks) | Delta vs `F0` |
+| Resource | Value on the 25 CPU fixtures | Delta vs `F0` |
 |---|---:|---:|
 | Stored parameters | `103,823,888` | `0` |
 | Active parameters | `56,637,968` | `0` |
-| Matrix FLOPs / token (`1×16` `FlopCounterMode`) | `1,510,443,040` (`119,826,562` / tok @ 1K) | `+0` |
+| Matrix FLOPs per 1×16 sequence (PyTorch `FlopCounterMode`, exact expert dispatch with LM head) | `1,510,443,040` | `+0` |
 | Main BF16 KV cache (1K context) | `12,582,912 B` (`12.00 MiB`) | `0 B` |
 | CopyDoc BF16 KV cache (1K context) | `262,144 B` (`0.25 MiB`) | `0 B` |
-| Causal future / cross-BOS / mid-doc col-0 leakage | `0.0 / 0.0 / 0.0` | exact `0.0` |
+| Observed future / cross-BOS / mid-doc col-0 differences | `0.0 / 0.0 / 0.0` | exact `0.0` |
 
 ### Disjoint Composable Compensation Ledger
 
@@ -56,7 +56,7 @@ Verified invariants:
 - **Proof E (`N3_OddsRoute`):** verifies `18/18` router rows receive nonzero zero-sum contrastive gradients (`max_err < 1e-6`) with bounded `scale ∈ (0, 2)`.
 - **Proof F (`V25Cache` Parity + `BayesianCopyGuard B3`):** verifies prefill vs token-by-token cache parity (`1.91e-6`) on `G2`, `N4`, and `GHN_DreamStack`, plus exact `B3` regret bounds (`<= 1.0` bit vs Kora, `<= 5.0` bits vs min-16).
 - **Proof G (`N5_SemModMOLS` `GF(2^k)` MOLS-2):** exhaustively proves exact bijections on `GF(64)` (`4,096/4,096`, `0x43`) and `GF(128)` (`16,384/16,384`, `0x83`).
-- **Proof H (`grouped_mm` ABI + Offline Driver):** qualifies `F.grouped_mm` packing/backward/zero-empty-grad ABI for both `(12, 576, 2)` and `(18, 384, 3)` (`uneven`, `collapsed`, `balanced`) and validates the 20-file remote payload bundle.
+- **Proof H (`grouped_mm` ABI + Offline Driver):** qualifies `F.grouped_mm` packing/backward/zero-empty-grad ABI for both `(12, 576, 2)` and `(18, 384, 3)` (`uneven`, `collapsed`, `balanced`) and validates the current 23-file remote payload. The [historical CPU report](../benchmarks/kora_v25_dream/audit_v25_dream_cpu.json) recorded 20 files and `c54d753216bf…`. Stage 2b used 23 and `8e0798fb6457…`. The public runner prints the current fingerprint on a dry run.
 - **Proof I (`N1`/`N5` Functional Zero-Init):** proves zero-init identity on matched FFN weights (`1.49e-6` for `N1`, `2.38e-7` with identical slots for `N5`).
 - **Proof J (`torch.compile(fullgraph=True, dynamic=False)` on `GHN_DreamStack`):** proves **0 graph breaks** and **exactly 1 compilation** across 4 mutating `H3_RegAnneal` cooldown steps.
 
@@ -64,13 +64,15 @@ Verified invariants:
 
 ## 3. Baseline Reference Anchors (`F0_KoraV2_Freeze` / `E4_MoE_NoMTP`)
 
-| Scale | Tokens | Mix BPB | Code BPB | Held-Out Wiki BPB | Repeat-Rare BPB |
-|---|---:|---:|---:|---:|---:|
-| `64 MiB` (`1,350` steps) | `16.58M` | `1.16410` | `0.90340` | `1.68219` | `0.86885` |
-| `256 MiB` (`5,368` steps) | `65.83M` | `0.99609` | `0.73482` | `1.47064` | `0.70766` |
-| `512 MiB` (`10,736` steps) | `131.8M` | `0.9350` | `0.6769` | `1.3988` | `0.6512` |
+| Reference and stack | Steps | Valid targets | Mix BPB | Code | Wiki | Repeat-Rare |
+|---|---:|---:|---:|---:|---:|---:|
+| [Wave 8 RX F0, 64 MiB](../benchmarks/kora_v2_local_64/f0_f4_results.json) | 1,372 | 16,576,137 | 1.16410 | 0.90340 | 1.68219 | 0.86885 |
+| [Wave 9 G4 F0, 64 MiB](../benchmarks/kora_v25_dream/stage1_64m_24arms_validation.json) | 1,372 | 16,576,137 | 1.16758 | 0.90777 | 1.67680 | 0.87324 |
+| [Wave 8 RX Pass 2 F0, 256 MiB](../benchmarks/kora_v2_local_256/summary.json) | 5,368 | 65,830,590 | 0.99609 | 0.73482 | 1.47064 | 0.70766 |
+| [Wave 9 G4 F0, 256 MiB](../benchmarks/kora_v25_dream/stage2a_256m_summary.json) | 5,368 | 65,830,590 | 0.99680 | 0.73676 | 1.47744 | 0.71267 |
+| [Wave 7 G4 E4, 512 MiB](../benchmarks/kora_v2_freeze_512/summary.json) | 10,727 | 131,761,154 | 0.93498 | 0.67673 | 1.39877 | 0.65063 |
 
----
+The 64 MiB prefix uses 16,859,136 padded positions (1,372 × 12 × 1,024). These are separate measurements. Matching packed order alone cannot identify a device effect.
 
 ## 4. Colab G4 Blackwell Tournament Commands (`run_v25_dream.py`)
 
@@ -82,7 +84,7 @@ Verified invariants:
 python -B -u run_v25_dream.py --mib 64 --models F0 F0r G1 G2 G3 G4 C1 H1 H2 H3 H4 H5 H_Stack G5
 ```
 
-### Stage 1A — `64 MiB` Screen: Baseline + Track G + Track H (~6 CU, ~30 min)
+### Historical plan, Stage 1A — `64 MiB` Screen: Baseline + Track G + Track H (~6 CU, ~30 min)
 
 ```powershell
 $ConfigPath = Read-Host "Existing colab CLI config path"
@@ -99,23 +101,37 @@ python -B -u run_v25_dream.py @G4 --mib 64 --no-benchmarks --tag dream_s1a_gh_64
     --models F0 F0r G1 G2 G3 G4 C1 H1 H2 H3 H4 H5 H_Stack G5
 ```
 
-### Stage 1B — `64 MiB` Screen: Track N + High-Synergy Pairs & Stacks (~5 CU, ~25 min)
+### Historical plan, Stage 1B — `64 MiB` Screen: Track N + High-Synergy Pairs & Stacks (~5 CU, ~25 min)
 
 ```powershell
 python -B -u run_v25_dream.py @G4 --mib 64 --no-benchmarks --tag dream_s1b_n_64m `
     --models F0 N1 N2 N3 N4 N5 G1_N3 G4_N5 N_Stack G5_H GN GHN
 ```
 
-### Stage 2 — `512 MiB` Grand Finale + All 6 Benchmarks (~15–18 CU)
+### Historical plan, Stage 2 — `512 MiB` Grand Finale + All 6 Benchmarks (~15–18 CU)
 
-Assemble the exact winning combination strictly from individually passing arms using `CUSTOM:...` (example below), and confirm against `F0` at full `512 MiB` (`131.8M` tokens) with `ARC-Easy`, `HellaSwag`, `PIQA`, `LAMBADA`, `HumanEval`, and `MBPP`:
+This example was the proposed 512 MiB confirmation with six benchmarks. The published run used a different configuration and budget.
 
 ```powershell
 python -B -u run_v25_dream.py @G4 --mib 512 --benchmarks --tag dream_s2_finale_512m `
     --models F0 H_Stack G5_H GHN CUSTOM:g1+g3+g4+h1+h2+h3+h4+n2+n3
 ```
 
-### Promotion Gates
+### Original promotion gates
 
 - **Stage 1 (`64 MiB`):** `ΔMix <= −0.0020` vs `F0`, paired bootstrap 95% CI upper bound `< 0`, no single domain regression `> +0.0030`, `0` dead experts after warmup, `0` dropped tokens, and `>= 0.95×` `F0` Blackwell throughput (`>= 0.995×` for `H1–H5`).
 - **Stage 2 (`512 MiB`):** Confirmed widening or preserved lead `ΔMix <= −0.0040` vs `F0`, equal-wall-clock lead on fixed validation probes, and neutral-or-better accuracy across the 6 downstream benchmarks.
+
+## 5. What actually ran
+
+Stage 1 promoted G3 despite ΔMix −0.000947 vs the planned −0.0020 cutoff. Stages 2a and 2b used **256 MiB**, with no 512 MiB equal-time confirmation. The champion lost 0.505 percentage points on ARC raw and 0.169 on HellaSwag norm. It won all 5,000 Mix document resamples. The field `p_better` is that win fraction. The domains and Repeat-Rare have point deltas only.
+
+The [restored stage records](../benchmarks/kora_v25_dream/stage2b_256m_champion_validation.json) include source hashes and timing windows. All four Stage 2a rows (source `201cabffce2756ad…`, including F0) were carried into Stage 2b (`8e0798fb64579ace…`). The older manifest records compiled grouped dispatch but omits the exact turbo flag. Stage 2b added the no-H3 and champion arms. The champion measured 168,425 steady vs 142,118 whole-training tok/s. Stage 2a F0 measured 158,720 vs 153,955. Whole training includes setup and probes through the end of training, excluding final evaluation.
+
+Use this matched rerun plan to run both arms with the same Pass 2 settings. The command is offline until `--execute` and existing-session options are supplied. It asks for new measurements. It cannot reconstruct an undocumented historical flag.
+
+```powershell
+python -B run_v25_dream.py --mib 256 --models F0 CUSTOM:c1+h2+h3+h5+n2+n4+g3 --seed 4829 --batch 12 --benchmarks --turbo pass2
+```
+
+The current pilot requires a matching run contract, initialization, complete schedule, ordered validation IDs, byte denominators and benchmark inventory for preloads. Historical rows without that contract are supported by [offline replay](../benchmarks/replay.py). Use `python -B check_v25_cpu.py --out -` to send the CPU JSON report to stdout.

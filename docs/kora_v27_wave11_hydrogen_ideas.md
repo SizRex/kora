@@ -1,5 +1,7 @@
 # Kora v2.7 Wave 11 Optimizer, Schedule, and Training-Dynamics Blueprint (`D1-D5`)
 
+> Historical design notes. The checkpoint diagnostics here come from separate probes, and their full raw traces and checkpoint hashes are unavailable. Use the [Wave 11 research log](RESEARCH_LOG.md) for measured contrasts and selection limits. The [runner guide](../kora_v27/README.md) describes the implemented schedules and tests.
+
 **Author:** Hydrogen (Optimizer, Learning-Rate Schedule, and Training-Dynamics Specialist)  
 **Target Baseline:** `V26_J3` (`0.98640 Mix BPB` @ `256 MiB`, `65.4K tok/s` Pass-3 ROCm)  
 **Hard Runtime Contract:** `0` extra inference parameters, `0` inference FLOPs, `0 B` KV cache, `0` FFN width trims, `0` HIP/Triton kernel rewrites, `>= 65,000 tok/s` on RX 7900 XTX (`Pass 3`), `0` host `.item()` syncs / `0` CUDA-Graph breaks on Blackwell `sm_120`, and strict `r % 32 == 0` alignment across every `NorMuon` slice.
@@ -97,7 +99,7 @@ Measuring `emb.weight[:16384]` (`V = 16,384`, `d = 512`, `65,830,590` train toke
 | Frobenius `L2` (`rms`) | `259.301` (`0.08955`) | `259.104` (`0.08948`) | `261.396` (`0.09027`) | `261.237` (`0.09022`) | `270.016` (`0.09325`) | `J2` (`z_loss=2e-5`) inflates norm; `J3` shrinks |
 | Top SV `s1` (`smed`) | `132.572` (`8.829`) | `131.816` (`8.835`) | **`137.221`** (`8.811`) | `136.468` (`8.819`) | `131.847` (`9.303`) | `sqrt(16384)*0.9669 = 123.76` is rank-1 mean vector! |
 | Top-1 Energy (`PR`) | `0.2613` (`14.32`) | `0.2587` (`14.60`) | **`0.2754`** (`12.93`) | `0.2728` (`13.17`) | `0.2383` (`17.11`) | `25.9%` of total embedding energy collapses into 1 mode |
-| `||mean||` (`cos_to_mean`) | `0.9728` (`+0.475`) | `0.9669` (`+0.472`) | `1.0053` (`+0.486`) | `0.9995` (`+0.484`) | `0.9689` (`+0.455`) | Uniform Sinkhorn push along `+u_mean` |
+| `\|\|mean\|\|` (`cos_to_mean`) | `0.9728` (`+0.475`) | `0.9669` (`+0.472`) | `1.0053` (`+0.486`) | `0.9995` (`+0.484`) | `0.9689` (`+0.455`) | Uniform Sinkhorn push along `+u_mean` |
 | `top_100` `norm (cos)` | `1.8117 (-0.043)` | `1.8106 (-0.045)` | `1.8153 (-0.053)` | `1.8141 (-0.055)` | `1.9075 (-0.037)` | High-freq tokens resist radial cone drift |
 | `bot_20pct_rare` (`n=3277`) | `2.2336 (+0.606)` | `2.2308 (+0.603)` | `2.2631 (+0.620)` | `2.2605 (+0.618)` | `2.3095 (+0.580)` | Rare tokens inflate & align `+0.60` with `u_mean` |
 | `zero_hit` (`n=74`) | `2.2870 (+0.896)` | `2.2798 (+0.895)` | `2.3398 (+0.900)` | `2.3337 (+0.899)` | `2.2760 (+0.900)` | **Unseen tokens drift out to `cos = +0.90`!** |
@@ -305,12 +307,12 @@ def d2_anchor_control_logits_(id_logits: list[torch.Tensor], sem_biases: list[to
 
 - **Target Mechanism:** Final `15%` global LR tail (`schedule_factor_v27`) + late residual regularization (`apply_v27_cooldown`) + `GatedCPUSWA`.
 - **Mathematical Derivation:**
-  1. **Strictly Monotonic `C^1` Polish (`schedule_factor_d3`):** Instead of `V26_J3`'s unweighted cosine jump at `87.5%` (`+0.00852` above `V25_Base`), multiply `eta_Base(step)` smoothly for $p > 0.85$ by:
+  1. **Monotone tail polish.** J3 remains monotone after warmup. Its excess above the v2.5 cosine reaches 0.00852 of peak at step 4,700 (87.6%). The proposed smooth taper multiplies the baseline for $p > 0.85$ by the following factor.
      $$f_{D3}(p) = \eta_{\text{Base}}(p)\cdot \left[1 - \left(1 - \frac{\eta_{\text{end}}}{0.10}\right)\cdot \frac{1 - \cos(\pi u^{\gamma})}{2}\right], \quad u = \frac{p - 0.85}{0.15}, \quad \gamma = 1.8,\; \eta_{\text{end}} = 0.020$$
      - **$C^1$ smooth at $p=0.85$** ($f'_{D3}(0.85^+) = \eta'_{\text{Base}}(0.85)$ since $(u^\gamma)'|_{u=0} = 0$ for $\gamma > 1$).
-     - **Guaranteed $\eta_{D3}(p) \le \eta_{\text{Base}}(p)$ everywhere on $[0.85, 1.0]$**: completely removes `J3`'s `87.5%–90%` noise bump (`+0.00049` deficit at step `4,831`), yet retains `tail15_int = 71.88` (`99.23%` of `Base`'s total LR integral `2944.40`, avoiding `H4`'s premature starvation) while cutting `tail15_l2` noise variance from `11.299 (Base) / 8.956 (J3)` down to **`7.864`** and reaching **`eta(1.0) = 0.020`** (`2.25x` calmer than `J3`, `5x` calmer than `Base`).
+     - The D3 tail is bounded above by the v2.5 cosine. The reported +0.00049 probe difference at step 4,831 is an observation about validation BPB. It does not show a rise in the J3 learning rate.
   2. **Pure Tail-Only Cooldown (All `4` `J2` Bugs Eliminated):** Keep `NorMuon mu = 0.95` constant, `z_loss = 1e-4` constant, and `experts.commit` unthrottled throughout warmup & training. Taper `memory`/`pointer` `drop_buf` gently **ONLY in the final `8%` (`p = 0.92..1.00`) from `0.10 -> 0.03`** (never `0.0` at `p=0.70`, preserving `code`/`rare` generalization!).
-  3. **Horizon-Capped Triangular Dual-Candidate Gated CPU SWA:** Cap the SWA averaging window at $W = \max(16, \min(W_{\max}, \text{round}(0.015\,T)))$ steps where $W_{\max} = 128$ (`W=21` at `64M`, `81` at `256M`, `128` at `45B`), saving `16` CPU `bf16` checkpoints and evaluating two weighted CPU candidates vs raw on the final validation pass:
+  3. **Triangular CPU SWA.** The implemented window spans $W = \max(16, \min(128, \mathrm{round}(0.015 T)))$ steps. The setting of 16 controls the stride, with 22, 18 and 17 snapshots at 1,372, 5,368 and 343,323 steps respectively. Snapshots preserve state tensor dtypes. Compare the raw probe to two weighted candidates.
      - `Tri-Full` ($w_k \propto k$, mean lag $(W-1)/3$: `6.7` steps @ `64M`, `26.7` @ `256M`, **`42.3` @ `45B` vs `J3` `4,287` (`101x` less bias)**!).
      - `Tri-Sharp` ($w_k \propto k^2$, mean lag $(W-1)/4$: `20.0` steps @ `256M`), selecting whichever minimizes single-pass `val` Mix BPB.
 - **Why Scale-Invariant (`64M -> 256M -> 45B` WSD):**
@@ -520,9 +522,9 @@ Run single-arm ablations at `64 MiB` (fast speed + sanity check) and confirm on 
 
 | Arm | Target Mechanism | Key Forensic Justification | Expected `ΔMix @ 256M` vs `V26_J3` (`0.98640`) | `45B` (`510M-A160M` WSD) Transfer | Expected Pass-3 `tok/s` (`>= 65K`) |
 |---|---|---|---:|---|---:|
-| **`D1`** | `tied_vocab` Sinkhorn (`SoftSNR` + zero-drift center) | Cures `438,000x` `||mean(dir)||=7.02` cone pump (`s1=131.8, PR=14.6, zero_hit cos=+0.90`) | `-0.0008 .. -0.0018` | **Stronger (`+++`)**: stops `343K`-step embedding cone saturation | `65.3K – 65.4K` (`-0.03 ms`) |
+| **`D1`** | `tied_vocab` Sinkhorn (`SoftSNR` + zero-drift center) | Cures `438,000x` `\|\|mean(dir)\|\|=7.02` cone pump (`s1=131.8, PR=14.6, zero_hit cos=+0.90`) | `-0.0008 .. -0.0018` | **Stronger (`+++`)**: stops `343K`-step embedding cone saturation | `65.3K – 65.4K` (`-0.03 ms`) |
 | **`D2`** | `control` `wd=0.015` vectors + token taper + logit prior | Cures `SemBank` `100%` gate death (`-19..-14`) & `depth.11=5.34` (`99.98%` null) | `-0.0010 .. -0.0025` (when `SemBank` alive; higher on `Z_Stack`) | **Critical (`++++`)**: keeps `SemBank` & `DepthRoute` alive for `45B` | `65.4K` (`~0 ms`) |
-| **`D3`** | `C^1` tail polish (`0.020`) + capped Tri-SWA (`W<=128`) | Fixes `J3` `87.5%` LR overshoot (`+0.0085`), lowers noise `7.86`, cuts SWA lag `2.5x..101x` | `-0.0012 .. -0.0022` | **High (`+++`)**: WSD decay phase reaches `0.020` & bounded SWA lag `<= 42` st | `65.4K` (`~0 ms`) |
+| **`D3`** | `C^1` tail polish (`0.020`) + capped Tri-SWA (`W<=128`) | Removes J3 excess over the v2.5 cosine near 87.6% (`+0.0085`), lowers noise `7.86`, cuts SWA lag `2.5x..101x` | `-0.0012 .. -0.0022` | **High (`+++`)**: WSD decay phase reaches `0.020` & bounded SWA lag `<= 42` st | `65.4K` (`~0 ms`) |
 | **`D4`** | `DisjointDeviceZClip` (`route 0.55` vs `trunk 0.85`, 0 `.item()`) | Removes `>90%` routing variance from trunk clip; eliminates `J5` `-16.9%` sync tax | `-0.0002 .. -0.0006` (+ `+0.8K tok/s` recovery) | **High (`++`)**: stabilizes long-run `MoE`/`HC` spikes cleanly | **`65.8K – 66.2K`** (`0` sync) |
 | **`D5`** | `pointer.{q,k,v}` `(2,32,d)` split + `v wd=0.01` + `beta2=0.99` | Rescues `pointer.v` Head-1 collapse (`h1_PR=7.52`, `4x` L2 drop) & sparse `SemBank` step blowup | `-0.0004 .. -0.0010` | **High (`+++`)**: preserves CopyDoc Head 1 & `SemBank` precision over `343K` steps | `65.3K – 65.4K` (`~0.01 ms`) |
 | **`D_Stack`** | **`D1 + D2 + D3 + D4 + D5`** (all additive & orthogonal) | Full-stack dynamics without `H1`/`J4`/`H4`/`J1`/`J2` failure modes | **`-0.0030 .. -0.0055`** (`~0.981–0.983 BPB`) | **Essential WSD Foundation (`++++`)** | **`>= 65.3K tok/s`** |

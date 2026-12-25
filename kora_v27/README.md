@@ -1,15 +1,15 @@
 # Kora v2.7 (`Wave 10–11` Package & ROCm Pass 3 Suite)
 
-**Kora v2.7** is a strictly zero-inference-cost training dynamics upgrade built directly on top of the **Kora v2.5** architecture (`+0` stored parameters, `+0` active parameters, `+0` FLOPs/token, `+0` KV-cache bytes). Trained locally on a single AMD Radeon RX 7900 XTX (`gfx1100`, ROCm Pass 3) over the immutable `256 MiB` (`65.83M` tokens, `seed 4829`) benchmark cache, **Kora v2.7** (`V27_J3_D1_D2_D3_D4`) reaches **`0.97862 Mix BPB`**:
+**Kora v2.7 reached 0.97862 Mix BPB on validation.** The 12-layer RX 7900 XTX tournament used one training seed (4829), 65,830,590 valid targets and 5,368 updates. The winning `V27_J3_D1_D2_D3_D4` row uses the v2.5 inference architecture. All numbers below refer to that small arena.
 
-- **`-0.00778 Mix BPB`** vs. Wave 10's `V26_J3` (`0.98640`, `p = 1.000`, `95% CI [-0.00881, -0.00677]`, **5/5 domains**)
-- **`-0.01184 Mix BPB`** vs. Wave 10's `V25_Base` anchor (`0.99046`)
-- **`1.1592 MBPP BPB`** (`-0.0498` vs. `V26_J3`; `-0.0523` vs. `V25_Base`) and **`0.8233 HumanEval BPB`** (`-0.0217` vs. `V26_J3`)
-- **`66,308 tok/s`** steady training throughput at `5.04 GiB` peak reserved VRAM (faster than `V26_J3`'s `65,374 tok/s`)
+| Comparison | Result |
+|---|---|
+| D1–D4 vs Wave 10 J3 (0.98640) | −0.00778 Mix BPB, 95% document interval [−0.00881, −0.00677], 5,000/5,000 bootstrap wins |
+| D1–D4 vs Wave 10 RX v2.5 rerun (0.99046) | −0.01184 Mix BPB |
+| BPB of reference solutions | MBPP 1.1592 (−0.0499 vs J3, −0.0523 vs v2.5), HumanEval 0.8233 (−0.0217 vs J3, −0.0232 vs v2.5) |
+| Steady updates / whole training loop | D1–D4 66,308 / 66,031 tok/s, J3 65,374 / 65,052 tok/s. D1–D4 peak reserved 5.037 GiB. |
 
-Full empirical logs, negative results, checkpoint autopsies, and paired bootstrap tables live in [`../docs/RESEARCH_LOG.md`](../docs/RESEARCH_LOG.md).
-
----
+The historical `p_better` field is the bootstrap win fraction `Pr*(Δ < 0)`. It measures document resampling uncertainty conditional on these weights. Training-seed variability is unknown. The Wave 11 archive contains 16 comparisons and the **same J3 row** as Wave 10. The full evaluation includes prefixes used to choose SWA. Excluding the 32 probe documents leaves a −0.00766524 Mix advantage [−0.00872806, −0.00659422]. The [research log](../docs/RESEARCH_LOG.md) gives selection, overlap and transfer limitations.
 
 ## Package File Map
 
@@ -20,26 +20,23 @@ Full empirical logs, negative results, checkpoint autopsies, and paired bootstra
 - [`run_v26_rocm.py`](run_v26_rocm.py) — Local RX 7900 XTX (`gfx1100`, ROCm Pass 3) Wave 10 arena runner, paired bootstrap evaluator, and downstream benchmark harness.
 
 ### Wave 11 (`Kora v2.7`) Harness
-- [`v27_arms.py`](v27_arms.py) — Wave 11 challenger & dynamics registry (`Z1–Z5`, `W1–W5`, `D1–D5`, `D_Stack`, `Kora v2.7` / `V27_J3_D1_D2_D3_D4`, and causal ablations such as `W1_SemRecycle`).
+- [`v27_arms.py`](v27_arms.py) — Wave 11 challenger & dynamics registry (`Z1–Z5`, `W1–W5`, `D1–D5`, `D_Stack`, `Kora v2.7` / `V27_J3_D1_D2_D3_D4`, and replacement tests such as `W1_SemRecycle`).
 - [`v27_optim.py`](v27_optim.py) — Strict 1-to-1 parameter-ownership optimizer builder (`build_v27_optimizer`) implementing `D1–D5` and guaranteeing zero Wave 11 parameters enter `H5`'s `8x` control bucket.
-- [`check_v27_cpu.py`](check_v27_cpu.py) — Pure-CPU Stage-0 verification harness (`24/24 PASS`, `0% GPU`): verifies exact `dS=0 / dA=0 / dFL=0 / dKV=0` invariance, `24/24` chunked decode parity, `0` future/cross-BOS leakage, NorMuon `r % 32 == 0` alignment, and live 2-step gradients across all new tensors.
+- [`check_v27_cpu.py`](check_v27_cpu.py) checks the 24 named arms plus the five custom tournament combinations. The [historical run](../benchmarks/kora_v27_wave10_11/audit_v27_cpu.json) passed 24/24 named arms. Matrix FLOPs did not increase (14 equal, 10 lower). The current check requires exact equality for the winner, checks hidden states, logits and final pointer-mixture probabilities across 24 chunked positions, tests future and cross-BOS perturbations and runs two gradient steps per arm.
 - [`run_v27_rocm.py`](run_v27_rocm.py) — Local RX 7900 XTX (`gfx1100`, ROCm Pass 3) Wave 11 arena runner with generalized `V27MuonPlan` (`ld % 32 == 0`), WDDM TDR phase barriers, erosion telemetry (`40→70%` vs `70→100%`), `5,000`-draw paired bootstrap, and 6 downstream benchmarks (`ARC`, `HellaSwag`, `PIQA`, `LAMBADA`, `HumanEval`, `MBPP`).
 
 ### Local Training Engine (`rocm_pass3/`)
-- [`rocm_pass3/README_ROCM_PASS3.md`](rocm_pass3/README_ROCM_PASS3.md) — Documentation and audit summary for the 25 new HIP kernels (6 WMMA + 19 vector/dispatch), reaching `68,068 tok/s` on `F0` (`+28.61%`) and `67,129 tok/s` on `Kora v2.5 Champion` (`+33.32%`), cutting reserved VRAM from `6.43 GiB` to `5.04 GiB`, and maintaining `0` TDR resets.
+- [`rocm_pass3/README_ROCM_PASS3.md`](rocm_pass3/README_ROCM_PASS3.md) — Documentation and audit summary for the 25 new HIP kernels (6 WMMA + 19 vector/dispatch), reaching `68,068 tok/s` on `F0` (`+28.61%`) and `67,129 tok/s` on `Kora v2.5 Champion` (`+33.32%`), cutting reserved VRAM from `6.43 GiB` to `5.04 GiB`, with zero resets observed in the archived monitoring window.
 
 ---
 
-## Architecture Budget Invariance
+## What the budget check covers
 
-Both research-arena and production topologies are strictly unchanged at inference time (`D1–D4` modify only optimization, LR/taper schedules, gradient clipping, and tail SWA):
+D1–D4 add no inference parameters, counted matrix FLOPs or nominal BF16 KV versus v2.5 in the 12-layer arena. The reference has 103,823,888 stored parameters and 56,637,968 active after subtracting inactive experts. It counts all sparse table rows. At context 1,024 the main and CopyDoc KV formulas give 12,582,912 and 262,144 bytes. These counts exclude allocator overhead, carry buffers, host SWA storage and inference latency. A separate [cache test](test_reproduction.py) filled 1,024 positions with two synthetic documents, retained the second at overflow and compared the next 15 tokens against a clean prefix. CPU FP32 and BF16 KV both reproduced hidden states, logits, mixed probabilities and greedy IDs. The tested perturbations do not establish isolation on arbitrary trained weights or streams.
 
-| Scale | Context | Stored Params | Active Params / Tok | Inference Delta (`D1–D4`) |
-| :--- | :--- | :--- | :--- | :--- |
-| **Research Arena (`12L × d=512`, `GQA 8/4`, `V=16,384`)** | `1,024` | `103,823,888` (`103.8M`) | `56,637,968` (`56.6M`) | `+0` params, `+0` FLOPs (`T=16`: `2,902,951,968`), `+0` KV |
-| **Production Target (`14L × d=768`, `GQA 12/4`, `V=32,768`)** | `4,096` (`50/30/20` `1K→2K→4K` WSD) | `510.4M` | `160.1M` | `+0` params, `+0` FLOPs, `+0` KV (`~45B–47B` tokens @ `1,000 CU`) |
+The v2.7 PyTorch `FlopCounterMode` measures `features` with the default dispatch, a single 1×16 input and no LM head. Its 2,902,951,968 FLOPs are for **one sequence**. The v2.5 CPU test forces exact dispatch and includes the head (1,510,443,040 FLOPs per sequence). The counts use different boundaries.
 
----
+The 14-layer Blackwell throughput fixture (510,417,178 stored / 160,061,722 active) used gated 576-wide experts, two 262,144-row tables, F0 and ordinary CopyDoc. The [freeze proposal](../docs/kora_v2_architecture_freeze.md) specifies ReLU² width 864 and 262,144 / 131,072 rows. A proposed v2.7 transfer still needs a new census and parity run with SkipHash, DualCopyDoc, DepthBackout and `vocab_rows=32768` instead of the default 16,384. The transfer rules below are hypotheses.
 
 ## The Four Promoted `Kora v2.7` Upgrades (`D1–D4`)
 
@@ -47,36 +44,72 @@ Both research-arena and production topologies are strictly unchanged at inferenc
 | :--- | :--- | :--- | :--- |
 | **`D1`** `SoftCenterVocabSinkhorn` | `tied_vocab` (`BalancedNesterov`) on `E[:V]` only (`static_engram` untouched) | Given vocabulary gradient $G = \nabla_{E[:V]}\mathcal{L}$ with row norms $r_v = \lVert G_{v,:}\rVert_2$, mean $\bar{r}$, and $\tau = k_{\text{snr}}\bar{r}$ (`snr_k = 0.25`): shrink rows $G_{v,:} \leftarrow \frac{r_v}{r_v + \tau} G_{v,:}$ before `balance_direction`. Post-step, cancel exact drift $\Delta\mu = \mu_{\text{post}} - \mu_{\text{pre}}$ and relax residual mean: $W_v \leftarrow W_v - \Delta\mu - \lambda_\mu \eta_{\text{eff}}(\mu_{\text{post}} - \Delta\mu)$ (`mean_relax = 0.10`). | Apply identically on `vocab_rows = V = 32,768` (`snr_k = 0.25`, `mean_relax = 0.10`). Independent of batch size ($12\text{K}$ vs $131\text{K}$ tok/step) because $\tau$ scales with $\bar{r}$. |
 | **`D2`** `BoundedControlTaper` | `H5` `control`, `control_vec`, `canon`, depth & `SharedSemBank` logits | Splits `.gate.weight`, `.gate_ctx.weight`, `.query` (`numel >= 64`) into `control_vec` (`mult = 4.0`, `wd = 0.015`). Across `[start_tokens, wake_tokens]` where `wake_tokens = min(4e9, 0.70 * steps * tokens_per_step)` and `start_tokens = 0.15 * wake_tokens`, cosine-tapers `canon` `10.0→2.5` and `control` / `control_vec` (`8.0` / `4.0`) `→1.5`. Applies soft priors $\Delta\ell_{\text{id}} = -0.004\,\eta_{\text{ctrl}}\max(\ell_{\text{id}} - 2.5, 0)$ and $\ell_{\text{sem}} \leftarrow \ell_{\text{sem}}(1 - 0.01\,\eta_{\text{ctrl}})$. | **Token-horizon bounded:** `wake_tokens` caps at `4.0B` tokens (`start = 0.6B` tokens, completing by `~8.9%` of the `45B`-token run), then holds bounded `1.5x` / `2.5x` multipliers cleanly through WSD plateau & decay. |
-| **`D3`** `MonotonicPolishSWA` | LR schedule tail (`p > 0.85`) + `HorizonCappedTriangularCPUSWA` | Cosine schedule `0.55 + 0.45 cos(...)` through `p = 0.85`; for `p > 0.85`, multiplies monotonically by $1 - (1 - 0.020/0.10)\cdot\frac{1}{2}(1 - \cos(\pi u^{1.8}))$ (`u = (p - 0.85)/0.15`, `power = 1.8`, `eta_end = 0.020`) — removing `J3`'s `87.5%` upward LR kink. Records `<= 16` CPU state snapshots over `W = max(16, min(128, round(0.015 * steps)))` and selects best of `raw`, `tri_linear` ($w_k \propto k$), `tri_quad` ($w_k \propto k^2$) on probe validation. | Map `p > 0.85` polish directly onto the `15%–20%` WSD final decay tail down to `0.020` relative floor (`eta_end`); keep CPU SWA window strictly capped at `W <= 128` steps (`max_snaps = 16`) so `45B` weights never average stale plateau checkpoints. |
-| **`D4`** `DisjointDeviceZClip` | Route (`0.55`) vs. Trunk (`0.85`) gradient norms | Two device-resident winsorized ZClip estimators (`alpha = 0.97`, `z_thresh = 2.5`, active `step >= 20`, zero `.item()` syncs): clips routing/control groups (`matrix, control, control_vec, canon, bridge, w11_wd01`) at `max_clip = 0.55` and trunk groups (`muon, nodecay, values, keys, tied_vocab, static_engram`) at `max_clip = 0.85`. | Enable identically on Blackwell/ROCm (`0` host syncs, graph-safe). At `131K` tok/step (`4K` context), `route = 0.55` vs `trunk = 0.85` isolates router/gate spikes from dense trunk gradients without distorting Muon updates. |
+| **`D3`** MonotonicPolishSWA | Learning-rate tail and CPU averaging | The cosine joins a smooth taper after 85% of training and ends at 0.020 of peak. J3 decreases monotonically too, briefly exceeding the v2.5 cosine by up to 0.00852 of peak at step 4,700 (87.6%). | Test transfer to WSD decay separately. The averaging window spans at most 128 steps. |
+| **`D4`** DisjointDeviceZClip | Route vs trunk | Two device-resident estimators clip the two groups at 0.55 and 0.85 after warmup. Clipping adds no explicit host readback. | Recheck thresholds and graph capture on the target hardware. |
 
-*(Candidate `D5_SubspaceBalance` was evaluated and killed after regressing Mix BPB `+0.00473` solo and `+0.00111` inside the stack. Caveats: Wave 11 results currently reflect a single seed (`4829`) and `Kora v2.7` fails the strict `0.0005` late-erosion gate (`er = +0.00438`, after `D4` cuts erosion by `−46%` from `+0.00815`), warranting multi-seed and longer-horizon WSD validation.)*
+D3 records **18 snapshots** on this schedule, from 5,287 through 5,367 every five steps plus 5,368. `max_snaps=16` determines stride. Three of five custom composite D3 arms selected an average. The separately named D_Stack also averaged. D1+D2+D3+D5 and W1+D1–D5 retained raw weights. The winner selected the triangular linear average (raw probe 0.99026695 → selected 0.99006991). New results include the loop rate, actual snapshot steps, recording and selection times, and retained CPU tensor bytes. The latter exclude temporary candidates and allocator overhead. The B6×A2 training loop retains nine explicit synchronizations per update, metric reads and counter transfers.
 
----
+Adding D5 to D1+D2+D3 increased Mix BPB by **+0.00111**. Relative to D1–D4 the change was only +0.000008. D4 after D1–D3 gave −0.00066 [−0.00155, +0.00026]. The overlapping erosion windows share step 3,758. Erosion fell from +0.00815 to +0.00438 and still exceeded the 0.0005 threshold. W1 with D1–D5 held fixed raised Mix by +0.00356355 and lowered Wiki by 0.00663867. This replacement also reallocates capacity. There is no W1 isolation result for D1–D4.
 
-## Reproducing Audits & Runs
+## Reproducing audits and runs
 
-### 1. Pure-CPU Stage-0 Verification (`0% GPU`, 2 CPU threads)
+### CPU checks in a fresh clone
 
-From inside `kora_v27/`:
+From `kora_v27/`, use CPython 3.12, NumPy 2.2.6 and PyTorch 2.8.0+cpu. The synthetic route needs no dataset. Use `--out -` on Stage-0 checks for JSON on stdout and progress on stderr. Ordinary invocations write ignored JSON reports in the current directory.
 
-```bash
+```powershell
+python -m pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.8.0+cpu numpy==2.2.6
+python -B check_v26_cpu.py --synthetic-kappa
 python -B check_v27_cpu.py
+python -B test_reproduction.py
+python -B rocm_pass3/qualify_pass3.py --cpu-only
 ```
 
-Audits all `24` Wave 11 arms (`V25_Base`, `V26_J3`, `Z1–Z5`, `W1–W5`, `D1–D5`, and stacks) on parameter counts, `FlopCounterMode` FLOPs, KV bytes, future/cross-BOS leakage, `24/24` chunked decode parity, NorMuon `r % 32 == 0` checks, and 2-step gradient flow (`24/24 PASS`, results archived in [`../benchmarks/kora_v27_wave10_11/audit_v27_cpu.json`](../benchmarks/kora_v27_wave10_11/audit_v27_cpu.json)).
+Synthetic kappa tests the canonical-match mechanism and deliberately skips tokenizer identity. To verify the real 16,384-entry vocabulary, pass `--tokenizer FILE` or `--cache-root ../local_cache_v7` to `check_v26_cpu.py`. The pinned tokenizer SHA-256 is `ef2a71410598e0c363a5753f0e9a1699112c7d16ec752482e9b59baa7a948859`. The resulting 11,742 classes must hash to `c02775c957957ac37803c90a10c47783e09190a295fde0ea35817206910bbfbc`.
 
-### 2. Local RX 7900 XTX (`gfx1100`, ROCm Pass 3) Smoke & Arena Runs
+### Offline statistical replay
 
-```bash
-# Quick 25-step throughput/VRAM smoke verification on 64 MiB cache
+```powershell
+python -B ../benchmarks/replay.py
+```
+
+This uses NumPy and published arrays only. It also recomputes the D4 and W1 contrasts, the exclusion of probe documents and both erosion windows. See the [ordered validation IDs](../benchmarks/kora_v27_wave10_11/validation_ids.json).
+
+### Local hardware replication
+
+Complete [data import, offline compilation and device qualification](rocm_pass3/README_ROCM_PASS3.md#running-locally) first. Use Windows, a free RX 7900 XTX, PyTorch `2.9.1+rocm7.2.1`, HIP `7.2.53211-158bd99533` and the pinned SDK. Both runners accept `--cache-root` and default to `../local_cache_v7` from this directory. Add `--preflight` to check inputs, baseline and output compatibility on CPU without training. Only [the F0/Champion trainer](rocm_pass3/train_rocm_pass3.py) supports `--strict` and optimizer checkpoint resume.
+
+```powershell
+# Short smoke in a separate directory
 python -B run_v27_rocm.py --mib 64 --steps 25 --arms V26_J3 CUSTOM:j3+d1+d2+d3+d4 --out runs/v27_smoke
 
-# Full 256 MiB (65.83M tokens, 5,368 steps) run + 6 real downstream benchmarks + paired bootstrap
-python -B run_v27_rocm.py --mib 256 --seed 4829 --arms CUSTOM:j3+d1+d2+d3+d4 --benchmarks --out runs/v27_full
+# Fresh pair with a newly trained J3
+python -B run_v27_rocm.py --mib 256 --seed 4829 --arms V26_J3 CUSTOM:j3+d1+d2+d3+d4 --benchmarks --paired --save-ckpts --out runs/v27_full
+
+# Historical comparison using the archived Wave 10 J3
+python -B run_v27_rocm.py --mib 256 --seed 4829 --arms CUSTOM:j3+d1+d2+d3+d4 --import-base-from ../benchmarks/kora_v27_wave10_11/wave10_256m_12arms_results.json --benchmarks --save-ckpts --out runs/v27_import
 ```
 
----
+Canonical result keys work directly as `--arms` tokens. In particular `V27_J3_D1_D2_D3_D4` is equivalent to `CUSTOM:j3+d1+d2+d3+d4`. Use `V26_J3` for the base because `CUSTOM:j3` is local to the runner version. Seed suffixes are assigned automatically. `--paired`, `--base-key` and `--import-base-from` require an actual comparison. An unpaired run prints `N/A`. The [archive contract](arena_run.py) verifies code, engine, data, validation order, counts, seed, flags, steps and benchmarks before skipping completed arms. A short run cannot resume a full experiment. `--save-ckpts` saves new weights for evaluation with SHA-256, without optimizer or RNG state. Imported results supply no weights.
+
+To replay the precise arm inventory of each archive in PowerShell, use its ordered result keys. The first three commands train fresh arms. The fourth explicitly reuses the historical J3 to match Wave 11.
+
+```powershell
+$Archive = "../benchmarks/kora_v27_wave10_11"
+function Get-ArenaKeys($Name) {
+    (Get-Content -Raw "$Archive/$Name.json" | ConvertFrom-Json).arms.PSObject.Properties.Name
+}
+$Screen = @(Get-ArenaKeys "wave10_64m_20arms_results")
+$Scale = @(Get-ArenaKeys "wave10_256m_12arms_results")
+$Smoke = @(Get-ArenaKeys "wave11_smoke_19arms")
+$Final = @(Get-ArenaKeys "wave11_256m_17arms_results" | Where-Object { $_ -ne "V26_J3" })
+python -B run_v26_rocm.py --mib 64 --seed 4829 --arms @Screen --paired --out runs/w10_screen
+python -B run_v26_rocm.py --mib 256 --seed 4829 --arms @Scale --paired --benchmarks --save-ckpts --out runs/w10_scale
+python -B run_v27_rocm.py --mib 64 --seed 4829 --steps 25 --arms @Smoke --out runs/w11_smoke
+python -B run_v27_rocm.py --mib 256 --seed 4829 --arms @Final --benchmarks --save-ckpts --import-base-from "$Archive/wave10_256m_12arms_results.json" --out runs/w11_final
+```
+
+The historical archives omit the exact runner build, tokenizers version and checkpoint hashes. Only checksum-pinned legacy Wave 10 exports may enter through the import route. A future result records the runner version, arguments, source and engine digests, build ID and package versions. Hardware replication still requires an independently authorized data export and a live qualification run.
 
 ## Benchmarks & Wave 10–11 Design Documentation
 
@@ -94,4 +127,4 @@ python -B run_v27_rocm.py --mib 256 --seed 4829 --arms CUSTOM:j3+d1+d2+d3+d4 --b
 - [`kora_v26_neon_ideas.md`](../docs/kora_v26_neon_ideas.md) — Wave 10 geometric & memory challengers (`Q1–Q5`).
 - [`kora_v27_wave11_hydrogen_ideas.md`](../docs/kora_v27_wave11_hydrogen_ideas.md) — Wave 11 checkpoint autopsy & `D1–D5` optimization dynamics design.
 - [`kora_v27_wave11_neon_ideas.md`](../docs/kora_v27_wave11_neon_ideas.md) — Wave 11 live checkpoint forensics & `Z1–Z5` challengers.
-- [`kora_v27_wave11_opus_ideas.md`](../docs/kora_v27_wave11_opus_ideas.md) — Wave 11 weight-structure forensic analysis, `W1–W5` challengers, and causal `SharedSemBank` proof plan.
+- [`kora_v27_wave11_opus_ideas.md`](../docs/kora_v27_wave11_opus_ideas.md) — Wave 11 weight-structure forensic analysis, `W1–W5` challengers, and a proposed `SharedSemBank` replacement test.

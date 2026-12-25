@@ -27,7 +27,7 @@ def cli_checks(tmp):
     from subprocess import CompletedProcess
     args = driver.options(["--execute", "--session", "g4_forever", "--config", "test.json",
                            "--keep-forever", "--tag", "test_cli"])
-    path = r"X:\tools with spaces\colab.exe"
+    path = str(Path(tmp) / "tools with spaces" / "colab.exe")
     cases = {}
     sleeps, calls = [], []
     with patch.object(driver.shutil, "which", return_value=None) as missing:

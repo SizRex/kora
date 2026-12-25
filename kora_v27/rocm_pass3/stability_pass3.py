@@ -13,6 +13,7 @@ import traceback
 sys.dont_write_bytecode = True
 import torch
 
+import arena_cache
 import bench_rocm_pass3 as be
 import check_rocm_pass3 as tests
 import quality_pass3 as quality
@@ -27,16 +28,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=f.MODELS, default="Champion")
     parser.add_argument("--resume", action="store_true")
+    arena_cache.add_cache_argument(parser)
     args = parser.parse_args()
+    arena_cache.select_cache(args)
     name = args.model
     primary = json.loads((WORK / f"quality_{name}.json").read_text(encoding="utf-8"))
     check(primary["engine_hash"] == engine_hash() and primary["runs"]["p2"]["steps"] == 200, "stale primary")
     start = be.now()
+    s = f.schedule()
+    heldout = quality.data(s)
     f.prepare_device()
     tests.static()
     tests.canary()
-    s = f.schedule()
-    heldout = quality.data(s)
     path = WORK / f"stability_{name}.json"
     out = dict(
         engine_hash=engine_hash(),
@@ -92,6 +95,8 @@ if __name__ == "__main__":
     try:
         main()
         rc = 0
+    except SystemExit as exc:
+        rc = int(exc.code or 0)
     except BaseException:
         traceback.print_exc()
     finally:

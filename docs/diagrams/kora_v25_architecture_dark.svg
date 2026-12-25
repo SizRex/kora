@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="728" viewBox="0 0 1000 728" role="img" aria-labelledby="v25arch-t v25arch-d">
 <title id="v25arch-t">Kora v2.5 Architecture</title>
-<desc id="v25arch-d">Flagship Kora v2.5 510M total / ~160M active Sparse ReLU-squared MoE architecture: Left Tri-Memory Stack (SkipHash Engram, SharedSemBank XOR, Dual CopyDoc + Flash), Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, DepthBackout), Right Output &amp; Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, plus a 4-card Zero-Inference-Cost Training &amp; Blackwell Pass 2 band.</desc>
+<desc id="v25arch-d">Proposed larger Kora v2.5 topology. The measured result belongs to a 12-layer G4 arena. Tri-Memory Stack (SkipHash Engram, SharedSemBank XOR, Dual CopyDoc + Flash), Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, DepthBackout), Right Output &amp; Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, plus a separate measured Training &amp; Blackwell Pass 2 band.</desc>
 <defs>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
 <marker id="v25arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>
@@ -16,9 +16,9 @@
 <circle cx="799.87" cy="38" r="4.5" fill="#3fb978"/>
 <text x="778.87" y="42" font-size="12" fill="#b6c0ca" font-weight="600" text-anchor="end">Compute</text>
 <circle cx="714.65" cy="38" r="4.5" fill="#58a6ff"/>
-<text x="32" y="67" font-size="13.5" fill="#b6c0ca">510M total / ~160M active Sparse ReLU² MoE · +0 params, +0 FLOPs, +0 KV vs Kora v2.</text>
+<text x="32" y="67" font-size="13.5" fill="#b6c0ca">Proposed 14-layer transfer · quality measured on a separate 12-layer G4 arena, 56.64M active.</text>
 <rect x="24" y="84" width="952" height="602" rx="8" fill="#10161e"/>
-<text x="32" y="710" font-size="11.5" fill="#8b98a6">Kora v2.5 · Wave 9 Verified (256 MiB): 0.9913 Mix BPB (−0.0055 vs v2, p=1.000, 5/5 domains) · 485 MiB Q8 resident</text>
+<text x="32" y="710" font-size="11.5" fill="#8b98a6">Wave 9 G4 · 65,830,590 targets · 0.99680 → 0.99129 validation Mix BPB · 5,000/5,000 document draws favored v2.5 over frozen v2</text>
 <rect x="40" y="100" width="264" height="436" rx="5" fill="#161c26"/>
 <text x="56" y="124" font-size="14" fill="#e6edf3" font-weight="600">Tri-Memory Stack</text>
 <text x="56" y="141" font-size="11.5" fill="#8b98a6" font-weight="500">3 specialized memory paths</text>
@@ -27,29 +27,29 @@
 <rect x="236.27" y="162" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
 <text x="257.14" y="177" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
 <text x="68" y="203" font-size="12" fill="#e6edf3">8 sub-tables (bi + tri + skip)</text>
-<text x="68" y="224" font-size="11.5" fill="#b6c0ca">49.9× fewer rare collisions</text>
-<text x="68" y="245" font-size="11.5" fill="#8b98a6">Injected at L1 &amp; L10 (+0 params)</text>
+<text x="68" y="224" font-size="11.5" fill="#b6c0ca">Modeled triple collisions: 49.9× fewer</text>
+<text x="68" y="245" font-size="11.5" fill="#8b98a6">3 independent hashes · 10K keys</text>
 <rect x="54" y="274" width="236" height="106" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.5"/>
 <text x="68" y="300" font-size="13.5" fill="#3fb978" font-weight="700">SharedSemBank XOR</text>
 <text x="68" y="325" font-size="12" fill="#e6edf3">Latin-Square XOR addressing</text>
-<text x="68" y="346" font-size="11.5" fill="#b6c0ca">4×128×128×128 · 0.00% dead</text>
+<text x="68" y="346" font-size="11.5" fill="#b6c0ca">4×128×128×128 · shared values</text>
 <text x="68" y="367" font-size="11.5" fill="#8b98a6">Shared reads at L3, L7, L10</text>
 <rect x="54" y="392" width="236" height="130" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
 <text x="68" y="418" font-size="13.5" fill="#f0a73a" font-weight="700">Dual CopyDoc + Flash</text>
 <rect x="236.27" y="402" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
 <text x="257.14" y="417" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
 <text x="68" y="444" font-size="12" fill="#e6edf3">2×32 exact + semantic heads</text>
-<text x="68" y="465" font-size="11.5" fill="#b6c0ca">Triton Flash: 7.93× faster</text>
-<text x="68" y="485" font-size="11.5" fill="#b6c0ca">20.8× less VRAM at 4K B16</text>
-<text x="68" y="507" font-size="11.5" fill="#f0a73a" font-weight="600">→ Output Mix P<tspan dy="3.45" font-size="8.28">dual</tspan><tspan dy="-3.45"> &amp; Flash hints</tspan></text>
+<text x="68" y="465" font-size="11.5" fill="#b6c0ca">FlashDualCopyDoc · 7.93× speed</text>
+<text x="68" y="485" font-size="11.5" fill="#b6c0ca">B16 × 4K · 20.84× VRAM ratio</text>
+<text x="68" y="507" font-size="11.5" fill="#f0a73a" font-weight="600">→ Output Mix P<tspan dy="3.45" font-size="9.2">dual</tspan><tspan dy="-3.45"> &amp; Flash hints</tspan></text>
 <rect x="330" y="100" width="302" height="436" rx="5" fill="#161c26"/>
 <text x="346" y="124" font-size="14" fill="#e6edf3" font-weight="600">14L Sparse MoE Trunk</text>
-<text x="346" y="141" font-size="11.5" fill="#58a6ff" font-weight="600">510M total · ~160M active per token</text>
+<text x="346" y="141" font-size="11.5" fill="#58a6ff" font-weight="600">Proposed geometry · 4K context</text>
 <rect x="344" y="152" width="274" height="60" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
 <text x="358" y="177" font-size="14" fill="#f0a73a" font-weight="700">DepthBackout</text>
 <rect x="564.27" y="162" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
 <text x="585.14" y="177" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
-<text x="358" y="199" font-size="11.5" fill="#b6c0ca">Subtracts 4 learned L3/6/9 scalars</text>
+<text x="358" y="199" font-size="11.5" fill="#b6c0ca">3 tap weights + 1 stream-mix scalar</text>
 <rect x="344" y="228" width="274" height="148" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.8"/>
 <text x="481" y="254" font-size="14" fill="#58a6ff" font-weight="700" text-anchor="middle">12× Sparse ReLU² MoE (L2–L13)</text>
 <text x="481" y="276" font-size="12" fill="#e6edf3" font-weight="600" text-anchor="middle">1 shared (1,440) + top-2 of 24 (864)</text>
@@ -88,13 +88,13 @@
 <path d="M810,268 L810,284" fill="none" stroke="#8e9bab" stroke-width="1.6" marker-end="url(#v25arch-a0)"/>
 <rect x="674" y="152" width="118" height="52" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="733" y="174.68" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Tied LM Head</text>
-<text x="733" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">Norm · P<tspan dy="3.45" font-size="8.28">LM</tspan></text>
+<text x="733" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">Norm · P<tspan dy="3.45" font-size="9.2">LM</tspan></text>
 <rect x="802" y="152" width="144" height="52" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.4"/>
 <text x="874" y="174.68" font-size="13" fill="#f0a73a" font-weight="600" text-anchor="middle">Dual Copy + Guard</text>
-<text x="874" y="190.68" font-size="11.5" fill="#b6c0ca" text-anchor="middle">P<tspan dy="3.45" font-size="8.28">dual</tspan><tspan dy="-3.45"> · λ gate</tspan></text>
+<text x="874" y="190.68" font-size="11.5" fill="#b6c0ca" text-anchor="middle">P<tspan dy="3.45" font-size="9.2">dual</tspan><tspan dy="-3.45"> · λ gate</tspan></text>
 <rect x="674" y="218" width="272" height="50" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
 <text x="810" y="239.43" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Calibrated Mix</text>
-<text x="810" y="255.93" font-size="12" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.6" font-size="8.64">LM</tspan><tspan dy="-3.6"> + λ·P</tspan><tspan dy="3.6" font-size="8.64">dual</tspan></text>
+<text x="810" y="255.93" font-size="12" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.6" font-size="9.6">LM</tspan><tspan dy="-3.6"> + λ·P</tspan><tspan dy="3.6" font-size="9.6">dual</tspan></text>
 <rect x="674" y="284" width="272" height="40" rx="6" fill="#29323f" stroke="#3c4757" stroke-width="1"/>
 <text x="810" y="309" font-size="14" fill="#f0f6fc" font-weight="700" text-anchor="middle">Next-Token Distribution</text>
 <path d="M646,379 L660,379" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v25arch-a2)"/>
@@ -105,19 +105,19 @@
 <text x="820" y="421" font-size="11.5" fill="#8b98a6">read-only</text>
 <rect x="660" y="428" width="300" height="108" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.6" stroke-dasharray="6 4"/>
 <text x="674" y="454" font-size="13.5" fill="#58a6ff" font-weight="700">KoraFlash Sidecar</text>
-<rect x="845.62" y="438" width="102.38" height="22" rx="11" fill="#0f2238"/>
-<text x="896.81" y="453" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">0 pretrain cost</text>
+<rect x="883.87" y="438" width="64.13" height="22" rx="11" fill="#0f2238"/>
+<text x="915.94" y="453" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">planned</text>
 <text x="674" y="480" font-size="12" fill="#e6edf3">6.89M 1-layer drafter (post-pretrain)</text>
 <text x="674" y="501" font-size="11.5" fill="#b6c0ca">Reads 5 DepthRoute taps + CopyDoc hints</text>
 <text x="674" y="522" font-size="11.5" fill="#b6c0ca">Drafts 2–8 tokens · exact rollback</text>
 <rect x="40" y="550" width="920" height="124" rx="5" fill="#161c26"/>
-<text x="944" y="574" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">+0 params · +0 FLOPs · +0 KV · +0 runtime changes</text>
-<text x="56" y="574" font-size="14" fill="#e6edf3" font-weight="600">Zero-Inference-Cost Training &amp; Blackwell Pass 2</text>
+<text x="944" y="574" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">Wave 9 · Blackwell G4</text>
+<text x="56" y="574" font-size="14" fill="#e6edf3" font-weight="600">Small-arena training changes and separate kernel tests</text>
 <rect x="54" y="588" width="214" height="74" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="54" y="596" width="4" height="58" rx="2" fill="#f0a73a"/>
 <text x="68" y="612" font-size="13" fill="#e6edf3" font-weight="700">Fast Canon &amp; Control Wake</text>
 <text x="68" y="633" font-size="11.5" fill="#b6c0ca">10× Canon LR · 8× gate LR</text>
-<text x="68" y="651" font-size="11.5" fill="#8b98a6">49× stronger lag energy</text>
+<text x="68" y="651" font-size="11.5" fill="#8b98a6">≈48× lag energy (reported)</text>
 <rect x="280" y="588" width="214" height="74" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="280" y="596" width="4" height="58" rx="2" fill="#f0a73a"/>
 <text x="294" y="612" font-size="13" fill="#e6edf3" font-weight="700">Tri-Memory NorMuon</text>
@@ -126,11 +126,11 @@
 <rect x="506" y="588" width="214" height="74" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="506" y="596" width="4" height="58" rx="2" fill="#f0a73a"/>
 <text x="520" y="612" font-size="13" fill="#e6edf3" font-weight="700">Cooldown RegAnneal</text>
-<text x="520" y="633" font-size="11.5" fill="#b6c0ca">Last 20% WSD decay phase</text>
-<text x="520" y="651" font-size="11.5" fill="#8b98a6">−0.0033 Mix BPB for free</text>
+<text x="520" y="633" font-size="11.5" fill="#b6c0ca">Last 20% of training</text>
+<text x="520" y="651" font-size="11.5" fill="#8b98a6">−0.0033 Mix vs no H3</text>
 <rect x="732" y="588" width="214" height="74" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="732" y="596" width="4" height="58" rx="2" fill="#58a6ff"/>
 <text x="746" y="612" font-size="13" fill="#58a6ff" font-weight="700">Triton Pass 2 Engine</text>
-<text x="746" y="633" font-size="11.5" fill="#b6c0ca">185.3K tok/s exact BF16</text>
-<text x="746" y="651" font-size="11.5" fill="#8b98a6">7.93× FlashCopyDoc · 0 sync</text>
+<text x="746" y="633" font-size="11.5" fill="#b6c0ca">185.3K tok/s · synthetic F0</text>
+<text x="746" y="651" font-size="11.5" fill="#8b98a6">7.93× FlashDualCopyDoc</text>
 </svg>

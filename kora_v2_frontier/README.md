@@ -4,7 +4,13 @@ A standalone CPU-verified experiment for five parameter-matched decoder models. 
 
 ## Start here
 
-Extract the ZIP into its own directory. In that directory, verify the release with Python 3.12. This needs only the standard library. The second command previews the launch configuration without contacting a runtime.
+### Fresh clone
+
+Run the [CPU build](#reproducing-the-cpu-audit) from this directory first. It installs the pinned dependencies, runs the native checks, and generates the synthetic evidence, audit.json, native.json, cpu_speed.json, SHA256SUMS.txt and ByteJEPA-Kora-v3-Arena-CPU.zip. The Git tree contains source and cost tables. The CPU ZIP is not part of v0.1.0.
+
+### Extracted CPU ZIP or completed build
+
+Extract the complete generated ZIP into a separate directory and run these commands there, or stay in the completed build directory. Python 3.12 and the standard library suffice for verification and the offline driver preview.
 
 ```powershell
 python -B .\verify_v10.py

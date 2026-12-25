@@ -7,7 +7,9 @@ any GPU or spending any cloud CU.
 
 from __future__ import annotations
 
+import argparse
 import gc
+from contextlib import redirect_stdout
 import json
 import math
 import os
@@ -32,7 +34,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.flop_counter import FlopCounterMode
 
-torch.set_num_threads(min(6, torch.get_num_threads()))
+torch.set_num_threads(2)
 
 import v11_bayes_guard
 import v11_core
@@ -528,6 +530,19 @@ def proof_j_fullgraph_zero_recompile_ghn() -> dict:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", default="audit_v25_dream_cpu.json", help="JSON report path or - for stdout")
+    args = parser.parse_args()
+    with redirect_stdout(sys.stderr if args.out == "-" else sys.stdout):
+        result = audit()
+    payload = json.dumps(result, indent=2, allow_nan=False)
+    if args.out == "-":
+        print(payload)
+    else:
+        Path(args.out).write_text(payload + "\n", encoding="utf8")
+
+
+def audit():
     t0 = time.perf_counter()
     print("=== STAGE 0: KORA v2.5 UNIFIED DREAM PORTFOLIO CPU AUDIT (0% GPU, 0 CU) ===", flush=True)
 
@@ -662,12 +677,11 @@ def main():
     report["total_arms_passed"] = len(arm_tokens)
     report["total_proofs_passed"] = len(report["proofs"])
 
-    out_path = HERE / "audit_v25_dream_cpu.json"
-    out_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf8")
     print(
-        f"\n=== ALL {len(arm_tokens)}/{len(arm_tokens)} ARMS + {len(report['proofs'])}/{len(report['proofs'])} PROOFS PASSED in {elapsed}s -> {out_path} ===",
+        f"=== ALL {len(arm_tokens)}/{len(arm_tokens)} ARMS + {len(report['proofs'])}/{len(report['proofs'])} PROOFS PASSED in {elapsed}s ===",
         flush=True,
     )
+    return report
 
 
 if __name__ == "__main__":
