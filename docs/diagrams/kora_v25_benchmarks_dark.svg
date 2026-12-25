@@ -1,162 +1,145 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="696" viewBox="0 0 1000 696" role="img" aria-labelledby="v25bench-t v25bench-d">
-<title id="v25bench-t">Kora v2.5 (Wave 9): 256 MiB Championship &amp; Blackwell Pass 2 Speed</title>
-<desc id="v25bench-d">Wave 9 256 MiB (65.83M tokens) progression from Standard Transformer (1.1066) and T0+D2 (1.0520) to Kora v2 Freeze (0.9968) and Kora v2.5 Champion (0.9913, -10.42% vs Transformer, p=1.000 across all 5 language domains), paired with validation curves showing why removing H4 and keeping H3 unlocked -0.00551 BPB, plus live Blackwell sm_120 Pass 2 Triton training speedups.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="724" viewBox="0 0 1000 724" role="img" aria-labelledby="v25bench-t v25bench-d">
+<title id="v25bench-t">Kora v2.5 Benchmarks &amp; Blackwell Pass 2 Speed</title>
+<desc id="v25bench-d">Four top-line KPIs, 256 MiB (65.8M token) milestone progression from Standard Transformer (1.1066) to Kora v2.5 (0.9913, -10.42%), domain wins across all 5 language domains plus LAMBADA, live Blackwell sm_120 Pass 2 throughput and 4K DualCopyDoc latency/VRAM reductions, and a zoomed delta-BPB probe gap vs Kora v2 ending at 1.0055 vs 1.0138.</desc>
 <defs>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
 </defs>
-<rect width="1000" height="696" fill="#0d1117"/>
-<text x="32" y="45" font-size="22" fill="#e6edf3" font-weight="700">Kora v2.5 (Wave 9): 256 MiB Championship &amp; Blackwell Pass 2 Speed</text>
-<text x="32" y="68" font-size="13" fill="#b6c0ca">Controlled 65.83M-token evaluations (56.64M active params, +0 params/FLOPs/KV vs Kora v2) and live RTX PRO 6000 Blackwell sm_120 benchmarks.</text>
-<rect x="24" y="84" width="952" height="566" rx="8" fill="#10161e"/>
-<text x="32" y="679" font-size="10.5" fill="#8b98a6">Data: benchmarks/kora_v2_local_256 (T0, T0+D2) · benchmarks/kora_v25_dream (stage2a, stage2b_256m_champion, blackwell_pass2_astra, blackwell_pass2_neon_4k)</text>
-<rect x="42" y="102" width="916" height="86" rx="5" fill="#161c26"/>
-<text x="942" y="126" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">65.83M tokens · G4 sm_120</text>
-<text x="58" y="126" font-size="14" fill="#e6edf3" font-weight="600">Kora v2.5 Champion (56.64M Active) &amp; Blackwell Pass 2 Highlights</text>
-<rect x="56" y="136" width="166" height="44" rx="4" fill="#0f141b"/>
-<rect x="56" y="141" width="3" height="34" rx="1.5" fill="#f0a73a"/>
-<text x="67" y="155" font-size="16" fill="#f0a73a" font-weight="700" class="n">−10.42%</text>
-<text x="67" y="168" font-size="9.5" fill="#e6edf3" font-weight="600">Mix BPB vs Transformer</text>
-<text x="67" y="178" font-size="8.8" fill="#8b98a6" class="n">1.1066 → 0.9913</text>
-<rect x="236" y="136" width="166" height="44" rx="4" fill="#0f141b"/>
-<rect x="236" y="141" width="3" height="34" rx="1.5" fill="#f0a73a"/>
-<text x="247" y="155" font-size="16" fill="#f0a73a" font-weight="700" class="n">−0.00551</text>
-<text x="247" y="168" font-size="9.5" fill="#e6edf3" font-weight="600">Mix BPB vs Kora v2</text>
-<text x="247" y="178" font-size="8.8" fill="#8b98a6" class="n">p = 1.000 · 5/5 domains</text>
-<rect x="416" y="136" width="166" height="44" rx="4" fill="#0f141b"/>
-<rect x="416" y="141" width="3" height="34" rx="1.5" fill="#3fb978"/>
-<text x="427" y="155" font-size="16" fill="#3fb978" font-weight="700" class="n">+1.06 pp</text>
-<text x="427" y="168" font-size="9.5" fill="#e6edf3" font-weight="600">LAMBADA Exact Match</text>
-<text x="427" y="178" font-size="8.8" fill="#8b98a6" class="n">14.54% → 15.60% (PIQA +0.16)</text>
-<rect x="596" y="136" width="166" height="44" rx="4" fill="#0f141b"/>
-<rect x="596" y="141" width="3" height="34" rx="1.5" fill="#58a6ff"/>
-<text x="607" y="155" font-size="16" fill="#58a6ff" font-weight="700" class="n">185.3K</text>
-<text x="607" y="168" font-size="9.5" fill="#e6edf3" font-weight="600">103M Exact BF16 tok/s</text>
-<text x="607" y="178" font-size="8.8" fill="#8b98a6" class="n">1.394× · CUDA Graphs skips=0</text>
-<rect x="776" y="136" width="166" height="44" rx="4" fill="#0f141b"/>
-<rect x="776" y="141" width="3" height="34" rx="1.5" fill="#58a6ff"/>
-<text x="787" y="155" font-size="16" fill="#58a6ff" font-weight="700" class="n">7.93×</text>
-<text x="787" y="168" font-size="9.5" fill="#e6edf3" font-weight="600">4K N4 FlashDualCopyDoc</text>
-<text x="787" y="178" font-size="8.8" fill="#8b98a6" class="n">560.7 → 70.7 ms · 20.8× VRAM</text>
-<rect x="42" y="202" width="466" height="434" rx="5" fill="#161c26"/>
-<text x="492" y="226" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">lower BPB is better</text>
-<text x="58" y="226" font-size="14" fill="#e6edf3" font-weight="600">256 MiB Progression (65.83M Tokens)</text>
-<rect x="56" y="240" width="438" height="250" rx="4" fill="#0f141b"/>
-<path d="M225.5,254 L225.5,460" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="225.5" y="476" font-size="9.5" fill="#8b98a6" text-anchor="middle" class="n">0.98</text>
-<path d="M269.5,254 L269.5,460" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="269.5" y="476" font-size="9.5" fill="#8b98a6" text-anchor="middle" class="n">1.02</text>
-<path d="M313.5,254 L313.5,460" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="313.5" y="476" font-size="9.5" fill="#8b98a6" text-anchor="middle" class="n">1.06</text>
-<path d="M357.5,254 L357.5,460" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="357.5" y="476" font-size="9.5" fill="#8b98a6" text-anchor="middle" class="n">1.10</text>
-<path d="M364.73,254 L364.73,460" fill="none" stroke="#3b4654" stroke-width="1.2"/>
-<text x="70" y="280" font-size="11.2" fill="#e6edf3" font-weight="500">Standard Transformer (T0)</text>
-<path d="M364.73,276 L364.73,276" fill="none" stroke="#b1bac4" stroke-width="2"/>
-<circle cx="364.73" cy="276" r="6.2" fill="#0f141b"/>
-<circle cx="364.73" cy="276" r="4.2" fill="#b1bac4"/>
-<text x="486" y="280" font-size="10.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">1.1066 (baseline)</text>
-<text x="70" y="322" font-size="11.2" fill="#e6edf3" font-weight="500">T0 + D2 Optimizer</text>
-<path d="M304.71,318 L364.73,318" fill="none" stroke="#2f66a0" stroke-width="2"/>
-<circle cx="304.71" cy="318" r="6.2" fill="#0f141b"/>
-<circle cx="304.71" cy="318" r="4.2" fill="#2f66a0"/>
-<text x="486" y="322" font-size="10.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">1.0520 (−4.93%)</text>
-<text x="70" y="364" font-size="11.2" fill="#e6edf3" font-weight="500">Kora v2 Freeze (F0)</text>
-<path d="M243.98,360 L364.73,360" fill="none" stroke="#58a6ff" stroke-width="2"/>
-<circle cx="243.98" cy="360" r="6.2" fill="#0f141b"/>
-<circle cx="243.98" cy="360" r="4.2" fill="#58a6ff"/>
-<text x="486" y="364" font-size="10.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">0.9968 (−9.92%)</text>
-<text x="70" y="406" font-size="11.2" fill="#e6edf3" font-weight="500">Kora v2.5 Apex (no H3)</text>
-<path d="M241.55,402 L364.73,402" fill="none" stroke="#3fb978" stroke-width="2"/>
-<circle cx="241.55" cy="402" r="6.2" fill="#0f141b"/>
-<circle cx="241.55" cy="402" r="4.2" fill="#3fb978"/>
-<text x="486" y="406" font-size="10.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">0.9946 (−10.12%)</text>
-<rect x="62" y="429" width="426" height="30" rx="4" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1"/>
-<text x="70" y="448" font-size="11.2" fill="#f0a73a" font-weight="700">Kora v2.5 Champion</text>
-<path d="M237.92,444 L364.73,444" fill="none" stroke="#f0a73a" stroke-width="2.6"/>
-<circle cx="237.92" cy="444" r="7" fill="#2a1f0d"/>
-<circle cx="237.92" cy="444" r="5" fill="#f0a73a"/>
-<text x="486" y="448" font-size="10.5" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">0.9913 (−10.42%)</text>
-<rect x="56" y="502" width="438" height="120" rx="4" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.2"/>
-<text x="68" y="522" font-size="11.5" fill="#f0a73a" font-weight="700">Kora v2.5 vs Frozen Kora v2 (F0) · 5/5 Domain Sweep</text>
-<text x="66" y="544" font-size="9.8" fill="#e6edf3" font-weight="600">Overall Mix</text>
-<text x="166" y="544" font-size="9.6" fill="#b6c0ca" class="n">0.9968 → 0.9913</text>
-<text x="484" y="544" font-size="9.4" fill="#f0a73a" font-weight="600" text-anchor="end" class="n">−0.00551 (p=1.000, CI [−0.0065,−0.0045])</text>
-<text x="66" y="563" font-size="9.8" fill="#e6edf3" font-weight="600">Code / Wiki</text>
-<text x="166" y="563" font-size="9.6" fill="#b6c0ca" class="n">0.7368 → 0.7264</text>
-<text x="484" y="563" font-size="9.4" fill="#b6c0ca" text-anchor="end" class="n">Code −1.41% · Wiki −1.14% (−0.0169)</text>
-<text x="66" y="582" font-size="9.8" fill="#e6edf3" font-weight="600">Rare / en / cosmo</text>
-<text x="166" y="582" font-size="9.6" fill="#b6c0ca" class="n">0.7127 → 0.7037</text>
-<text x="484" y="582" font-size="9.4" fill="#b6c0ca" text-anchor="end" class="n">Rare −1.26% · en −0.0051 · cosmo −0.0021</text>
-<text x="66" y="601" font-size="9.8" fill="#e6edf3" font-weight="600">Bench &amp; Speed</text>
-<text x="166" y="601" font-size="9.6" fill="#b6c0ca" class="n">168.4K tok/s</text>
-<text x="484" y="601" font-size="9.4" fill="#b6c0ca" text-anchor="end" class="n">LAMBADA +1.06 pp · PIQA +0.16 · −0.83G</text>
-<rect x="524" y="202" width="434" height="224" rx="5" fill="#161c26"/>
-<text x="942" y="226" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">65.83M tokens</text>
-<text x="540" y="226" font-size="14" fill="#e6edf3" font-weight="600">256 MiB Probe: Why H4 Stalled &amp; H3 Won</text>
-<rect x="538" y="238" width="406" height="176" rx="4" fill="#0f141b"/>
-<path d="M582,386 L888,386" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="389.5" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.00</text>
-<path d="M582,361.6 L888,361.6" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="365.1" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.06</text>
-<path d="M582,337.2 L888,337.2" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="340.7" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.12</text>
-<path d="M582,312.8 L888,312.8" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="316.3" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.18</text>
-<path d="M582,288.4 L888,288.4" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="291.9" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.24</text>
-<path d="M582,264 L888,264" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="576" y="267.5" font-size="9.5" fill="#8b98a6" text-anchor="end" class="n">1.30</text>
-<path d="M592.47,386 L592.47,389" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="592.47" y="400" font-size="9.2" fill="#8b98a6" text-anchor="middle" class="n">15M</text>
-<path d="M679.68,386 L679.68,389" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="679.68" y="400" font-size="9.2" fill="#8b98a6" text-anchor="middle" class="n">30M</text>
-<path d="M772.7,386 L772.7,389" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="772.7" y="400" font-size="9.2" fill="#8b98a6" text-anchor="middle" class="n">46M</text>
-<path d="M883.17,386 L883.17,389" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="883.17" y="400" font-size="9.2" fill="#8b98a6" text-anchor="middle" class="n">65M</text>
-<path d="M582,386 L888,386" fill="none" stroke="#3b4654" stroke-width="1"/>
-<rect x="773.75" y="264" width="114.25" height="122" fill="#2a1f0d"/>
-<path d="M773.75,264 L773.75,386" fill="none" stroke="#f0a73a" stroke-width="1" stroke-dasharray="4 3"/>
-<text x="830.88" y="275" font-size="9" fill="#f0a73a" font-weight="600" text-anchor="middle">70–100% tail</text>
-<path d="M584,252 L600,252" fill="none" stroke="#58a6ff" stroke-width="2.2"/>
-<text x="604" y="255.5" font-size="9.5" fill="#b6c0ca">F0 (v2)</text>
-<path d="M647.29,252 L663.29,252" fill="none" stroke="#5d6a79" stroke-width="2.2" stroke-dasharray="4 3"/>
-<text x="667.29" y="255.5" font-size="9.5" fill="#b6c0ca">Apex+H4</text>
-<path d="M721.51,252 L737.51,252" fill="none" stroke="#f0a73a" stroke-width="2.2"/>
-<text x="741.51" y="255.5" font-size="9.5" fill="#b6c0ca" font-weight="600">Kora v2.5</text>
-<path d="M582,269.39 L620.26,299.61 L658.63,316.22 L697,332.33 L735.38,346.54 L773.75,359.65 L812.01,369.77 L850.38,376.44 L888,380.41" fill="none" stroke="#58a6ff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="888" cy="380.41" r="5.3" fill="#0f141b"/>
-<circle cx="888" cy="380.41" r="3.3" fill="#58a6ff"/>
-<path d="M582,275.35 L620.26,305.17 L658.63,322.58 L697,339.15 L735.38,352.84 L773.75,367.33 L812.01,375.19 L850.38,380.85 L888,382.45" fill="none" stroke="#5d6a79" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3"/>
-<circle cx="888" cy="382.45" r="5.3" fill="#0f141b"/>
-<circle cx="888" cy="382.45" r="3.3" fill="#5d6a79"/>
-<path d="M582,276.11 L620.26,302.97 L658.63,320.19 L697,335.46 L735.38,350.62 L773.75,363.29 L812.01,372.36 L850.38,379.75 L888,383.75" fill="none" stroke="#f0a73a" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="888" cy="383.75" r="5.3" fill="#0f141b"/>
-<circle cx="888" cy="383.75" r="3.3" fill="#f0a73a"/>
-<path d="M892,380.41 L898,371.41" fill="none" stroke="#58a6ff" stroke-width="1"/>
-<text x="901" y="374.61" font-size="9.4" fill="#58a6ff" font-weight="500" class="n">1.0137</text>
-<path d="M892,382.45 L898,383.45" fill="none" stroke="#5d6a79" stroke-width="1"/>
-<text x="901" y="386.65" font-size="9.4" fill="#5d6a79" font-weight="500" class="n">1.0087</text>
-<path d="M892,383.75 L898,394.75" fill="none" stroke="#f0a73a" stroke-width="1"/>
-<text x="901" y="397.95" font-size="9.4" fill="#f0a73a" font-weight="700" class="n">1.0055</text>
-<rect x="524" y="438" width="434" height="198" rx="5" fill="#161c26"/>
-<text x="942" y="462" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">live RTX PRO 6000</text>
-<text x="540" y="462" font-size="14" fill="#e6edf3" font-weight="600">Blackwell sm_120 Pass 2 Speedups</text>
-<rect x="538" y="474" width="406" height="150" rx="4" fill="#0f141b"/>
-<text x="546" y="500" font-size="10" fill="#b6c0ca">103M BF16 Base</text>
-<rect x="682" y="490" width="101.84" height="14" rx="3" fill="#5d6a79"/>
-<text x="936" y="500.5" font-size="9.6" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">132.9K tok/s</text>
-<text x="546" y="528" font-size="10" fill="#b6c0ca">103M Pass 1 (T1+T2)</text>
-<rect x="682" y="518" width="122.92" height="14" rx="3" fill="#3e87d6"/>
-<text x="936" y="528.5" font-size="9.6" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">160.4K (+20.7%)</text>
-<text x="546" y="556" font-size="10" fill="#58a6ff" font-weight="700">103M Pass 2 Exact BF16</text>
-<rect x="682" y="546" width="142" height="14" rx="3" fill="#58a6ff"/>
-<text x="936" y="556.5" font-size="9.6" fill="#58a6ff" font-weight="700" text-anchor="end" class="n">185.3K (+39.4%)</text>
-<path d="M546,566 L936,566" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="546" y="584" font-size="10" fill="#b6c0ca">4K N4 Eager (B16×4K)</text>
-<rect x="682" y="574" width="142" height="14" rx="3" fill="#5d6a79"/>
-<text x="936" y="584.5" font-size="9.6" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">560.7 ms · 26.3 G</text>
-<text x="546" y="612" font-size="10" fill="#3fb978" font-weight="700">4K N4 FlashDualCopyDoc</text>
-<rect x="682" y="602" width="17.91" height="14" rx="3" fill="#3fb978"/>
-<text x="936" y="612.5" font-size="9.6" fill="#3fb978" font-weight="700" text-anchor="end" class="n">70.7 ms · 1.26 G (7.93×)</text>
+<rect width="1000" height="724" fill="#0d1117"/>
+<text x="32" y="43" font-size="23" fill="#e6edf3" font-weight="700">Kora v2.5 Benchmarks &amp; Blackwell Pass 2 Speed</text>
+<text x="32" y="67" font-size="13.5" fill="#b6c0ca">Controlled 65.8M-token evaluation (56.6M active, +0 params vs v2) and live RTX PRO 6000 Blackwell sm_120 speedups.</text>
+<rect x="24" y="84" width="952" height="598" rx="8" fill="#10161e"/>
+<text x="32" y="706" font-size="11.5" fill="#8b98a6">Data: benchmarks/kora_v2_local_256 (T0, T0+D2) · benchmarks/kora_v25_dream (stage2b champion, Blackwell Pass 2)</text>
+<rect x="40" y="100" width="218" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="40" y="110" width="4" height="74" rx="2" fill="#f0a73a"/>
+<text x="58" y="136" font-size="23" fill="#f0a73a" font-weight="700" class="n">−10.42%</text>
+<text x="58" y="158" font-size="12.5" fill="#e6edf3" font-weight="600">vs Standard Transformer</text>
+<text x="58" y="177" font-size="11.5" fill="#8b98a6" class="n">1.1066 → 0.9913 (65.8M tok)</text>
+<rect x="274" y="100" width="218" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="274" y="110" width="4" height="74" rx="2" fill="#f0a73a"/>
+<text x="292" y="136" font-size="21.5" fill="#f0a73a" font-weight="700" class="n">−0.0055 BPB</text>
+<text x="292" y="158" font-size="12.5" fill="#e6edf3" font-weight="600">vs Kora v2 (p=1.000, 5/5)</text>
+<text x="292" y="177" font-size="11.5" fill="#8b98a6" class="n">0.9968 → 0.9913 · +0 params</text>
+<rect x="508" y="100" width="218" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="508" y="110" width="4" height="74" rx="2" fill="#58a6ff"/>
+<text x="526" y="136" font-size="21.5" fill="#58a6ff" font-weight="700" class="n">185.3K tok/s</text>
+<text x="526" y="158" font-size="12.5" fill="#e6edf3" font-weight="600">1.39× Exact BF16 Speed</text>
+<text x="526" y="177" font-size="11.5" fill="#8b98a6" class="n">103M MoE · CUDA Graphs</text>
+<rect x="742" y="100" width="218" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="742" y="110" width="4" height="74" rx="2" fill="#3fb978"/>
+<text x="760" y="136" font-size="21.5" fill="#3fb978" font-weight="700" class="n">7.93× / 20.8×</text>
+<text x="760" y="158" font-size="12.5" fill="#e6edf3" font-weight="600">4K DualCopyDoc Flash</text>
+<text x="760" y="177" font-size="11.5" fill="#8b98a6" class="n">70.7 ms · 1.26 GiB VRAM</text>
+<rect x="40" y="210" width="452" height="460" rx="5" fill="#161c26"/>
+<text x="476" y="234" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">lower BPB is better</text>
+<text x="56" y="234" font-size="14" fill="#e6edf3" font-weight="600">256 MiB Quality (65.8M Tokens)</text>
+<rect x="54" y="248" width="424" height="224" rx="6" fill="#0f141b"/>
+<text x="68" y="272" font-size="13" fill="#e6edf3" font-weight="700">Milestone Progression</text>
+<text x="464" y="272" font-size="11.5" fill="#8b98a6" text-anchor="end">Mix BPB (Δ vs T0)</text>
+<path d="M221.14,286 L221.14,442" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="221.14" y="458" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">0.98</text>
+<path d="M262.29,286 L262.29,442" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="262.29" y="458" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">1.02</text>
+<path d="M303.43,286 L303.43,442" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="303.43" y="458" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">1.06</text>
+<path d="M344.57,286 L344.57,442" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="344.57" y="458" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">1.10</text>
+<path d="M351.33,286 L351.33,442" fill="none" stroke="#3b4654" stroke-width="1.4"/>
+<text x="70" y="306.5" font-size="12" fill="#e6edf3" font-weight="500">Standard Transformer</text>
+<circle cx="351.33" cy="302" r="6.4" fill="#0f141b"/>
+<circle cx="351.33" cy="302" r="4.4" fill="#b1bac4"/>
+<text x="464" y="306.5" font-size="11.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">1.1066 (base)</text>
+<text x="70" y="344.5" font-size="12" fill="#e6edf3" font-weight="500">T0 + D2 Optimizer</text>
+<path d="M295.21,340 L351.33,340" fill="none" stroke="#2f66a0" stroke-width="2.2"/>
+<circle cx="295.21" cy="340" r="6.4" fill="#0f141b"/>
+<circle cx="295.21" cy="340" r="4.4" fill="#2f66a0"/>
+<text x="464" y="344.5" font-size="11.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">1.0520 (−4.93%)</text>
+<text x="70" y="382.5" font-size="12" fill="#e6edf3" font-weight="500">Kora v2 (Frozen)</text>
+<path d="M238.42,378 L351.33,378" fill="none" stroke="#58a6ff" stroke-width="2.2"/>
+<circle cx="238.42" cy="378" r="6.4" fill="#0f141b"/>
+<circle cx="238.42" cy="378" r="4.4" fill="#58a6ff"/>
+<text x="464" y="382.5" font-size="11.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">0.9968 (−9.92%)</text>
+<rect x="62" y="401" width="408" height="30" rx="5" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.2"/>
+<text x="70" y="420.5" font-size="12" fill="#f0a73a" font-weight="700">Kora v2.5</text>
+<path d="M232.76,416 L351.33,416" fill="none" stroke="#f0a73a" stroke-width="2.8"/>
+<circle cx="232.76" cy="416" r="7.2" fill="#2a1f0d"/>
+<circle cx="232.76" cy="416" r="5.2" fill="#f0a73a"/>
+<text x="464" y="420.5" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">0.9913 (−10.42%)</text>
+<rect x="54" y="486" width="424" height="170" rx="6" fill="#0f141b"/>
+<text x="68" y="510" font-size="13" fill="#e6edf3" font-weight="700">Domain Wins vs Kora v2</text>
+<text x="464" y="510" font-size="11.5" fill="#f0a73a" font-weight="600" text-anchor="end">5/5 domains · p = 1.000</text>
+<text x="68" y="541" font-size="12" fill="#e6edf3" font-weight="600">Code BPB</text>
+<rect x="174" y="529" width="168" height="16" rx="4" fill="#161c26"/>
+<rect x="174" y="529" width="152.83" height="16" rx="4" fill="#f0a73a"/>
+<text x="418" y="541" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">−1.41%</text>
+<text x="464" y="541" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">0.726</text>
+<text x="68" y="572" font-size="12" fill="#e6edf3" font-weight="600">Repeat-Rare</text>
+<rect x="174" y="560" width="168" height="16" rx="4" fill="#161c26"/>
+<rect x="174" y="560" width="136.57" height="16" rx="4" fill="#f0a73a"/>
+<text x="418" y="572" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">−1.26%</text>
+<text x="464" y="572" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">0.704</text>
+<text x="68" y="603" font-size="12" fill="#e6edf3" font-weight="600">Held-Out Wiki</text>
+<rect x="174" y="591" width="168" height="16" rx="4" fill="#161c26"/>
+<rect x="174" y="591" width="123.56" height="16" rx="4" fill="#f0a73a"/>
+<text x="418" y="603" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">−1.14%</text>
+<text x="464" y="603" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">1.461</text>
+<text x="68" y="634" font-size="12" fill="#e6edf3" font-weight="600">LAMBADA EM</text>
+<rect x="174" y="622" width="168" height="16" rx="4" fill="#161c26"/>
+<rect x="174" y="622" width="114.89" height="16" rx="4" fill="#3fb978"/>
+<text x="418" y="634" font-size="12" fill="#3fb978" font-weight="700" text-anchor="end" class="n">+1.06 pp</text>
+<text x="464" y="634" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">15.6%</text>
+<rect x="508" y="210" width="452" height="460" rx="5" fill="#161c26"/>
+<text x="944" y="234" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">live RTX PRO 6000</text>
+<text x="524" y="234" font-size="14" fill="#e6edf3" font-weight="600">Blackwell sm_120 Speed &amp; Probe Gap</text>
+<rect x="522" y="248" width="424" height="134" rx="6" fill="#0f141b"/>
+<text x="536" y="272" font-size="13" fill="#e6edf3" font-weight="700">103M Exact BF16 Throughput</text>
+<text x="932" y="272" font-size="11.5" fill="#8b98a6" text-anchor="end">higher is better</text>
+<text x="536" y="300" font-size="12" fill="#b6c0ca" font-weight="500">BF16 Baseline</text>
+<rect x="636" y="288" width="178" height="16" rx="4" fill="#161c26"/>
+<rect x="636" y="288" width="127.66" height="16" rx="4" fill="#5d6a79"/>
+<text x="932" y="300" font-size="12" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">132.9K tok/s</text>
+<text x="536" y="330" font-size="12" fill="#b6c0ca" font-weight="500">Pass 1 Triton</text>
+<rect x="636" y="318" width="178" height="16" rx="4" fill="#161c26"/>
+<rect x="636" y="318" width="154.08" height="16" rx="4" fill="#3e87d6"/>
+<text x="932" y="330" font-size="12" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">160.4K (+21%)</text>
+<text x="536" y="360" font-size="12" fill="#58a6ff" font-weight="700">Pass 2 Exact</text>
+<rect x="636" y="348" width="178" height="16" rx="4" fill="#161c26"/>
+<rect x="636" y="348" width="178" height="16" rx="4" fill="#58a6ff"/>
+<text x="932" y="360" font-size="12" fill="#58a6ff" font-weight="700" text-anchor="end" class="n">185.3K (1.39×)</text>
+<rect x="522" y="394" width="424" height="112" rx="6" fill="#0f141b"/>
+<text x="536" y="418" font-size="13" fill="#e6edf3" font-weight="700">4K B16 DualCopyDoc (Triton Flash)</text>
+<text x="932" y="418" font-size="11.5" fill="#8b98a6" text-anchor="end">lower is better</text>
+<text x="536" y="448" font-size="12" fill="#b6c0ca" font-weight="500">PyTorch Eager</text>
+<rect x="660" y="435" width="140" height="18" rx="4" fill="#5d6a79"/>
+<text x="932" y="448" font-size="11.5" fill="#b6c0ca" font-weight="500" text-anchor="end" class="n">560.7 ms · 26.3 GiB</text>
+<text x="536" y="482" font-size="12" fill="#3fb978" font-weight="700">FlashDualCopyDoc</text>
+<rect x="660" y="469" width="17.66" height="18" rx="4" fill="#3fb978"/>
+<text x="685.66" y="482" font-size="11.5" fill="#3fb978" font-weight="700">7.93× / 20.8× VRAM</text>
+<text x="932" y="482" font-size="11.5" fill="#3fb978" font-weight="700" text-anchor="end" class="n">70.7 ms · 1.26 GiB</text>
+<rect x="522" y="518" width="424" height="138" rx="6" fill="#0f141b"/>
+<text x="536" y="541" font-size="13" fill="#e6edf3" font-weight="700">Probe ΔBPB vs Kora v2 (F0 = 0)</text>
+<text x="932" y="541" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="end" class="n">1.0138 → 1.0055</text>
+<path d="M584,562.55 L844,562.55" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="576" y="566.55" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">0.000</text>
+<path d="M584,595.27 L844,595.27" fill="none" stroke="#1f2731" stroke-width="1"/>
+<text x="576" y="599.27" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">−0.010</text>
+<text x="576" y="632" font-size="11.5" fill="#8b98a6" text-anchor="end" class="n">−0.020</text>
+<path d="M584,628 L844,628" fill="none" stroke="#3b4654" stroke-width="1"/>
+<path d="M598.92,628 L598.92,631" fill="none" stroke="#3b4654" stroke-width="1"/>
+<text x="598.92" y="644" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">10M</text>
+<path d="M686.72,628 L686.72,631" fill="none" stroke="#3b4654" stroke-width="1"/>
+<text x="686.72" y="644" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">30M</text>
+<path d="M774.51,628 L774.51,631" fill="none" stroke="#3b4654" stroke-width="1"/>
+<text x="774.51" y="644" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">50M</text>
+<path d="M844,628 L844,631" fill="none" stroke="#3b4654" stroke-width="1"/>
+<text x="844" y="644" font-size="11.5" fill="#8b98a6" text-anchor="middle" class="n">66M tok</text>
+<path d="M584,562.55 L844,562.55" fill="none" stroke="#58a6ff" stroke-width="1.8" stroke-dasharray="5 3"/>
+<path d="M584,562.55 L584,622.96 L612.97,616.68 L641.86,589.61 L670.83,594.49 L699.8,587.75 L728.77,595.37 L757.74,591.84 L786.63,583.43 L815.6,589.19 L844,589.41 L844,562.55 Z" fill="#2a1f0d" fill-opacity="0.85"/>
+<path d="M584,622.96 L612.97,616.68 L641.86,589.61 L670.83,594.49 L699.8,587.75 L728.77,595.37 L757.74,591.84 L786.63,583.43 L815.6,589.19 L844,589.41" fill="none" stroke="#f0a73a" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="844" cy="562.55" r="6" fill="#0f141b"/>
+<circle cx="844" cy="562.55" r="4" fill="#58a6ff"/>
+<circle cx="844" cy="589.41" r="6.4" fill="#0f141b"/>
+<circle cx="844" cy="589.41" r="4.4" fill="#f0a73a"/>
+<text x="854" y="566.55" font-size="11.5" fill="#58a6ff" font-weight="600" class="n">v2  1.0138</text>
+<text x="854" y="593.41" font-size="11.5" fill="#f0a73a" font-weight="700" class="n">v2.5 1.0055</text>
+<text x="854" y="609.41" font-size="11.5" fill="#f0a73a" font-weight="600" class="n">(−0.0082)</text>
 </svg>

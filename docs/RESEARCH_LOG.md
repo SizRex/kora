@@ -1,4 +1,4 @@
-# Kora Architecture Research Log (v2 → v2.3)
+# Kora Architecture Research Log (v2 → v2.5)
 
 This document preserves the complete controlled ablation tables, internal experiment IDs, 5,000-draw paired document bootstrap 95% confidence intervals, multi-seed replications, payload digests (`source_sha`), and honest negative results behind the architecture evolution summarized in [`../README.md`](../README.md).
 
@@ -211,6 +211,14 @@ Exact `source_sha = e64bb90f0c265df4...` (`190/190` CPU checks PASS). Combines T
 2. **`E4_MoE_NoMTP` flipped decisively at `512 MiB`:** Its equal-token gap vs `E1` shrank nearly `3×` (`+0.00312 → +0.00113`), it **beat `E1` outright on Held-Out Wiki (`1.39877`), Wiki Rare (`1.15969`), MBPP (`1.1058`), HellaSwag (`28.46%`), PIQA (`56.53%`), and ARC-Easy (`39.81% / 36.49%`)**, and **beat `E1` at strictly equal wall-clock time (`995.9 s`: `0.94433` vs `0.94704` probe Mix, `−0.00271`; `1.4055` vs `1.4156+` Wiki)**. At production `510M-A160M` (`B16×A2`, `4K`), removing Joint MTP accelerates training by **`+11.7%–12.8%`** (`109.9K–122.1K tok/s`), funding post-pretrain **`KoraFlash`** (`≤ 30 CU`) with `+1.7B–2.1B` net extra pretraining tokens to spare.
 3. **`E2_MoE_FastWeight` (Honest Negative on MoE vs Positive on Dense):** Shrank `3.3×` from `256 → 512 MiB` (`+0.00567 → +0.00171`) and led `E1` on ARC (`37.25%`) and HellaSwag (`28.55%`), but remained `+0.00171` behind on Mix and `+0.00455` on Code. Retained for Dense Kora (`D4`), held out of frozen `Kora v2` MoE pretraining.
 4. **Full Freeze & Production Preflight:** See [`kora_v2_architecture_freeze.md`](kora_v2_architecture_freeze.md), [`kora_v2_koraflash_spec.md`](kora_v2_koraflash_spec.md), and live `510M-A160M` G4 benchmarks in [`../benchmarks/kora_v2_preflight/`](../benchmarks/kora_v2_preflight/).
+
+Learning curves of the `131.8M`-token finalists from Waves 4, 6 and 7 at equal training tokens and equal GPU wall-clock time:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/kora_learning_curves_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="diagrams/kora_learning_curves_light.svg">
+  <img alt="Learning curves at equal training tokens and equal GPU wall-clock time (131.8M tokens): Standard Transformer, Kora Dense, Kora Dense + FastWeight and both Kora v2 MoE tracks" src="diagrams/kora_learning_curves_light.svg">
+</picture>
 
 ---
 

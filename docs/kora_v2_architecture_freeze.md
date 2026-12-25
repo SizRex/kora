@@ -43,6 +43,18 @@ Seven controlled ablation waves on single Colab GPUs (`60.31M` active parameters
 
 ## 2. Frozen Production Geometry (`Kora v2 — 510M-A160M`)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/kora_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="diagrams/kora_architecture_light.svg">
+  <img alt="The frozen Kora v2 architecture: 510M-A160M sparse ReLU-squared MoE with Tri-Memory, DepthRoute and KoraFlash" src="diagrams/kora_architecture_light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/kora_block_anatomy_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="diagrams/kora_block_anatomy_light.svg">
+  <img alt="Inside one decoder layer: a standard Transformer block vs a frozen Kora v2 sparse MoE block" src="diagrams/kora_block_anatomy_light.svg">
+</picture>
+
 | Component | Frozen `Kora v2` Specification |
 |---|---|
 | **Depth & Width** | `14` decoder layers, `d = 768`, `GQA 12 Q / 4 KV` heads (`head_dim = 64`), `C = 4,096` pretrain (`8,192` extended) |
