@@ -8,7 +8,7 @@
 <text x="32" y="43" font-size="23" fill="#e6edf3" font-weight="700">Kora v2.5 Benchmarks &amp; Blackwell Pass 2 Speed</text>
 <text x="32" y="67" font-size="13.5" fill="#b6c0ca">Controlled 65.8M-token evaluation (56.6M active, +0 params vs v2) and live RTX PRO 6000 Blackwell sm_120 speedups.</text>
 <rect x="24" y="84" width="952" height="598" rx="8" fill="#10161e"/>
-<text x="32" y="706" font-size="11.5" fill="#8b98a6">Data: benchmarks/kora_v2_local_256 (T0, T0+D2) · benchmarks/kora_v25_dream (stage2b champion, Blackwell Pass 2)</text>
+<text x="32" y="706" font-size="11.5" fill="#8b98a6">Data: benchmarks/kora_v2_local_256 (T0, T0+D2) · benchmarks/kora_v25_dream (stage2b champion, Blackwell Pass 2) · ARC / Hella / PIQA flat (±0.7 pp)</text>
 <rect x="40" y="100" width="218" height="94" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
 <rect x="40" y="110" width="4" height="74" rx="2" fill="#f0a73a"/>
 <text x="58" y="136" font-size="23" fill="#f0a73a" font-weight="700" class="n">−10.42%</text>

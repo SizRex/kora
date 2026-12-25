@@ -1,0 +1,138 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="740" viewBox="0 0 1000 740" role="img" aria-labelledby="v27arch-t v27arch-d">
+<title id="v27arch-t">Kora v2.7 Architecture</title>
+<desc id="v27arch-d">Flagship Kora v2.7 510M total / ~160M active Sparse ReLU-squared MoE architecture: Left Tri-Memory Stack (SkipHash Engram, SharedSemBank XOR revived in v2.7 with -0.0036 BPB proven, Dual CopyDoc + Flash), Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, DepthBackout), Right Output &amp; Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, plus a 4-card Kora v2.7 Zero-Inference-Cost Training Stack &amp; GPU Engines band.</desc>
+<defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+<marker id="v27arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>
+<marker id="v27arch-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#f0a73a"/></marker>
+<marker id="v27arch-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#3fb978"/></marker>
+<marker id="v27arch-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#58a6ff"/></marker>
+</defs>
+<rect width="1000" height="740" fill="#0d1117"/>
+<text x="32" y="43" font-size="23" fill="#e6edf3" font-weight="700">Kora v2.7 Architecture</text>
+<text x="968" y="42" font-size="12" fill="#b6c0ca" font-weight="600" text-anchor="end">v2.5 Upgrade</text>
+<circle cx="879.71" cy="38" r="4.5" fill="#f0a73a"/>
+<text x="858.71" y="42" font-size="12" fill="#b6c0ca" font-weight="600" text-anchor="end">Memory / v2.7</text>
+<circle cx="762.64" cy="38" r="4.5" fill="#3fb978"/>
+<text x="741.64" y="42" font-size="12" fill="#b6c0ca" font-weight="600" text-anchor="end">Compute</text>
+<circle cx="677.42" cy="38" r="4.5" fill="#58a6ff"/>
+<text x="32" y="67" font-size="13" fill="#b6c0ca" class="n">Wave 11 Verified (256 MiB): 0.9786 Mix BPB · −0.0118 vs v2.5 · −11.56% vs Transformer · +0 inference cost</text>
+<rect x="24" y="84" width="952" height="614" rx="8" fill="#10161e"/>
+<text x="32" y="722" font-size="11.5" fill="#8b98a6">Kora v2.7 · 510M total / ~160M active Sparse ReLU² MoE · 14L × d=768 · GQA 12/4 · 485 MiB Q8 resident · +0 params, +0 FLOPs, +0 KV vs v2</text>
+<rect x="40" y="100" width="264" height="436" rx="5" fill="#161c26"/>
+<text x="56" y="124" font-size="14" fill="#e6edf3" font-weight="600">Tri-Memory Stack</text>
+<text x="56" y="141" font-size="11.5" fill="#8b98a6" font-weight="500">3 specialized memory paths</text>
+<rect x="54" y="152" width="236" height="106" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
+<text x="68" y="177" font-size="13.5" fill="#f0a73a" font-weight="700">SkipHash Engram</text>
+<rect x="236.27" y="162" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
+<text x="257.14" y="177" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
+<text x="68" y="202" font-size="12" fill="#e6edf3">8 sub-tables (bi + tri + skip)</text>
+<text x="68" y="222" font-size="11.5" fill="#b6c0ca">49.9× fewer rare collisions</text>
+<text x="68" y="242" font-size="11.5" fill="#8b98a6">Injected at L1 &amp; L10 (+0 params)</text>
+<rect x="54" y="268" width="236" height="114" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.8"/>
+<text x="68" y="293" font-size="13" fill="#3fb978" font-weight="700">SharedSemBank XOR</text>
+<rect x="236.27" y="278" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#3fb978" stroke-width="1"/>
+<text x="257.14" y="293" font-size="11.5" fill="#3fb978" font-weight="700" text-anchor="middle">v2.7</text>
+<text x="68" y="318" font-size="12" fill="#3fb978" font-weight="700" class="n">Revived: −0.0036 BPB proven</text>
+<text x="68" y="340" font-size="11.5" fill="#e6edf3">Latin-Square XOR · 4×128³</text>
+<text x="68" y="362" font-size="11.5" fill="#b6c0ca">Shared reads at L3, L7, L10</text>
+<rect x="54" y="392" width="236" height="130" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
+<text x="68" y="417" font-size="13.5" fill="#f0a73a" font-weight="700">Dual CopyDoc + Flash</text>
+<rect x="236.27" y="402" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
+<text x="257.14" y="417" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
+<text x="68" y="443" font-size="12" fill="#e6edf3">2×32 exact + semantic heads</text>
+<text x="68" y="464" font-size="11.5" fill="#b6c0ca">Triton Flash: 7.93× faster</text>
+<text x="68" y="485" font-size="11.5" fill="#b6c0ca">20.8× less VRAM at 4K B16</text>
+<text x="68" y="507" font-size="11.5" fill="#f0a73a" font-weight="600">→ Output Mix P<tspan dy="3.45" font-size="8.28">dual</tspan><tspan dy="-3.45"> &amp; Flash hints</tspan></text>
+<rect x="330" y="100" width="302" height="436" rx="5" fill="#161c26"/>
+<text x="346" y="124" font-size="14" fill="#e6edf3" font-weight="600">14L Sparse MoE Trunk</text>
+<text x="346" y="141" font-size="11.5" fill="#58a6ff" font-weight="600">510M total · ~160M active per token</text>
+<rect x="344" y="152" width="274" height="60" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
+<text x="358" y="177" font-size="14" fill="#f0a73a" font-weight="700">DepthBackout</text>
+<rect x="564.27" y="162" width="41.73" height="22" rx="11" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
+<text x="585.14" y="177" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">v2.5</text>
+<text x="358" y="199" font-size="11.5" fill="#b6c0ca">Subtracts 4 learned L3/6/9 scalars</text>
+<rect x="344" y="228" width="274" height="148" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.8"/>
+<text x="481" y="254" font-size="14" fill="#58a6ff" font-weight="700" text-anchor="middle">12× Sparse ReLU² MoE (L2–L13)</text>
+<text x="481" y="276" font-size="12" fill="#e6edf3" font-weight="600" text-anchor="middle">1 shared (1,440) + top-2 of 24 (864)</text>
+<path d="M360,288 L602,288" fill="none" stroke="#1f2731" stroke-width="1.2"/>
+<text x="481" y="310" font-size="11.5" fill="#b6c0ca" text-anchor="middle">2-Stream mHC2 + BOS CanonConv (k=4)</text>
+<text x="481" y="333" font-size="11.5" fill="#b6c0ca" text-anchor="middle">GQA 12/4 · QK-Norm · 50% Partial RoPE</text>
+<text x="481" y="356" font-size="11.5" fill="#b6c0ca" text-anchor="middle">Loss-free EMA bias (0 aux) · F.grouped_mm</text>
+<rect x="344" y="392" width="274" height="62" rx="6" fill="#0f2238" stroke="#58a6ff" stroke-width="1.5"/>
+<text x="481" y="417" font-size="13.5" fill="#58a6ff" font-weight="700" text-anchor="middle">Dense Prelude (L0–L1)</text>
+<text x="481" y="438" font-size="11.5" fill="#b6c0ca" text-anchor="middle">2× ReLU² (d_ff 3,168) · L1 SkipHash · L0 Tap</text>
+<rect x="344" y="470" width="274" height="48" rx="6" fill="#0f141b" stroke="#5d6a79" stroke-width="1.4"/>
+<text x="481" y="498.32" font-size="12" fill="#e6edf3" font-weight="600" text-anchor="middle">Byte-Level BPE (32K) → Embed (d=768)</text>
+<path d="M481,470 L481,454" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v27arch-a0)"/>
+<path d="M481,392 L481,376" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v27arch-a0)"/>
+<path d="M481,228 L481,212" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v27arch-a0)"/>
+<path d="M290,205 L317,205 L317,254 L344,254" fill="none" stroke="#f0a73a" stroke-width="1.6" marker-end="url(#v27arch-a1)"/>
+<path d="M290,325 L344,325" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v27arch-a2)"/>
+<path d="M646,197 L646,423" fill="none" stroke="#3fb978" stroke-width="1.8"/>
+<path d="M618,264 L646,264" fill="none" stroke="#3fb978" stroke-width="1.5"/>
+<circle cx="646" cy="264" r="3" fill="#3fb978"/>
+<path d="M618,302 L646,302" fill="none" stroke="#3fb978" stroke-width="1.5"/>
+<circle cx="646" cy="302" r="3" fill="#3fb978"/>
+<path d="M618,340 L646,340" fill="none" stroke="#3fb978" stroke-width="1.5"/>
+<circle cx="646" cy="340" r="3" fill="#3fb978"/>
+<path d="M618,423 L646,423" fill="none" stroke="#3fb978" stroke-width="1.5"/>
+<circle cx="646" cy="423" r="3" fill="#3fb978"/>
+<path d="M646,197 L618,197" fill="none" stroke="#3fb978" stroke-width="1.5" marker-end="url(#v27arch-a2)"/>
+<rect x="660" y="100" width="300" height="238" rx="5" fill="#161c26"/>
+<text x="676" y="124" font-size="14" fill="#e6edf3" font-weight="600">Output &amp; Calibrated Mix</text>
+<path d="M618,174 L655,174" fill="none" stroke="#8e9bab" stroke-width="1.6"/>
+<path d="M655,174 L674,174" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v27arch-a0)"/>
+<circle cx="655" cy="174" r="2.6" fill="#8e9bab"/>
+<path d="M655,174 L655,140 L874,140 L874,152" fill="none" stroke="#8e9bab" stroke-width="1.4" marker-end="url(#v27arch-a0)"/>
+<path d="M733,204 L733,218" fill="none" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#v27arch-a3)"/>
+<path d="M874,204 L874,218" fill="none" stroke="#f0a73a" stroke-width="1.5" marker-end="url(#v27arch-a1)"/>
+<path d="M810,268 L810,284" fill="none" stroke="#8e9bab" stroke-width="1.6" marker-end="url(#v27arch-a0)"/>
+<rect x="674" y="152" width="118" height="52" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="733" y="174.68" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Tied LM Head</text>
+<text x="733" y="190.68" font-size="11.5" fill="#8b98a6" text-anchor="middle">Norm · P<tspan dy="3.45" font-size="8.28">LM</tspan></text>
+<rect x="802" y="152" width="144" height="52" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.4"/>
+<text x="874" y="174.68" font-size="13" fill="#f0a73a" font-weight="600" text-anchor="middle">Dual Copy + Guard</text>
+<text x="874" y="190.68" font-size="11.5" fill="#b6c0ca" text-anchor="middle">P<tspan dy="3.45" font-size="8.28">dual</tspan><tspan dy="-3.45"> · λ gate</tspan></text>
+<rect x="674" y="218" width="272" height="50" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.4"/>
+<text x="810" y="239.43" font-size="13" fill="#58a6ff" font-weight="600" text-anchor="middle">Calibrated Mix</text>
+<text x="810" y="255.93" font-size="12" fill="#8b98a6" text-anchor="middle">(1 − λ)·P<tspan dy="3.6" font-size="8.64">LM</tspan><tspan dy="-3.6"> + λ·P</tspan><tspan dy="3.6" font-size="8.64">dual</tspan></text>
+<rect x="674" y="284" width="272" height="40" rx="6" fill="#29323f" stroke="#3c4757" stroke-width="1"/>
+<text x="810" y="309" font-size="14" fill="#f0f6fc" font-weight="700" text-anchor="middle">Next-Token Distribution</text>
+<path d="M646,379 L660,379" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v27arch-a2)"/>
+<rect x="660" y="350" width="300" height="58" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.4"/>
+<text x="810" y="375.86" font-size="13.5" fill="#3fb978" font-weight="600" text-anchor="middle">DepthRoute (L0, 3, 6, 9, 12)</text>
+<text x="810" y="391.86" font-size="11.5" fill="#8b98a6" text-anchor="middle">5 RMS checkpoints · read-only bus</text>
+<path d="M810,408 L810,428" fill="none" stroke="#3fb978" stroke-width="1.5" marker-end="url(#v27arch-a2)"/>
+<text x="820" y="421" font-size="11.5" fill="#8b98a6">read-only</text>
+<rect x="660" y="428" width="300" height="108" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.6" stroke-dasharray="6 4"/>
+<text x="674" y="454" font-size="13.5" fill="#58a6ff" font-weight="700">KoraFlash Sidecar</text>
+<rect x="845.62" y="438" width="102.38" height="22" rx="11" fill="#0f2238"/>
+<text x="896.81" y="453" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">0 pretrain cost</text>
+<text x="674" y="480" font-size="12" fill="#e6edf3">6.89M 1-layer drafter (post-pretrain)</text>
+<text x="674" y="501" font-size="11.5" fill="#b6c0ca">Reads 5 DepthRoute taps + CopyDoc hints</text>
+<text x="674" y="522" font-size="11.5" fill="#b6c0ca">Drafts 2–8 tokens · exact rollback</text>
+<rect x="40" y="550" width="920" height="134" rx="5" fill="#161c26"/>
+<text x="944" y="574" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">+0 params · +0 FLOPs · +0 KV</text>
+<text x="56" y="574" font-size="14" fill="#e6edf3" font-weight="600">Kora v2.7 Zero-Inference-Cost Training Stack &amp; GPU Engines</text>
+<rect x="54" y="588" width="214" height="82" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="54" y="596" width="4" height="66" rx="2" fill="#3fb978"/>
+<text x="68" y="613" font-size="12.5" fill="#3fb978" font-weight="700">Soft-Centered Sinkhorn</text>
+<text x="68" y="636" font-size="11.5" fill="#e6edf3" font-weight="600" class="n">PR 14.6 → 92.5 (6.3×)</text>
+<text x="68" y="656" font-size="11.5" fill="#b6c0ca" class="n">−0.0196 rare BPB vs v2.5</text>
+<rect x="280" y="588" width="214" height="82" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="280" y="596" width="4" height="66" rx="2" fill="#3fb978"/>
+<text x="294" y="613" font-size="12.5" fill="#3fb978" font-weight="700">Bounded Control Taper</text>
+<text x="294" y="636" font-size="11.5" fill="#e6edf3" font-weight="600" class="n">4×→1.5× + WD 0.015</text>
+<text x="294" y="656" font-size="11.5" fill="#b6c0ca" class="n">Revives SemBank &amp; Depth</text>
+<rect x="506" y="588" width="214" height="82" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="506" y="596" width="4" height="66" rx="2" fill="#3fb978"/>
+<text x="520" y="613" font-size="12.5" fill="#3fb978" font-weight="700">Monotonic Tail + Tri-SWA</text>
+<text x="520" y="636" font-size="11.5" fill="#e6edf3" font-weight="600" class="n">0.020 floor, p = 1.8</text>
+<text x="520" y="656" font-size="11.5" fill="#b6c0ca" class="n">Gated W ≤ 128 CPU SWA</text>
+<rect x="732" y="588" width="214" height="82" rx="6" fill="#0f141b" stroke="#1f2731" stroke-width="1.2"/>
+<rect x="732" y="596" width="4" height="66" rx="2" fill="#58a6ff"/>
+<text x="746" y="613" font-size="12.5" fill="#58a6ff" font-weight="700">Disjoint ZClip + Engines</text>
+<text x="746" y="636" font-size="11.5" fill="#e6edf3" font-weight="600" class="n">−46% erosion, 0 sync</text>
+<text x="746" y="656" font-size="11.5" fill="#b6c0ca" class="n">185K G4 · 67K RX 7900 XTX</text>
+</svg>

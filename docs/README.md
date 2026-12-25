@@ -1,4 +1,66 @@
-# `Kora v2` Research Notes
+# Kora documentation
 
-- [KORA_V2_FRONTIER_COUNCIL.md](KORA_V2_FRONTIER_COUNCIL.md) — **Kora v2 Architecture Council**: systematic evaluation of frontier mathematical mechanisms, selection of the Top-3 candidates (Online Bayesian `ConfidenceGuard`, Latin-Square `XOR` Product-Key addressing in `SharedSemBank`, Signed Möbius Delta Memory), Folded Möbius layer/KV sharing, and empirical arena verdicts (`V0–V5`).
-- [KORA_V2_MOBIUS_MEMORY.md](KORA_V2_MOBIUS_MEMORY.md) — Mathematical analysis of Möbius-strip topology in neural memory: signed Householder-like reflection recurrences (`4×32×32`, `z ∈ [-1, 1]`), reversible delta fact edits, hybrid anti-periodic Möbius RoPE, failure modes, and experimental validation.
+These are the design notes, specifications and audits behind the [main README](../README.md). The README summarizes the results. These notes record how each version was designed, what was tested and which ideas did not survive. Raw measurements are in [`../benchmarks/`](../benchmarks/).
+
+Most design notes were written before their ideas were trained, so their projections are hypotheses. Measured outcomes are in the [research log](RESEARCH_LOG.md) and the benchmark JSON files. Where a design note disagrees with them, the measurements are correct.
+
+## Start here
+
+| Document | What it covers |
+|---|---|
+| [Research log](RESEARCH_LOG.md) | All eleven ablation waves, from Kora v2 to v2.7: full tables, paired 95% confidence intervals, multi-seed checks and negative results |
+| [Kora v2 architecture freeze](kora_v2_architecture_freeze.md) | The frozen 510M-A160M specification, measured G4 Blackwell throughput and the 1,000 CU pretraining budget |
+| [KoraFlash, DepthRoute and ConfidenceGuard](kora_v2_koraflash_spec.md) | The planned one-layer block-diffusion drafter for speculative decoding, with exact verification by the main model |
+
+## Design notes by version
+
+Each wave tested proposals from independent tracks under the same parameter, FLOP and KV-cache budget. *Adopted* lists what made it into a version. Every other proposal was rejected or left for later.
+
+| Version (wave) | Document | Proposals | Adopted |
+|---|---|---|---|
+| Kora v2 (wave 1) | [Architecture council](KORA_V2_FRONTIER_COUNCIL.md) | Frontier mechanisms screened for Kora v2: Bayesian ConfidenceGuard, Latin-square XOR addressing for SharedSemBank, signed Möbius delta memory, folded layer and KV sharing | Latin-square XOR addressing |
+| Kora v2 (wave 1) | [Möbius memory](KORA_V2_MOBIUS_MEMORY.md) | Möbius-strip topology for neural memory: signed reflection recurrences, reversible fact edits, anti-periodic RoPE and failure modes | None; the folded variant stays a niche KV-halving option |
+| Kora v2.3 (wave 4) | [v2.3 and v3 blueprint](kora_v23_and_v3_blueprint.md) | Six paired dense models (attention sinks, position policies, a context-matched Engram gate, row-normalized Muon), a sparse-FFN track and v3 sizing | 50% partial RoPE, NorMuon with cautious weight decay |
+| Kora v3 planning | [December 2026 frontier synthesis](kora_v3_dec2026_frontier_synthesis.md) | Sparse vs dense, optimizer, attention layout, joint MTP removal and the WSD schedule | Led to the sparse 510M-A160M freeze without joint MTP |
+| Kora v3 planning | [Architecture review](kora_v3_diagram_ideas_review.md) | Candidate ideas rated by equal-CU upside, KV and latency impact, and risk | Keep, kill or defer verdict for each idea |
+| Kora v2.5 (wave 9) | [Architecture challengers](kora_v25_challengers_design.md) | G1–G5 and C1–C5, backed by a CPU probe of the trained 256 MiB Kora v2 | DepthBackout (G3), 10× CanonConv learning rate (C1) |
+| Kora v2.5 (wave 9) | [Kora-native challengers](kora_v25_neon_ideas.md) | N1–N5, architecture changes built around Kora's own subsystems | SkipHashEngram (N2), DualCopyDoc (N4) |
+| Kora v2.5 (wave 9) | [Zero-cost training upgrades](kora_v25_hydrogen_ideas.md) | H1–H5: optimization, initialization, regularization and objective | NorMuon on memory projections (H2), memory-dropout annealing (H3), control-gate start (H5) |
+| Kora v2.6 (wave 10) | [Architecture ideas](kora_v26_architecture_ideas.md) | P1–P5 on top of the Kora v2.5 champion | None |
+| Kora v2.6 (wave 10) | [Iso-cost architecture ideas](kora_v26_neon_ideas.md) | Q1–Q5, original architecture changes at exactly the same cost | None |
+| Kora v2.6 (wave 10) | [Training-dynamics ideas](kora_v26_dynamics_ideas.md) | J1–J5, zero-inference-cost schedule and optimizer changes | Tail polish (J3) |
+| Kora v2.7 (wave 11) | [Training-dynamics blueprint](kora_v27_wave11_hydrogen_ideas.md) | D1–D5, fixes for failures found in a checkpoint autopsy | Soft-centered Sinkhorn, bounded control taper, monotonic tail polish with capped SWA, zero-sync ZClip (D1–D4) |
+| Kora v2.7 (wave 11) | [Architecture challengers](kora_v27_wave11_neon_ideas.md) | Z1–Z5, iso-cost architecture changes | None |
+| Kora v2.7 (wave 11) | [Checkpoint-probe challengers](kora_v27_wave11_opus_ideas.md) | W1–W5, from a CPU probe of the 256 MiB checkpoints | None; W1 became the SharedSemBank swap test |
+
+## Systems and hardware notes
+
+| Document | What it covers |
+|---|---|
+| [Blackwell `sm_120` training audit](blackwell_sm120_training_audit.md) | CPU-only audit of Kora v2.5 training and inference on the G4 Blackwell, with every number tagged as measured, derived or projected |
+| [Blackwell 510M compute multipliers](blackwell_510m_compute_multipliers.md) | Projected compute and quality-per-CU multipliers for pretraining 510M-A160M on one 96 GiB G4 Blackwell |
+| [FlashCopyDoc design](blackwell_flash_copydoc_design.md) | Fused CopyDoc, Witness and chunked copy cross-entropy kernels that avoid quadratic copy matrices and full-vocabulary logits at 4K–8K context |
+
+Related notes elsewhere in the repository:
+
+- [`kora_v27/`](../kora_v27/README.md): the Kora v2.6 and v2.7 package, with arms, runners and reproduction steps.
+- [ROCm Pass 3](../kora_v27/rocm_pass3/README_ROCM_PASS3.md): the RX 7900 XTX training engine, its paired speedups, parity checks and driver-safety limits.
+- [`kora_v25/`](../kora_v25/README.md): the Kora v2.5 arena and Blackwell training kernels.
+- [`kora_rs/`](../kora_rs/README.md): the inference engine's CLI and HTTP API, plus [native GPU notes](../kora_rs/README_VULKAN.md) on Vulkan setup and measurements.
+
+## Diagrams
+
+Every figure lives in [`diagrams/`](diagrams/) as a light and dark SVG pair, generated by [`render_diagrams.py`](diagrams/render_diagrams.py). Pages show the variant that matches the reader's color scheme.
+
+| Figure | Shows | Used in |
+|---|---|---|
+| [Kora vs Transformer](diagrams/kora_vs_transformer_light.svg) | Kora v2 vs a matched Transformer at 60.31M active parameters and 131.8M tokens | Main README |
+| [Kora v2.7 benchmarks](diagrams/kora_v27_benchmarks_light.svg) | The paired 65.83M-token ladder, learning curves, domain gains and training-engine speeds | Main README |
+| [Kora v2.7 architecture](diagrams/kora_v27_architecture_light.svg) | The 510M-A160M design with the v2.7 training stack | Main README |
+| [Kora v1 architecture](diagrams/kora_v1_architecture_light.svg) | Kora-150M, the shipped dense model | Main README |
+| [Wave 11 gain bridge](diagrams/kora_v27_wave11_bridge_light.svg) | Step-by-step gains from Kora v2.5 to v2.7 and the full Wave 11 ablation | Research log, wave 11 |
+| [Kora v2.5 benchmarks](diagrams/kora_v25_benchmarks_light.svg) | Wave 9 results at 65.83M tokens and Blackwell Pass 2 speedups | Research log, wave 9 |
+| [Kora v2.5 architecture](diagrams/kora_v25_architecture_light.svg) | The Kora v2.5 design | Research log, wave 9 |
+| [Learning curves](diagrams/kora_learning_curves_light.svg) | Validation BPB against tokens and against GPU time at 131.8M tokens | Research log, wave 7 |
+| [Frozen Kora v2 architecture](diagrams/kora_architecture_light.svg) | The frozen Kora v2 layer stack and memory hooks | Architecture freeze |
+| [Decoder layer anatomy](diagrams/kora_block_anatomy_light.svg) | One standard Transformer layer next to one Kora v2 sparse MoE layer | Architecture freeze |

@@ -2,22 +2,23 @@
 
 Kora is an independent project: an original family of small language models plus a native Rust inference engine, `kora-rs`, built from scratch on single Google Colab GPUs (one A100-80GB or one G4 Blackwell at a time) and a local AMD Radeon RX 7900 XTX. No cluster, no institutional compute budget.
 
-[Results](#kora-vs-a-standard-transformer) · [Architecture](#architecture-kora-v25-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
+[Results](#kora-vs-a-standard-transformer) · [Architecture](#architecture-kora-v27-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [Docs](docs/README.md) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
 
 ## At a glance
 
 - **Beats a standard Transformer of the same active size.** About 10% lower bits per byte than a matched Llama/Qwen-style Transformer on 131.8M tokens (0.9338 vs 1.0377), at 13.36% fewer FLOPs per token.
 - **Ships real weights.** Kora-150M (Kora v1) was pretrained on 10B tokens, then instruction-tuned and RL-tuned. The RLVR model scores 15.24% HumanEval, 23.60% MBPP and 12.59% GSM8K pass@1.
 - **Fast on a consumer GPU.** `kora-rs` decodes Kora-150M at 4,946 tok/s (Q4_0) and 3,598 tok/s (Q8) on an RX 7900 XTX through pure-Rust Vulkan, with greedy output bit-identical to the CPU.
-- **Next: Kora v2.5.** 510M parameters, ~160M active per token. Its upgrades cut frozen Kora v2's bits per byte by 0.0055 at 65.83M tokens (95% CI −0.0065 to −0.0045) on the same parameter, FLOP and KV-cache budget.
+- **Next: Kora v2.7.** 510M parameters, ~160M active per token. In small-scale arena runs on 65.83M tokens, its upgrades reach 0.9786 bits per byte: 0.0078 below Kora v2.6 (95% CI −0.0088 to −0.0068) and 11.56% below a standard Transformer trained on the same tokens, with no extra parameters, FLOPs or KV cache. One seed so far.
 
 | Version | Status | Size | Evidence |
 |---|---|---|---|
 | **Kora v1** (Kora-150M) | Shipped ([weights](https://github.com/SizRex/kora/releases/tag/v0.1.0)) | 189.1M parameters, dense | Full 10B-token pretraining, SFT and RLVR |
 | **Kora v2** | Architecture frozen | 510M total, ~152M–160M active (sparse MoE) | 60M-active arenas, 131.8M tokens |
-| **Kora v2.5** | Upgrade verified, next to pretrain | Same budget as Kora v2 | 56.6M-active arenas, 65.83M tokens |
+| **Kora v2.5** | Upgrade verified on two GPUs | Same budget as Kora v2 | 56.6M-active arenas, 65.83M tokens |
+| **Kora v2.7** | Arena leader, next to pretrain | Same budget as Kora v2 | 56.6M-active arena, 65.83M tokens, one seed |
 
-Kora v2 and v2.5 have not been pretrained at full size yet. Their evidence comes from controlled small-scale arenas.
+Kora v2.6, a lower learning-rate floor for the last 15% of training, was the stepping stone from v2.5 to v2.7. Kora v2 through v2.7 have not been pretrained at full size yet. Their evidence comes from controlled small-scale arenas.
 
 ## Kora vs a standard Transformer
 
@@ -44,51 +45,69 @@ All runs train on the same 131.8M tokens with the same tokenizer, schedule, seed
 
 The [research log](docs/RESEARCH_LOG.md) has the learning curves, every ablation with its 95% confidence interval, and the negative results.
 
-### Kora v2.5 upgrade, measured on 65.83M tokens
+### Kora v2.7 upgrade, measured on 65.83M tokens
 
-These are separate, shorter runs: 256 MiB of text, or 65.83M tokens. Shorter training raises every model's BPB, so compare these numbers only with each other, not with the table above.
+These are separate, shorter runs: 256 MiB of text, or 65.83M tokens. Shorter training raises every model's BPB, so compare these numbers only with each other, not with the table above. Every model below trained on the local RX 7900 XTX with the same data, schedule and seed (4829) and was scored on the same held-out documents, so each step up the ladder is a paired comparison.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v25_benchmarks_dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v25_benchmarks_light.svg">
-  <img alt="Kora v2.5 at 65.83M tokens: 0.9913 Mix BPB, -0.0055 vs frozen Kora v2 and -10.42% vs the Transformer, plus Blackwell Pass 2 training speedups" src="docs/diagrams/kora_v25_benchmarks_light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v27_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v27_benchmarks_light.svg">
+  <img alt="Kora v2.7 at 65.83M tokens: the paired RX 7900 XTX ladder from the standard Transformer (1.1066) to Kora v2.7 (0.9786 Mix BPB, -11.56%), learning curves, domain and benchmark gains, and Blackwell Pass 2 and ROCm Pass 3 training speeds" src="docs/diagrams/kora_v27_benchmarks_light.svg">
 </picture>
 
-Kora v2.5 keeps frozen Kora v2's design and its exact parameter, matrix-FLOP and KV-cache budget, and adds three architecture upgrades and four training-only upgrades ([details](#architecture-kora-v25-510m-a160m)). Paired against frozen Kora v2 on the same data, seed and GPU:
+| 65.83M tokens, RX 7900 XTX | What changed | Mix BPB ↓ | vs Transformer |
+|---|---|---:|---:|
+| Standard Transformer | Llama/Qwen-style baseline, 60.31M parameters | 1.1066 | baseline |
+| Transformer + Kora optimizer | Kora's optimizer only | 1.0520 | −4.93% |
+| Kora v2 (frozen) | Kora architecture, 56.64M of 103.8M parameters active | 0.9961 | −9.98% |
+| Kora v2.5 | Three architecture and four training upgrades | 0.9905 | −10.49% |
+| Kora v2.6 | Lower learning-rate floor at the end of training | 0.9864 | −10.86% |
+| **Kora v2.7** | **Four training-dynamics fixes** | **0.9786** | **−11.56%** |
 
-| 65.83M tokens, 56.64M active params | Kora v2 (frozen) | Kora v2.5 | Change |
+Kora v2.7 keeps Kora v2.5's architecture and its exact parameter, matrix-FLOP and KV-cache budget; only training changes. Kora v2.6 lowered the learning rate over the last 15% of training (−0.0041 vs v2.5, better in all five domains), and v2.7 adds four training-dynamics fixes ([details](#architecture-kora-v27-510m-a160m)) at unchanged speed and memory (66.3K vs 65.4K tok/s, 4.41 GiB peak). Paired against v2.6:
+
+| 65.83M tokens, 56.64M active params | Kora v2.6 | Kora v2.7 | Change |
 |---|---:|---:|---:|
-| Mix BPB ↓ | 0.9968 | **0.9913** | −0.0055 (95% CI −0.0065 to −0.0045) |
-| Code BPB ↓ | 0.7368 | **0.7264** | −1.41% |
-| Held-out Wiki BPB ↓ | 1.4774 | **1.4605** | −1.14% |
-| Repeat-Rare BPB ↓ | 0.7127 | **0.7037** | −1.26% |
-| HumanEval / MBPP BPB ↓ | 0.8503 / 1.2199 | **0.8489 / 1.2133** | −0.16% / −0.54% |
-| LAMBADA ↑ | 14.54% | **15.60%** | +1.06 pp |
+| Mix BPB ↓ | 0.9864 | **0.9786** | −0.0078 (95% CI −0.0088 to −0.0068) |
+| Code BPB ↓ | 0.7216 | **0.7101** | −1.59% |
+| Held-out Wiki BPB ↓ | 1.4503 | **1.4359** | −0.99% |
+| Repeat-Rare BPB ↓ | 0.6952 | **0.6778** | −2.51% |
+| HumanEval / MBPP BPB ↓ | 0.8450 / 1.2090 | **0.8233 / 1.1592** | −2.57% / −4.12% |
+| LAMBADA ↑ | 15.43% | **15.87%** | +0.45 pp |
 
-- All five language-modeling domains improve (English, Cosmopedia, code, Wiki, rare tokens), and Kora v2.5 wins all 5,000 draws of a paired document bootstrap on Mix BPB. ARC-Easy, HellaSwag and PIQA stay flat: raw and normalized accuracy move in opposite directions, all within ±0.7 pp.
-- For scale, a Standard Transformer trained on the same 65.83M tokens scores 1.1066, so Kora v2.5 is 10.42% lower.
-- **Optimizer or architecture? About half each.** Kora's optimizer alone takes the Transformer from 1.1066 to 1.0520 (49.4% of the gap). The Kora v2 architecture adds the other 50.6% (down to 0.9961, −5.32%) at 13.4% fewer FLOPs per token, with paired wins on HellaSwag (p = 0.0068) and normalized ARC-Easy (p = 0.039). These runs used the local RX 7900 XTX, which matched the G4 Transformer baseline to within 0.00021 BPB ([data](benchmarks/kora_v2_local_256/)).
+- **Every domain improves.** English, Cosmopedia, code, Wiki and rare tokens all get better, each in all 5,000 draws of a paired document bootstrap. Downstream, code gains most. Raw ARC-Easy accuracy rises 2.3 pp but normalized accuracy is flat, and HellaSwag, PIQA and LAMBADA move by less than 0.5 pp, within noise.
+- **The fixes work as a set.** The soft-centered vocabulary Sinkhorn does most of the work alone (−0.0050). The control taper, neutral alone, adds 0.0023 on top of the Sinkhorn and tail polish, and the clipping change, 0.0043 *worse* alone, adds a final 0.0007. The tail polish shows no clear effect in isolation, and a fifth candidate (a CopyDoc preconditioner) added nothing and was dropped.
+- **SharedSemBank comes back to life.** Under v2.5 and v2.6 training its gates had closed: removing it from the v2.5 checkpoint changed BPB by 0.00002, and swapping it for the same number of deep feed-forward and n-gram parameters cost only 0.0010. With v2.7's bounded gates the same swap costs 0.0036 (0.9786 → 0.9822; held-out Wiki moves the other way, −0.0066), so the memory earns its parameters again.
+- **Caveats.** One seed so far, awaiting multi-seed replication; the confidence intervals resample held-out documents, not seeds or hardware. v2.7's lead over v2.6 also narrows late in training (validation-probe gap −0.0185 over 40–70% of training, −0.0141 after 70%), so it fails the project's no-erosion check and could shrink in longer runs.
+- **Same models on Blackwell.** On a Colab G4 Blackwell with the same data and seed, frozen Kora v2 and Kora v2.5 score 0.9968 and 0.9913 (paired −0.0055, 95% CI −0.0065 to −0.0045), within 0.001 BPB of their RX 7900 XTX runs. The Transformer baseline matches to 0.0002.
+- **Optimizer or architecture? About half each.** Kora's optimizer alone takes the Transformer from 1.1066 to 1.0520 (49.4% of the gap to Kora v2). The Kora v2 architecture adds the other 50.6% (down to 0.9961, −5.32%) at 13.4% fewer FLOPs per token, with paired wins on HellaSwag (p = 0.0068) and normalized ARC-Easy (p = 0.039) ([data](benchmarks/kora_v2_local_256/)).
 - **Faster Blackwell training ("Pass 2").** Zero-host-sync Triton kernels and CUDA Graphs for `sm_120` lift exact-BF16 training of the 103M arena model from 132.9K to 185.3K tok/s (1.394×). At 4K context the fused DualCopyDoc kernel is 7.93× faster and uses 20.84× less memory ([data](benchmarks/kora_v25_dream/)).
+- **Faster AMD training ("ROCm Pass 3").** 25 new HIP kernels lift RX 7900 XTX training from 52.9K to 68.1K tok/s for frozen Kora v2 (+28.61%) and from 50.4K to 67.1K tok/s for Kora v2.5 (+33.32%) at 4.42 GiB peak memory (5.04 GiB reserved), with the longest new kernel at 1.405 ms and no GPU driver resets. These speeds use the default fast mode, which changes BF16 rounding order; `--strict` matches PyTorch eager bit for bit at about 22K tok/s ([notes](kora_v27/rocm_pass3/README_ROCM_PASS3.md), [data](benchmarks/kora_v27_wave10_11/)).
 
-## Architecture: Kora v2.5 (510M-A160M)
+## Architecture: Kora v2.7 (510M-A160M)
 
-Kora v2.5 is the design for the next full pretraining run: 1,000 Colab compute units (CU) on one G4 Blackwell GPU. It has not been trained at this size yet.
+Kora v2.7 is the design for the next full pretraining run: 1,000 Colab compute units (CU) on one G4 Blackwell GPU. It has not been trained at this size yet.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v25_architecture_dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v25_architecture_light.svg">
-  <img alt="The Kora v2.5 architecture: a 510M-A160M sparse ReLU-squared MoE with Tri-Memory, a two-stream trunk and KoraFlash speculative decoding" src="docs/diagrams/kora_v25_architecture_light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v27_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v27_architecture_light.svg">
+  <img alt="The Kora v2.7 architecture: a 510M-A160M sparse ReLU-squared MoE with Tri-Memory, a two-stream trunk and KoraFlash speculative decoding, plus the four zero-inference-cost v2.7 training upgrades" src="docs/diagrams/kora_v27_architecture_light.svg">
 </picture>
 
-Instead of asking dense feed-forward layers to do everything, Kora splits the work five ways. *v2.5* marks the verified upgrades over frozen Kora v2; together they keep its exact budget.
+Instead of asking dense feed-forward layers to do everything, Kora splits the work five ways. *v2.5* marks verified architecture upgrades over frozen Kora v2; *v2.6* and *v2.7* change only how the model trains. All of them keep Kora v2's exact budget.
 
 - **Sparse mixture of experts.** 14 layers at width 768 with a 4K context. After two dense layers, each layer runs one always-on shared expert plus the top 2 of 24 routed experts (ReLU²), balanced without an auxiliary loss; the arena runs had no dead experts and no dropped tokens. About 510M parameters are stored and ~152M–160M are active per token. At production batch size it trains 37.6–52.9% faster than a dense 248M model.
-- **Tri-Memory.** *Static Engram* (hashed n-gram tables), *SharedSemBank* (a product-key memory shared by three layers) and *CopyDoc* (a pointer that copies tokens from earlier in the document). *v2.5:* SkipHashEngram splits the n-gram tables into 8 sub-tables with skip-bigrams, and DualCopyDoc gives CopyDoc separate verbatim and semantic heads. These memories target repeated rare tokens, where Kora's margin over the Transformer is largest (about 22% lower Repeat-Rare BPB at 131.8M tokens).
+- **Tri-Memory.** *Static Engram* (hashed n-gram tables), *SharedSemBank* (a product-key memory shared by three layers) and *CopyDoc* (a pointer that copies tokens from earlier in the document). *v2.5:* SkipHashEngram splits the n-gram tables into 8 sub-tables with skip-bigrams, and DualCopyDoc gives CopyDoc separate verbatim and semantic heads. *v2.7:* its training fixes bring SharedSemBank back into use ([above](#kora-v27-upgrade-measured-on-6583m-tokens)). These memories target repeated rare tokens, where Kora's margin over the Transformer is largest (about 22% lower Repeat-Rare BPB at 131.8M tokens).
 - **Multi-stream trunk.** Two residual streams mixed by doubly-stochastic hyper-connections (mHC2), a short causal convolution (CanonConv), gated attention with 50% partial RoPE, and DepthRoute checkpoints every 3 layers. *v2.5:* DepthBackout, 4 learned scalars that subtract earlier checkpoints before the output layer.
-- **Zero-cost training stack.** Per-expert NorMuon with cautious weight decay, head-wise NorMuon for queries and keys, and Sinkhorn-balanced momentum for the embedding tables. Together with 50% partial RoPE this was worth −0.0296 BPB at 131.8M tokens, at no inference cost. *v2.5* adds four more: a 10× CanonConv learning rate, NorMuon on every memory projection, memory-dropout annealing over the last 20% of training, and a better start for the control gates.
+- **Zero-cost training stack.** Per-expert NorMuon with cautious weight decay, head-wise NorMuon for queries and keys, and Sinkhorn-balanced momentum for the embedding tables. Together with 50% partial RoPE this was worth −0.0296 BPB at 131.8M tokens, at no inference cost. *v2.5* adds four more: a 10× CanonConv learning rate, NorMuon on every memory projection, memory-dropout annealing over the last 20% of training, and a better start for the control gates. *v2.6* lowers the learning-rate floor over the last 15% of training from 10% to 4.5% of peak.
+- **Training-dynamics fixes (v2.7).** Four changes to how the model trains, each aimed at a failure found by probing earlier checkpoints. None touches the inference graph: a CPU audit confirms zero change in parameters, FLOPs per token and KV cache, and no future-token or cross-document leakage.
+  - *Soft-centered vocabulary Sinkhorn.* Re-centers the tied vocabulary embedding after each update, undoing a drift that had squeezed the token vectors into a narrow cone (the output softmax ignores a shift shared by every row), and softly damps rows that see only weak, noisy gradients.
+  - *Bounded control taper.* Weight decay stops small gate vectors from growing until their sigmoids saturate and close, as SharedSemBank's had. The boosted learning rates of control and CanonConv parameters taper down, and runaway DepthRoute logits are gently pulled back.
+  - *Monotonic tail polish and horizon-capped triangular SWA.* Over the last 15% of training the learning rate eases smoothly to 2% of peak, never above the v2.5 schedule. The final weights average 18 checkpoints from the last 81 steps, weighted toward the newest (the window is capped at 128 steps at any scale), and the average is kept only if it beats the raw weights on a validation probe, as it did here.
+  - *Disjoint zero-sync ZClip.* Adaptive gradient clipping runs entirely on the GPU with no host synchronization and clips routing and control parameters separately from the trunk, so a routing spike no longer shrinks the whole update.
 - **KoraFlash speculative decoding (planned).** Dropping joint multi-token prediction makes pretraining 11.7–12.8% faster. After pretraining, a 6.89M-parameter one-layer block-diffusion drafter (≤ 30 CU to train) will propose 2–8 tokens from the DepthRoute checkpoints for the main model to verify in parallel, with exact rollback ([spec](docs/kora_v2_koraflash_spec.md)).
 
-The [architecture freeze](docs/kora_v2_architecture_freeze.md) has the full Kora v2 specification, measured G4 throughput and the 1,000 CU budget. The Kora v2.5 arena and training kernels are in [`kora_v25/`](kora_v25/).
+The [architecture freeze](docs/kora_v2_architecture_freeze.md) has the full Kora v2 specification, measured G4 throughput and the 1,000 CU budget. The Kora v2.5 arena and Blackwell training kernels are in [`kora_v25/`](kora_v25/); the v2.6 and v2.7 training arms and the ROCm Pass 3 trainer are in [`kora_v27/`](kora_v27/).
 
 ## Kora-150M: shipped weights (Kora v1)
 
@@ -183,8 +202,9 @@ The [kora-rs README](kora_rs/README.md) documents the CLI and HTTP API; the [nat
 - [`kora_v2/`](kora_v2/), [`kora_v21/`](kora_v21/), [`kora_v22/`](kora_v22/), [`kora_v23/`](kora_v23/): ablation waves 1–4, the dense architecture arenas and the matched Transformer control.
 - [`kora_moe/`](kora_moe/), [`kora_v2_frontier/`](kora_v2_frontier/), [`kora_v2_freeze/`](kora_v2_freeze/): waves 5–7, the sparse MoE, optimizer and FastWeight arenas and the Kora v2 freeze.
 - [`kora_v25/`](kora_v25/): wave 9, the Kora v2.5 arena and the Blackwell `sm_120` Triton training kernels.
-- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals.
-- [`docs/`](docs/): the [research log](docs/RESEARCH_LOG.md) of all nine waves, the [Kora v2 architecture freeze](docs/kora_v2_architecture_freeze.md), the [KoraFlash spec](docs/kora_v2_koraflash_spec.md), Kora v2.5 design notes and Blackwell kernel audits.
+- [`kora_v27/`](kora_v27/README.md): waves 10–11, the Kora v2.6 and v2.7 training arms and runners, and [ROCm Pass 3](kora_v27/rocm_pass3/README_ROCM_PASS3.md), the RX 7900 XTX trainer with its HIP kernels.
+- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals, including the [wave 10–11 tournaments and ROCm Pass 3 audit](benchmarks/kora_v27_wave10_11/).
+- [`docs/`](docs/README.md): an [index](docs/README.md) of every design note, including the [research log](docs/RESEARCH_LOG.md) of all eleven waves, the [Kora v2 architecture freeze](docs/kora_v2_architecture_freeze.md), the [KoraFlash spec](docs/kora_v2_koraflash_spec.md), the Kora v2.5–v2.7 design notes and the Blackwell kernel audits.
 
 ## Acknowledgments
 
