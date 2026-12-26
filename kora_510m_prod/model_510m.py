@@ -103,6 +103,252 @@ def rotate(x, rope):
     return torch.cat((u*co - v*si, a[..., n:], v*co + u*si, b[..., n:]), -1).to(x.dtype)
 
 
+class _ShadowCast(torch.autograd.Function):
+    """Use fixed-address BF16 shadow in forward/dx while routing dW back to FP32 master."""
+
+    @staticmethod
+    def forward(ctx, master, shadow, transpose_12):
+        ctx.master_dtype = master.dtype
+        ctx.transpose_12 = transpose_12
+        return shadow.view_as(shadow)
+
+    @staticmethod
+    def backward(ctx, grad):
+        if ctx.transpose_12:
+            grad = grad.transpose(1, 2)
+        return grad.to(ctx.master_dtype), None, None
+
+
+def _use_bf16_shadow(x, shadow):
+    if shadow is None or shadow.device != x.device:
+        return False
+    dev = x.device.type
+    return (torch.is_autocast_enabled(dev) and torch.get_autocast_dtype(dev) == torch.bfloat16) or x.dtype == torch.bfloat16
+
+
+def _shadow_weight(master, shadow, transpose_12=False):
+    if master.requires_grad and torch.is_grad_enabled():
+        return _ShadowCast.apply(master, shadow, transpose_12)
+    return shadow
+
+
+def _shadow_linear(x, weight, shadow):
+    if shadow is not None and _use_bf16_shadow(x, shadow):
+        x_bf = x if x.dtype == shadow.dtype else x.to(shadow.dtype)
+        return F.linear(x_bf, _shadow_weight(weight, shadow, False))
+    return F.linear(x, weight)
+
+
+def _block_linear(x, weight, shadow, use_shadow):
+    if use_shadow:
+        x_bf = x if x.dtype == shadow.dtype else x.to(shadow.dtype)
+        return F.linear(x_bf, _shadow_weight(weight, shadow, False))
+    return F.linear(x, weight)
+
+
+@lru_cache(maxsize=1)
+def _raw_flex_attention():
+    from torch.nn.attention.flex_attention import flex_attention
+    return flex_attention
+
+
+_COMPILED_BLOCK_CACHE = {}
+_COMPILED_SEM_CACHE = {}
+_COMPILED_ENGRAM_INJECT_CACHE = {}
+
+
+def _get_compiled_engram_inject(use_shadow):
+    fn = _COMPILED_ENGRAM_INJECT_CACHE.get(use_shadow)
+    if fn is not None:
+        return fn
+    opts = {"triton.cudagraphs": False}
+
+    def _inject(h, memory, gate_w, gate_b, out_w, out_s):
+        gate = F.linear(torch.cat((h, memory), -1), gate_w, gate_b).float().sigmoid()
+        return h + gate * _block_linear(memory, out_w, out_s, use_shadow)
+
+    compiled = torch.compile(_inject, dynamic=False, options=opts)
+    _COMPILED_ENGRAM_INJECT_CACHE[use_shadow] = compiled
+    return compiled
+
+
+def _semantic_body_4key(
+    h, valid, pre_w, query_w, log_tau, read_w, out_w, out_s,
+    gate_w, gate_b, b1, b2, offset, k1, k2, u, values_w,
+    sem_heads, sem_side, sem_key, sem_lambda, collect_sig, has_out_shadow, bf16_shortlist,
+):
+    count = min(sem_side, 8)
+    with torch.autocast(h.device.type, enabled=False):
+        z = F.rms_norm(h.float(), (h.size(-1),), pre_w.float(), EPS)
+        q = F.linear(z, query_w.float()).reshape(-1, sem_heads, 2, sem_key).transpose(0, 1)
+        a, b = F.normalize(q, dim=-1, eps=1e-8).unbind(2)
+        tau = log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
+        k1_n = F.normalize(k1.float(), dim=-1)
+        k2_n = F.normalize(k2.float(), dim=-1)
+        u_n = F.normalize(u.float(), dim=-1)
+        code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
+        with torch.no_grad():
+            if bf16_shortlist:
+                left_s = torch.bmm(a.detach().to(torch.bfloat16), k1_n.detach().to(torch.bfloat16).mT).float() * tau.detach()
+                right_s = torch.bmm(b.detach().to(torch.bfloat16), k2_n.detach().to(torch.bfloat16).mT).float() * tau.detach()
+                term_s = torch.bmm(code.detach().to(torch.bfloat16), u_n.detach().to(torch.bfloat16).mT).float()
+            else:
+                left_s = torch.bmm(a.detach(), k1_n.detach().mT) * tau.detach()
+                right_s = torch.bmm(b.detach(), k2_n.detach().mT) * tau.detach()
+                term_s = torch.bmm(code.detach(), u_n.detach().mT)
+            av, ai = (left_s + b1[:, None]).topk(count)
+            bv, bi = (right_s + b2[:, None]).topk(count)
+            score, pair = (av[..., :, None] + bv[..., None, :]).flatten(-2).topk(8)
+            i = ai.gather(-1, pair // count)
+            j = bi.gather(-1, pair % count)
+            order = (score + sem_lambda * term_s.gather(-1, i ^ j)).topk(4).indices
+            i, j = i.gather(-1, order), j.gather(-1, order)
+        h_off = offset // sem_side
+        k1_sel = F.embedding(i + h_off, k1_n.reshape(-1, sem_key))
+        k2_sel = F.embedding(j + h_off, k2_n.reshape(-1, sem_key))
+        u_c = u_n - u_n.mean(dim=1, keepdim=True)
+        u_sel = F.embedding((i ^ j) + h_off, u_c.reshape(-1, 16))
+        raw_left = (a.unsqueeze(-2) * k1_sel).sum(-1) * tau
+        raw_right = (b.unsqueeze(-2) * k2_sel).sum(-1) * tau
+        raw_term = (code.unsqueeze(-2) * u_sel).sum(-1)
+        raw = raw_left + raw_right + sem_lambda * raw_term
+        prob = raw.softmax(-1)
+        if collect_sig:
+            qd = F.linear(z.detach(), query_w.float()).reshape(-1, sem_heads, 2, sem_key).transpose(0, 1)
+            ad, bd = F.normalize(qd, dim=-1, eps=1e-8).unbind(2)
+            sig_query = torch.cat((ad, bd), 0)
+        else:
+            sig_query = None
+    values = F.embedding(i * sem_side + j + offset, values_w)
+    read = (prob[..., None] * values).sum(-2).transpose(0, 1).reshape(*h.shape[:-1], -1)
+    read = F.rms_norm(read.float(), (read.size(-1),), read_w.float(), EPS)
+    gate = F.linear(torch.cat((z, read), -1), gate_w, gate_b).float().sigmoid()
+    out_val = _block_linear(read, out_w, out_s, has_out_shadow)
+    with torch.no_grad():
+        masses = valid.reshape(1, -1, 1).expand_as(i).reshape(i.size(0), -1).float()
+        c0 = torch.zeros_like(b1).scatter_add_(1, i.flatten(1), masses)
+        c1 = torch.zeros_like(b1).scatter_add_(1, j.flatten(1), masses)
+        counts = torch.stack((c0, c1))
+    return h + gate * out_val, counts, gate.detach(), a.detach(), sig_query
+
+
+def _get_compiled_semantic(sem_heads, sem_side, sem_key, sem_lambda, collect_sig, has_out_shadow):
+    key = (sem_heads, sem_side, sem_key, sem_lambda, collect_sig, has_out_shadow)
+    fn = _COMPILED_SEM_CACHE.get(key)
+    if fn is not None:
+        return fn
+    opts = {"triton.cudagraphs": False}
+
+    def _sem_body(
+        h, valid, pre_w, query_w, log_tau, read_w, out_w, out_s,
+        gate_w, gate_b, b1, b2, offset, k1, k2, u, values_w,
+    ):
+        return _semantic_body_4key(
+            h, valid, pre_w, query_w, log_tau, read_w, out_w, out_s,
+            gate_w, gate_b, b1, b2, offset, k1, k2, u, values_w,
+            sem_heads, sem_side, sem_key, sem_lambda, collect_sig, has_out_shadow, True,
+        )
+
+    compiled = torch.compile(_sem_body, dynamic=False, options=opts)
+    _COMPILED_SEM_CACHE[key] = compiled
+    return compiled
+
+
+def _get_compiled_block(routed, is_first, bf16_fast, has_shadow, exp_transposed, heads, kv, head):
+    key = (routed, is_first, bf16_fast, has_shadow, exp_transposed, heads, kv, head)
+    fn = _COMPILED_BLOCK_CACHE.get(key)
+    if fn is not None:
+        return fn
+    if hasattr(torch, "_dynamo") and hasattr(torch._dynamo, "config"):
+        torch._dynamo.config.cache_size_limit = max(int(torch._dynamo.config.cache_size_limit), 32)
+    flex_fn = _raw_flex_attention()
+    use_shadow = bf16_fast and has_shadow
+    n_rot = head // 4
+    opts = {"triton.cudagraphs": False}
+
+    def _block_body(
+        x, rope_cos, rope_sin, mask, rel, valid, value0, value_logits,
+        hc0_w, pre_w, canon0_w, q_w, kv_w, qn_w, kn_w, og_w, out_w,
+        hc1_w, post_w, canon1_w, up_w, down_w,
+        q_s, kv_s, og_s, out_s, up_s, down_s,
+        router_w, router_bias, exp_up_w, exp_down_w, exp_up_s, exp_down_s,
+    ):
+        pre_h, controls0 = ops.triton_hc_read_rms(
+            x, hc0_w, pre_w, eps=EPS, out_bf16=bf16_fast, bf16_proj=bf16_fast
+        )
+        z = ops.triton_canon_conv(pre_h, canon0_w, rel)
+        q = _block_linear(z, q_w, q_s, use_shadow).unflatten(-1, (heads, head))
+        k, v = _block_linear(z, kv_w, kv_s, use_shadow).unflatten(-1, (2, kv, head)).unbind(2)
+        q_n = F.rms_norm(q.float(), (head,), qn_w.float(), EPS).to(v.dtype)
+        k_n = F.rms_norm(k.float(), (head,), kn_w.float(), EPS).to(v.dtype)
+        qa, qb = q_n.chunk(2, -1)
+        q_rot = torch.cat(
+            (qa[..., :n_rot] * rope_cos - qb[..., :n_rot] * rope_sin, qa[..., n_rot:],
+             qb[..., :n_rot] * rope_cos + qa[..., :n_rot] * rope_sin, qb[..., n_rot:]),
+            -1,
+        ).to(v.dtype).transpose(1, 2)
+        ka, kb = k_n.chunk(2, -1)
+        k_rot = torch.cat(
+            (ka[..., :n_rot] * rope_cos - kb[..., :n_rot] * rope_sin, ka[..., n_rot:],
+             kb[..., :n_rot] * rope_cos + ka[..., :n_rot] * rope_sin, kb[..., n_rot:]),
+            -1,
+        ).to(v.dtype).transpose(1, 2)
+        v_t = v.transpose(1, 2)
+        if is_first:
+            v_in = v_t
+            value0_out = v_t
+        else:
+            mix = value_logits.sigmoid().to(v.dtype).view(1, -1, 1, 1)
+            v_in = torch.lerp(v_t, value0, mix)
+            value0_out = value0
+        a = flex_fn(q_rot, k_rot, v_in, block_mask=mask, enable_gqa=True).transpose(1, 2)
+        g = _block_linear(z, og_w, og_s, use_shadow)
+        a_gated = a * g.sigmoid().unsqueeze(-1)
+        att_out = _block_linear(a_gated.flatten(2), out_w, out_s, use_shadow)
+        x, post_h, controls1 = ops.triton_hc_write_read_rms(
+            x, controls0, att_out, hc1_w, post_w,
+            eps=EPS, out_bf16=bf16_fast, bf16_proj=bf16_fast,
+        )
+        z = ops.triton_canon_conv(post_h, canon1_w, rel)
+        u = _block_linear(z, up_w, up_s, use_shadow)
+        delta = _block_linear(F.relu(u).square(), down_w, down_s, use_shadow)
+        counts = None
+        if routed:
+            rows = z.flatten(0, 1)
+            with torch.autocast(z.device.type, enabled=False):
+                logits = F.linear(rows.float(), router_w.float())
+                ranked = logits.detach() + router_bias
+                first = ranked.argmax(-1, keepdim=True)
+                second = ranked.scatter(1, first, -torch.inf).argmax(-1, keepdim=True)
+                ids = torch.cat((first, second), 1)
+                probs = logits.gather(1, ids).softmax(-1)
+                valid_routes = valid.reshape(-1, 1).expand_as(ids).flatten().float()
+                counts = torch.zeros_like(router_bias).scatter_add_(0, ids.flatten(), valid_routes)
+            e = exp_up_w.size(0)
+            flat = ids.flatten()
+            e_counts = torch.zeros(e, device=z.device, dtype=torch.int32)
+            e_counts.scatter_add_(0, flat, torch.ones_like(flat, dtype=torch.int32))
+            order = flat.argsort(stable=True)
+            sorted_rows = rows.index_select(0, order // 2)
+            if use_shadow:
+                up_use = _shadow_weight(exp_up_w, exp_up_s, exp_transposed)
+                down_use = _shadow_weight(exp_down_w, exp_down_s, exp_transposed)
+                s_rows = sorted_rows if sorted_rows.dtype == torch.bfloat16 else sorted_rows.to(torch.bfloat16)
+                outputs = ops.grouped_relu2(s_rows, e_counts, up_use, down_use, pre_transposed=exp_transposed)
+            else:
+                dt = torch.bfloat16 if bf16_fast else sorted_rows.dtype
+                outputs = ops.grouped_relu2(sorted_rows.to(dt), e_counts, exp_up_w.to(dt), exp_down_w.to(dt))
+            unsorted = torch.empty_like(outputs).index_copy_(0, order, outputs).view(rows.size(0), 2, -1)
+            routed_out = (2.0 * (probs[..., None] * unsorted.float()).sum(1)).reshape_as(z)
+            delta = delta.float() + routed_out
+        x = ops.triton_hc_write(x, controls1, delta)
+        return x, value0_out, counts
+
+    compiled = torch.compile(_block_body, dynamic=False, options=opts)
+    _COMPILED_BLOCK_CACHE[key] = compiled
+    return compiled
+
+
 @lru_cache(maxsize=1)
 def _compiled_ops():
     opts = {"triton.cudagraphs": False}
@@ -130,10 +376,10 @@ def _compiled_ops():
     def _gate_mul(a, g):
         return a * g.sigmoid().unsqueeze(-1)
 
-    def _depth_route(h, anchors, query, identity_logit, log_k):
+    def _depth_route(h, anchors, query, identity_logit, log_k_t):
         b, t, k, d = anchors.shape
         score = F.linear(anchors, query[None]).squeeze(-1)
-        null = (identity_logit + log_k).expand(b, t, 1)
+        null = (identity_logit + log_k_t).expand(b, t, 1)
         weight = torch.cat((null, score), -1).softmax(-1)
         read = torch.bmm(weight[..., 1:].reshape(-1, 1, k), anchors.reshape(-1, k, d))
         scale = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
@@ -144,21 +390,30 @@ def _compiled_ops():
 
     def _sem_select_scores(a, b, k1, k2, u, log_tau, b1, b2, side, sem_lambda):
         tau = log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
-        left = torch.bmm(a, F.normalize(k1, dim=-1).mT)*tau
-        right = torch.bmm(b, F.normalize(k2, dim=-1).mT)*tau
+        k1_n = F.normalize(k1.float(), dim=-1)
+        k2_n = F.normalize(k2.float(), dim=-1)
+        u_n = F.normalize(u.float(), dim=-1)
         code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
-        term = torch.bmm(code, F.normalize(u, dim=-1).mT)
-        term = term - term.mean(-1, keepdim=True)
         count = min(side, 8)
         with torch.no_grad():
-            av, ai = (left + b1[:, None]).topk(count)
-            bv, bi = (right + b2[:, None]).topk(count)
+            left_s = torch.bmm(a.detach().to(torch.bfloat16), k1_n.detach().to(torch.bfloat16).mT).float() * tau.detach()
+            right_s = torch.bmm(b.detach().to(torch.bfloat16), k2_n.detach().to(torch.bfloat16).mT).float() * tau.detach()
+            term_s = torch.bmm(code.detach().to(torch.bfloat16), u_n.detach().to(torch.bfloat16).mT).float()
+            av, ai = (left_s + b1[:, None]).topk(count)
+            bv, bi = (right_s + b2[:, None]).topk(count)
             score, pair = (av[..., :, None] + bv[..., None, :]).flatten(-2).topk(8)
-            i = ai.gather(-1, pair//count)
+            i = ai.gather(-1, pair // count)
             j = bi.gather(-1, pair % count)
-            order = (score + sem_lambda*term.gather(-1, i ^ j)).topk(4).indices
+            order = (score + sem_lambda * term_s.gather(-1, i ^ j)).topk(4).indices
             i, j = i.gather(-1, order), j.gather(-1, order)
-        raw = left.gather(-1, i) + right.gather(-1, j) + sem_lambda*term.gather(-1, i ^ j)
+        h_off = (torch.arange(a.size(0), device=a.device, dtype=i.dtype) * side)[:, None, None]
+        k1_sel = F.embedding(i + h_off, k1_n.reshape(-1, k1_n.size(-1)))
+        k2_sel = F.embedding(j + h_off, k2_n.reshape(-1, k2_n.size(-1)))
+        u_c = u_n - u_n.mean(dim=1, keepdim=True)
+        u_sel = F.embedding((i ^ j) + h_off, u_c.reshape(-1, 16))
+        raw = ((a.unsqueeze(-2) * k1_sel).sum(-1) * tau
+               + (b.unsqueeze(-2) * k2_sel).sum(-1) * tau
+               + sem_lambda * (code.unsqueeze(-2) * u_sel).sum(-1))
         return i, j, raw.softmax(-1)
 
     def _rms_norm_bf16(h, w):
@@ -191,22 +446,34 @@ def _compiled_ops():
             out.append(torch.stack(ids, -1))
         return out[0], out[1]
 
-    depth_by_k = {}
+    def _anchor_rms(h):
+        return F.rms_norm(h.float(), (h.size(-1),), eps=EPS)
+
+    def _backout_final(streams, anchor_bank, beta, lam, final_w):
+        x0, x1 = streams.unbind(-2)
+        h = beta * x0 + (1.0 - beta) * x1
+        rho = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
+        h = h - rho * (lam[:, None] * anchor_bank[..., 1:4, :]).sum(-2)
+        return F.rms_norm(h.float(), (h.size(-1),), final_w.float(), EPS).to(h.dtype)
+
+    def _backout_final_direct(streams, a1, a2, a3, beta, lam, final_w):
+        x0, x1 = streams.unbind(-2)
+        h = beta * x0 + (1.0 - beta) * x1
+        rho = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
+        h = h - rho * (lam[0] * a1 + lam[1] * a2 + lam[2] * a3)
+        return F.rms_norm(h.float(), (h.size(-1),), final_w.float(), EPS).to(h.dtype)
+
+    depth_compiled = torch.compile(_depth_route, dynamic=True, options=opts)
+    log_k_cache = {}
 
     def _depth_route_dispatch(h, anchors, query, identity_logit):
         k = int(anchors.size(2))
-        fn = depth_by_k.get(k)
-        if fn is None:
-            lk = math.log(k)
-            def _make(log_k_const):
-                return torch.compile(
-                    lambda hh, aa, qq, ii: _depth_route(hh, aa, qq, ii, log_k_const),
-                    dynamic=False,
-                    options=opts,
-                )
-            fn = _make(lk)
-            depth_by_k[k] = fn
-        return fn(h, anchors, query, identity_logit)
+        key = (h.device, k)
+        log_k_t = log_k_cache.get(key)
+        if log_k_t is None:
+            log_k_t = torch.tensor(math.log(k), dtype=torch.float32, device=h.device)
+            log_k_cache[key] = log_k_t
+        return depth_compiled(h, anchors, query, identity_logit, log_k_t)
 
     return (
         torch.compile(_qkv_prep, dynamic=False, options=opts),
@@ -220,6 +487,9 @@ def _compiled_ops():
         torch.compile(_stream_mix, dynamic=False, options=opts),
         torch.compile(_stream_update, dynamic=False, options=opts),
         torch.compile(_engram_ids, dynamic=False, options=opts),
+        torch.compile(_anchor_rms, dynamic=False, options=opts),
+        torch.compile(_backout_final, dynamic=False, options=opts),
+        torch.compile(_backout_final_direct, dynamic=False, options=opts),
     )
 
 
@@ -275,9 +545,20 @@ class DepthRoute(nn.Module):
         self.identity_logit = nn.Parameter(torch.tensor(2.2))
         self.value_logits = nn.Parameter(torch.full((c.kv,), -1.5))
 
+    def forward_anchors(self, h, anchors):
+        with torch.autocast(h.device.type, enabled=False):
+            if 1 <= len(anchors) <= 5 and h.is_cuda and ops.HAS_TRITON:
+                return ops.triton_depth_route(h, anchors, self.query, self.identity_logit, eps=EPS)
+            return self.forward(h, torch.stack(anchors, -2))
+
     def forward(self, h, anchors):
         with torch.autocast(h.device.type, enabled=False):
             if h.is_cuda and ops.HAS_TRITON:
+                k = int(anchors.size(2))
+                if 1 <= k <= 5:
+                    return ops.triton_depth_route(
+                        h, anchors.unbind(-2), self.query, self.identity_logit, eps=EPS
+                    )
                 return _compiled_ops()[3](h, anchors, self.query, self.identity_logit)
             b, t, k, d = anchors.shape
             score = F.linear(anchors, self.query[None]).squeeze(-1)
@@ -327,8 +608,15 @@ class SkipHashEngram(nn.Module):
         return out
 
     def inject(self, h, memory, index):
+        lin = self.out[index]
+        out_s = getattr(lin, "_shadow_w", None)
+        if self.c.blackwell_triton and h.is_cuda and ops.HAS_TRITON and self.training:
+            use_shadow = _use_bf16_shadow(memory, out_s)
+            return _get_compiled_engram_inject(use_shadow)(
+                h, memory, self.gates[index].weight, self.gates[index].bias, lin.weight, out_s
+            )
         gate = self.gates[index](torch.cat((h, memory), -1)).float().sigmoid()
-        return h + gate*self.out[index](memory)
+        return h + gate * _shadow_linear(memory, lin.weight, out_s)
 
 
 @torch.no_grad()
@@ -397,21 +685,37 @@ class Semantic(nn.Module):
         return i, j, raw.softmax(-1)
 
     def forward(self, h, bank, valid, collect_sig):
+        out_s = getattr(self.out, "_shadow_w", None)
+        if h.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton:
+            use_shadow = _use_bf16_shadow(h, out_s)
+            if self.training:
+                fn = _get_compiled_semantic(
+                    self.c.sem_heads, self.c.sem_side, self.c.sem_key, self.c.sem_lambda,
+                    bool(collect_sig), bool(use_shadow),
+                )
+                return fn(
+                    h, valid, self.pre.weight, self.query.weight, self.log_tau,
+                    self.read.weight, self.out.weight, out_s,
+                    self.gate.weight, self.gate.bias, self.b1, self.b2, self.offset,
+                    bank.k1, bank.k2, bank.u, bank.values.weight,
+                )
+            return _semantic_body_4key(
+                h, valid, self.pre.weight, self.query.weight, self.log_tau,
+                self.read.weight, self.out.weight, out_s,
+                self.gate.weight, self.gate.bias, self.b1, self.b2, self.offset,
+                bank.k1, bank.k2, bank.u, bank.values.weight,
+                self.c.sem_heads, self.c.sem_side, self.c.sem_key, self.c.sem_lambda,
+                bool(collect_sig), bool(use_shadow), True,
+            )
         with torch.autocast(h.device.type, enabled=False):
             z = self.pre(h.float())
             a, b = self.spheres(z)
-            if h.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton:
-                i, j, prob = _compiled_ops()[5](
-                    a, b, bank.k1, bank.k2, bank.u, self.log_tau, self.b1, self.b2,
-                    self.c.sem_side, self.c.sem_lambda,
-                )
-            else:
-                tau = self.log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
-                left = torch.bmm(a, F.normalize(bank.k1, dim=-1).mT)*tau
-                right = torch.bmm(b, F.normalize(bank.k2, dim=-1).mT)*tau
-                code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
-                term = torch.bmm(code, F.normalize(bank.u, dim=-1).mT)
-                i, j, prob = self.select(left, right, term - term.mean(-1, keepdim=True))
+            tau = self.log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
+            left = torch.bmm(a, F.normalize(bank.k1, dim=-1).mT)*tau
+            right = torch.bmm(b, F.normalize(bank.k2, dim=-1).mT)*tau
+            code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
+            term = torch.bmm(code, F.normalize(bank.u, dim=-1).mT)
+            i, j, prob = self.select(left, right, term - term.mean(-1, keepdim=True))
             # The auxiliary loss updates only the query matrix at this site.
             query = torch.cat(self.spheres(z.detach()), 0) if collect_sig else None
         values = bank.values(i*self.c.sem_side + j + self.offset)
@@ -422,29 +726,46 @@ class Semantic(nn.Module):
             masses = valid.reshape(1, -1, 1).expand_as(i).reshape(i.size(0), -1).float()
             counts = torch.stack([torch.zeros_like(self.b1).scatter_add_(1, idx.flatten(1), masses)
                                   for idx in (i, j)])
-        return h + gate*self.out(read), counts, gate.detach(), a.detach(), query
+        return h + gate*_shadow_linear(read, self.out.weight, out_s), counts, gate.detach(), a.detach(), query
 
 
 
-def routed_values(x, ids, up, down, fast):
+def routed_values(x, ids, up, down, fast, *, up_shadow=None, down_shadow=None, shadow_transposed=False):
     """Stable dropless dispatch. No capacity clipping, even under complete collapse."""
     e = up.size(0)
     flat = ids.flatten()
+    use_shadow = up_shadow is not None and down_shadow is not None and _use_bf16_shadow(x, up_shadow)
     if fast and x.is_cuda:
         counts = torch.zeros(e, device=x.device, dtype=torch.int32)
         counts.scatter_add_(0, flat, torch.ones_like(flat, dtype=torch.int32))
         order = flat.argsort(stable=True)
         rows = x.index_select(0, order//2)
-        dtype = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else x.dtype
-        outputs = ops.grouped_relu2(rows.to(dtype), counts, up.to(dtype), down.to(dtype))
+        if use_shadow:
+            up_w = _shadow_weight(up, up_shadow, shadow_transposed)
+            down_w = _shadow_weight(down, down_shadow, shadow_transposed)
+            r_bf = rows if rows.dtype == torch.bfloat16 else rows.to(torch.bfloat16)
+            outputs = ops.grouped_relu2(r_bf, counts, up_w, down_w, pre_transposed=shadow_transposed)
+        else:
+            dtype = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else x.dtype
+            outputs = ops.grouped_relu2(rows.to(dtype), counts, up.to(dtype), down.to(dtype))
         unsorted = torch.empty_like(outputs).index_copy_(0, order, outputs)
         return unsorted.view(len(x), 2, -1)
     if x.is_cuda and len(x) <= 64:
         # Device-only vectorized path for small CUDA batches (e.g. decode) without host syncs.
         dtype = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else x.dtype
-        up_sel = up.index_select(0, flat).to(dtype)
-        down_sel = down.index_select(0, flat).to(dtype)
-        x_rep = x.to(dtype).repeat_interleave(2, dim=0).unsqueeze(-1)
+        if use_shadow:
+            up_src = _shadow_weight(up, up_shadow, shadow_transposed)
+            down_src = _shadow_weight(down, down_shadow, shadow_transposed)
+            if shadow_transposed:
+                up_src = up_src.transpose(1, 2)
+                down_src = down_src.transpose(1, 2)
+            up_sel = up_src.index_select(0, flat)
+            down_sel = down_src.index_select(0, flat)
+            x_rep = x.to(torch.bfloat16).repeat_interleave(2, dim=0).unsqueeze(-1)
+        else:
+            up_sel = up.index_select(0, flat).to(dtype)
+            down_sel = down.index_select(0, flat).to(dtype)
+            x_rep = x.to(dtype).repeat_interleave(2, dim=0).unsqueeze(-1)
         middle = F.relu(torch.bmm(up_sel, x_rep)).square()
         outputs = torch.bmm(down_sel, middle).squeeze(-1)
         return outputs.view(len(x), 2, -1)
@@ -452,12 +773,21 @@ def routed_values(x, ids, up, down, fast):
     counts.scatter_add_(0, flat, torch.ones_like(flat, dtype=torch.int32))
     order = flat.argsort(stable=True)
     rows = x.index_select(0, order//2)
+    if use_shadow:
+        up_w = _shadow_weight(up, up_shadow, shadow_transposed)
+        down_w = _shadow_weight(down, down_shadow, shadow_transposed)
+        if shadow_transposed:
+            up_w = up_w.transpose(1, 2)
+            down_w = down_w.transpose(1, 2)
+        rows = rows if rows.dtype == torch.bfloat16 else rows.to(torch.bfloat16)
+    else:
+        up_w, down_w = up, down
     # Fixed row alignment keeps small CPU GEMMs independent of other tokens' routing.
     outputs = []
     for i, group in enumerate(rows.split(counts.tolist())):
         aligned = F.pad(group, (0, 0, 0, -len(group) % 16))
-        middle = F.relu(F.linear(aligned, up[i])).square()
-        outputs.append(F.linear(middle, down[i])[:len(group)])
+        middle = F.relu(F.linear(aligned, up_w[i])).square()
+        outputs.append(F.linear(middle, down_w[i])[:len(group)])
     outputs = torch.cat(outputs, 0)
     unsorted = torch.empty_like(outputs).index_copy_(0, order, outputs)
     return unsorted.view(len(x), 2, -1)
@@ -489,7 +819,12 @@ class RoutedExperts(nn.Module):
                 probs = logits.gather(1, ids).softmax(-1)
                 valid_routes = valid.reshape(-1, 1).expand_as(ids).flatten().float()
                 counts = torch.zeros_like(self.bias).scatter_add_(0, ids.flatten(), valid_routes)
-        values = routed_values(rows, ids, self.up, self.down, self.fast)
+        values = routed_values(
+            rows, ids, self.up, self.down, self.fast,
+            up_shadow=getattr(self, "_shadow_up", None),
+            down_shadow=getattr(self, "_shadow_down", None),
+            shadow_transposed=bool(getattr(self, "_shadow_transposed", False)),
+        )
         if self.fast and z.is_cuda and ops.HAS_TRITON:
             routed = _compiled_ops()[4](probs, values)
         else:
@@ -513,8 +848,8 @@ class Transformer(nn.Module):
 
     def attention(self, z, rope, layout, value0=None, value_logits=None):
         c = self.c
-        q = self.q(z).unflatten(-1, (c.heads, c.head))
-        k, v = self.kv(z).unflatten(-1, (2, c.kv, c.head)).unbind(2)
+        q = _shadow_linear(z, self.q.weight, getattr(self.q, "_shadow_w", None)).unflatten(-1, (c.heads, c.head))
+        k, v = _shadow_linear(z, self.kv.weight, getattr(self.kv, "_shadow_w", None)).unflatten(-1, (2, c.kv, c.head)).unbind(2)
         if c.blackwell_triton and z.is_cuda and ops.HAS_TRITON:
             q, k, v, value0 = _compiled_ops()[0](
                 q, k, v, self.qn.weight, self.kn.weight, rope, value0, value_logits
@@ -540,13 +875,13 @@ class Transformer(nn.Module):
         return a.transpose(1, 2), value0
 
     def mlp(self, z):
-        u = self.up(z)
+        u = _shadow_linear(z, self.up.weight, getattr(self.up, "_shadow_w", None))
         act = _compiled_ops()[1](u) if (self.c.blackwell_triton and z.is_cuda and ops.HAS_TRITON) else F.relu(u).square()
-        return self.down(act)
+        return _shadow_linear(act, self.down.weight, getattr(self.down, "_shadow_w", None))
 
     def forward(self, h, rope, layout):
         a, _ = self.attention(self.pre(h), rope, layout)
-        h = h + self.out(a.flatten(2))
+        h = h + _shadow_linear(a.flatten(2), self.out.weight, getattr(self.out, "_shadow_w", None))
         return h + self.mlp(self.post(h))
 
 
@@ -559,16 +894,65 @@ class Block(Transformer):
         self.experts = RoutedExperts(c) if routed else None
 
     def forward(self, x, rope, layout, rel, valid, value0, value_logits):
-        bf16_fast = self.c.blackwell_triton and x.is_cuda and torch.is_autocast_enabled("cuda")
-        h, controls = self.hc[0](x)
-        pre_h = _compiled_ops()[6](h, self.pre.weight) if (bf16_fast and ops.HAS_TRITON) else self.pre(h)
+        run, mask = layout
+        bf16_fast = (self.c.blackwell_triton and x.is_cuda
+                     and torch.is_autocast_enabled("cuda")
+                     and torch.get_autocast_dtype("cuda") == torch.bfloat16)
+        if (self.c.blackwell_triton and x.is_cuda and ops.HAS_TRITON
+                and self.training and run is not None and run != "causal"):
+            q_s = getattr(self.q, "_shadow_w", None)
+            kv_s = getattr(self.kv, "_shadow_w", None)
+            og_s = getattr(self.output_gate, "_shadow_w", None)
+            out_s = getattr(self.out, "_shadow_w", None)
+            up_s = getattr(self.up, "_shadow_w", None)
+            down_s = getattr(self.down, "_shadow_w", None)
+            if self.experts is not None:
+                router_w, router_bias = self.experts.router.weight, self.experts.bias
+                exp_up_w, exp_down_w = self.experts.up, self.experts.down
+                exp_up_s = getattr(self.experts, "_shadow_up", None)
+                exp_down_s = getattr(self.experts, "_shadow_down", None)
+                exp_transposed = bool(getattr(self.experts, "_shadow_transposed", False))
+                has_shadow = (q_s is not None and q_s.device == x.device
+                              and exp_up_s is not None and exp_down_s is not None)
+            else:
+                router_w = router_bias = exp_up_w = exp_down_w = exp_up_s = exp_down_s = None
+                exp_transposed = False
+                has_shadow = q_s is not None and q_s.device == x.device
+            fn = _get_compiled_block(
+                self.experts is not None, value0 is None, bf16_fast, has_shadow,
+                exp_transposed, self.c.heads, self.c.kv, self.c.head,
+            )
+            return fn(
+                x, rope[0], rope[1], mask, rel, valid, value0, value_logits,
+                self.hc[0].proj.weight, self.pre.weight, self.canon[0].weight,
+                self.q.weight, self.kv.weight, self.qn.weight, self.kn.weight,
+                self.output_gate.weight, self.out.weight,
+                self.hc[1].proj.weight, self.post.weight, self.canon[1].weight,
+                self.up.weight, self.down.weight,
+                q_s, kv_s, og_s, out_s, up_s, down_s,
+                router_w, router_bias, exp_up_w, exp_down_w, exp_up_s, exp_down_s,
+            )
+        if self.c.blackwell_triton and x.is_cuda and ops.HAS_TRITON:
+            pre_h, controls = ops.triton_hc_read_rms(
+                x, self.hc[0].proj.weight, self.pre.weight, eps=EPS, out_bf16=bf16_fast
+            )
+        else:
+            h, controls = self.hc[0](x)
+            pre_h = self.pre(h)
         z = self.canon[0](pre_h, rel)
         a, value0 = self.attention(z, rope, layout, value0, value_logits)
-        g = self.output_gate(z)
+        g = _shadow_linear(z, self.output_gate.weight, getattr(self.output_gate, "_shadow_w", None))
         a = _compiled_ops()[2](a, g) if (bf16_fast and ops.HAS_TRITON) else a * g.sigmoid().unsqueeze(-1)
-        x = self.hc[0].write(x, controls, self.out(a.flatten(2)))
-        h, controls = self.hc[1](x)
-        post_h = _compiled_ops()[6](h, self.post.weight) if (bf16_fast and ops.HAS_TRITON) else self.post(h)
+        att_out = _shadow_linear(a.flatten(2), self.out.weight, getattr(self.out, "_shadow_w", None))
+        if self.c.blackwell_triton and x.is_cuda and ops.HAS_TRITON:
+            x, post_h, controls = ops.triton_hc_write_read_rms(
+                x, controls, att_out, self.hc[1].proj.weight, self.post.weight,
+                eps=EPS, out_bf16=bf16_fast,
+            )
+        else:
+            x = self.hc[0].write(x, controls, att_out)
+            h, controls = self.hc[1](x)
+            post_h = self.post(h)
         z = self.canon[1](post_h, rel)
         delta, counts = self.mlp(z), None
         if self.experts is not None:
@@ -634,6 +1018,7 @@ class DualCopyDoc(nn.Module):
         return flash.apply_flash_dual_copydoc(
             self, h, x, prev2, prev, doc_id=docs, y=y, bos_id=BOS,
             missing_id=self.c.vocab, use_triton=x.is_cuda,
+            compile_prep=self.c.blackwell_triton and h.is_cuda and flash.HAS_TRITON and self.training,
         )
 
 
@@ -681,8 +1066,10 @@ class Kora510M(nn.Module):
         self.pointer = DualCopyDoc(c)
         self.mtp = MTP(c) if c.enable_mtp else None
         self.mtp_only = False
-        self.ce = flash.FusedLinearCopyCE(c.chunk_tokens)
+        self.ce = flash.FusedLinearCopyCE(c.chunk_tokens, auto_chunk=c.blackwell_triton)
         self.sigreg = MaskedSIGReg(knots=E2_KNOTS) if c.sigreg != "off" else None
+        self._bf16_shadow = {}
+        self._bf16_shadow_plan = None
         phase = torch.arange(c.context, dtype=torch.float32)[:, None] * (
             c.theta ** (-torch.arange(0, c.head//2, 2, dtype=torch.float32)/c.head))
         self.register_buffer("rope", torch.stack((phase.cos(), phase.sin())), persistent=False)
@@ -698,6 +1085,95 @@ class Kora510M(nn.Module):
             torch.full((len(c.readers),), 0.015, dtype=torch.float32),
             persistent=False,
         )
+
+    def load_state_dict(self, state_dict, strict=True, assign=False):
+        res = super().load_state_dict(state_dict, strict=strict, assign=assign)
+        if self._bf16_shadow:
+            trans = self._bf16_shadow_plan[1] if self._bf16_shadow_plan is not None else None
+            if assign:
+                self._bf16_shadow_plan = None
+            self.refresh_bf16_shadow(force=self.emb.weight.device.type != "cuda", transpose_experts=trans)
+        return res
+
+    @torch.no_grad()
+    def clear_bf16_shadow(self):
+        """Release non-parameter BF16 weight shadows and reset shadow pointers."""
+        self._bf16_shadow.clear()
+        self._bf16_shadow_plan = None
+        for block in self.layers:
+            for name in ("q", "kv", "out", "up", "down", "output_gate"):
+                getattr(block, name)._shadow_w = None
+            if block.experts is not None:
+                block.experts._shadow_up = None
+                block.experts._shadow_down = None
+                block.experts._shadow_transposed = False
+        for lin in self.memory.out:
+            lin._shadow_w = None
+        for reader in self.semantic.values():
+            reader.out._shadow_w = None
+
+    @torch.no_grad()
+    def refresh_bf16_shadow(self, *, force=False, transpose_experts=None):
+        """Refresh fixed-address BF16 shadows in-place without touching state_dict or parameters."""
+        if self.emb.weight.is_meta:
+            return
+        dev = self.emb.weight.device
+        plan = self._bf16_shadow_plan
+        if (plan is not None and plan[0] == dev
+                and (transpose_experts is None or plan[1] == bool(transpose_experts))):
+            _, use_t, dense_dst, dense_src, expert_dst, expert_src = plan
+            if dense_dst:
+                torch._foreach_copy_(dense_dst, dense_src)
+            if expert_dst:
+                if use_t:
+                    for dst, src in zip(expert_dst, expert_src, strict=True):
+                        ops.triton_transpose_cast_bf16(src, dst)
+                else:
+                    torch._foreach_copy_(expert_dst, expert_src)
+            return
+        if not force and (not self.c.blackwell_triton or dev.type != "cuda"):
+            return
+        use_t = ops._supports_native_grouped_mm(dev) if transpose_experts is None else bool(transpose_experts)
+        self._bf16_shadow.clear()
+        dense_dst, dense_src = [], []
+        expert_dst, expert_src = [], []
+
+        def _bind_linear(key, lin):
+            buf = torch.empty(lin.weight.shape, dtype=torch.bfloat16, device=dev)
+            self._bf16_shadow[key] = buf
+            lin._shadow_w = buf
+            dense_dst.append(buf)
+            dense_src.append(lin.weight.detach())
+
+        for i, block in enumerate(self.layers):
+            for name in ("q", "kv", "out", "up", "down", "output_gate"):
+                _bind_linear(f"layers.{i}.{name}.weight", getattr(block, name))
+            if block.experts is not None:
+                exp = block.experts
+                up_shape = (exp.up.size(0), exp.up.size(2), exp.up.size(1)) if use_t else tuple(exp.up.shape)
+                down_shape = (exp.down.size(0), exp.down.size(2), exp.down.size(1)) if use_t else tuple(exp.down.shape)
+                up_buf = torch.empty(up_shape, dtype=torch.bfloat16, device=dev)
+                down_buf = torch.empty(down_shape, dtype=torch.bfloat16, device=dev)
+                self._bf16_shadow[f"layers.{i}.experts.up"] = up_buf
+                self._bf16_shadow[f"layers.{i}.experts.down"] = down_buf
+                exp._shadow_up = up_buf
+                exp._shadow_down = down_buf
+                exp._shadow_transposed = use_t
+                expert_dst.extend((up_buf, down_buf))
+                expert_src.extend((exp.up.detach(), exp.down.detach()))
+        for k, lin in enumerate(self.memory.out):
+            _bind_linear(f"memory.out.{k}.weight", lin)
+        for k, reader in self.semantic.items():
+            _bind_linear(f"semantic.{k}.out.weight", reader.out)
+        self._bf16_shadow_plan = (dev, use_t, dense_dst, dense_src, expert_dst, expert_src)
+        if dense_dst:
+            torch._foreach_copy_(dense_dst, dense_src)
+        if expert_dst:
+            if use_t:
+                for dst, src in zip(expert_dst, expert_src, strict=True):
+                    ops.triton_transpose_cast_bf16(src, dst)
+            else:
+                torch._foreach_copy_(expert_dst, expert_src)
 
     def e2_group_weights(self):
         """Stop-grad active-gate reader weights normalized to sum to 1 across 2*H groups/reader."""
@@ -751,12 +1227,13 @@ class Kora510M(nn.Module):
                 x0, x1 = streams.unbind(-2)
                 before = h = 0.6*x0 + 0.4*x1
             if i % c.depth_stride == 0:
-                anchors.append(F.rms_norm(h.float(), (c.d,), eps=EPS))
-                anchor_bank = torch.stack(anchors, -2)
+                anchors.append(_compiled_ops()[11](h) if fast_stream else F.rms_norm(h.float(), (c.d,), eps=EPS))
+                if not fast_stream:
+                    anchor_bank = torch.stack(anchors, -2)
             value_logits = None
             if i:
                 route = self.depth[str(i)]
-                h = route(h, anchor_bank)
+                h = route.forward_anchors(h, anchors) if fast_stream else route(h, anchor_bank)
                 value_logits = route.value_logits
             if i in c.static_layers:
                 h = self.memory.inject(h, mem, c.static_layers.index(i))
@@ -768,7 +1245,8 @@ class Kora510M(nn.Module):
                     queries.append(q)
                 if collect_sem:
                     sig_queries.append(sq)
-            streams = _compiled_ops()[9](streams, h, before) if fast_stream else streams + (h-before).unsqueeze(-2)
+            if h is not before:
+                streams = _compiled_ops()[9](streams, h, before) if fast_stream else streams + (h-before).unsqueeze(-2)
             args = streams, rope, layout, rel, valid, value0, value_logits
             if (c.checkpoint_blocks and torch.is_grad_enabled() and not self.mtp_only
                     and self.emb.weight.requires_grad):
@@ -778,10 +1256,18 @@ class Kora510M(nn.Module):
                 streams, value0, counts = block(*args)
             if counts is not None:
                 routes.append(counts)
-        x0, x1 = streams.unbind(-2)
-        h = self.backout_beta*x0 + (1-self.backout_beta)*x1
-        rho = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
-        h = self.final(h - rho*(self.backout_lam[:, None]*anchor_bank[..., 1:4, :]).sum(-2))
+        if fast_stream:
+            if taps or c.sigreg in ("depth", "both", "e2_depth"):
+                anchor_bank = torch.stack(anchors, -2)
+            h = _compiled_ops()[13](
+                streams, anchors[1], anchors[2], anchors[3],
+                self.backout_beta, self.backout_lam, self.final.weight,
+            )
+        else:
+            x0, x1 = streams.unbind(-2)
+            h = self.backout_beta*x0 + (1-self.backout_beta)*x1
+            rho = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
+            h = self.final(h - rho*(self.backout_lam[:, None]*anchor_bank[..., 1:4, :]).sum(-2))
         valid_f = valid.float()
         info = dict(rel=rel, docs=docs, prev2=a, prev=b, moe_counts=torch.stack(routes),
                     sem_counts=torch.stack(semantic), gates=torch.stack([g.mean() for g in gates]),

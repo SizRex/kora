@@ -20,11 +20,24 @@
     },
     "zero_host_sync_ast": {
       "status": "PASS",
-      "checked_functions": 15,
+      "checked_functions": 28,
       "host_sync_violations": 0,
       "functions": [
+        "blackwell_triton_ops.py:grouped_relu2",
+        "blackwell_triton_ops.py:triton_canon_conv",
+        "blackwell_triton_ops.py:triton_depth_route",
+        "blackwell_triton_ops.py:triton_hc_read_rms",
+        "blackwell_triton_ops.py:triton_hc_write",
+        "blackwell_triton_ops.py:triton_hc_write_read_rms",
+        "blackwell_triton_ops.py:triton_transpose_cast_bf16",
+        "model_510m.py:Block.forward",
+        "model_510m.py:DepthRoute.forward",
+        "model_510m.py:DepthRoute.forward_anchors",
         "model_510m.py:Kora510M.commit_usage",
         "model_510m.py:Kora510M.e2_group_weights",
+        "model_510m.py:Kora510M.refresh_bf16_shadow",
+        "model_510m.py:Semantic.forward",
+        "model_510m.py:_semantic_body_4key",
         "model_510m.py:commit_load",
         "optim_510m.py:BalancedNesterov.step",
         "optim_510m.py:DisjointZClip.apply",
@@ -405,17 +418,26 @@
       "launches": [
         "_canon_bwd",
         "_canon_fwd",
+        "_depth_route_bwd",
+        "_depth_route_fwd",
         "_group_dw",
         "_group_mm",
         "_hc_proj_grad",
         "_hc_read_bwd",
         "_hc_read_fwd",
+        "_hc_read_rms_bwd",
+        "_hc_read_rms_fwd",
         "_hc_write_bwd",
         "_hc_write_fwd",
+        "_hc_write_read_rms_bwd",
+        "_hc_write_read_rms_fwd",
+        "_relu_sq_bwd",
+        "_relu_sq_fwd",
         "_sink_columns",
-        "_sink_rows"
+        "_sink_rows",
+        "_transpose_cast_bf16"
       ],
-      "max_abs": 4.76837158203125e-07
+      "max_abs": 9.5367431640625e-07
     },
     "flash_cpu_tile_equations": {
       "status": "PASS",
@@ -430,6 +452,83 @@
       "max_forward": 4.76837158203125e-07,
       "max_backward": 8.940696716308594e-08,
       "max_ce": 4.76837158203125e-07
+    },
+    "pass4_hc_read_rms": {
+      "status": "PASS",
+      "max_fwd_diff": 0.0,
+      "max_bwd_diff": 1.430511474609375e-06,
+      "dims": [
+        13,
+        64,
+        768
+      ],
+      "bf16_out_exact": true,
+      "partial_grad_exact": true
+    },
+    "pass4_bf16_shadow": {
+      "status": "PASS",
+      "zero_state_dict_pollution": true,
+      "swa_sync_verified": true,
+      "transpose_0": {
+        "fwd_err": 0.0,
+        "grad_err": 0.0,
+        "ptrs_invariant": true,
+        "shadows": 41
+      },
+      "transpose_1": {
+        "fwd_err": 0.0,
+        "grad_err": 0.0,
+        "ptrs_invariant": true,
+        "shadows": 41
+      }
+    },
+    "pass4_custom_op_meta_compile": {
+      "status": "PASS",
+      "fake_tensor_ops_traced": 8,
+      "fullgraph_compile_zero_breaks": true,
+      "compiled_fwd_diff": 0.0,
+      "compiled_bwd_diff": 0.0,
+      "ce_chunk_cli_verified": true
+    },
+    "pass5_depth_route": {
+      "status": "PASS",
+      "max_fwd_diff": 1.1920928955078125e-07,
+      "max_bwd_diff": 5.960464477539063e-08,
+      "compiled_fwd_diff": 0.0,
+      "compiled_bwd_diff": 0.0,
+      "backout_direct_diff": 1.9073486328125e-06,
+      "k_values": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "recompile_warnings": 0
+    },
+    "pass5_hc_write_read_rms": {
+      "status": "PASS",
+      "max_fwd_diff": 0.0,
+      "max_bwd_diff": 0.0,
+      "compiled_chain_diff": 0.0,
+      "fused_proj_grad_diff": 5.960464477539063e-08,
+      "fullgraph_zero_breaks": true
+    },
+    "pass5_semantic_4key": {
+      "status": "PASS",
+      "max_fwd_diff": 2.384185791015625e-07,
+      "max_grad_diff": 3.5762786865234375e-07,
+      "checked_grads": 12,
+      "saved_dense_tensors": 0,
+      "fullgraph_zero_breaks": true
+    },
+    "pass5_sinkhorn_transpose_prefetch": {
+      "status": "PASS",
+      "sinkhorn_tiled_max_abs": 9.5367431640625e-07,
+      "transpose_cast_bit_exact": true,
+      "prefetch_bit_exact": true,
+      "prefetch_resume_bit_exact": true,
+      "prefetch_eof_safe": true
     },
     "routing": {
       "status": "PASS",
@@ -702,22 +801,22 @@
       "synthetic_fixtures": true
     }
   },
-  "passed": 28,
-  "total": 28,
+  "passed": 35,
+  "total": 35,
   "status": "PASS",
   "source_sha256": {
-    "_kernel_cpu.py": "60548696eab820fac371d9ae9629d8cde478126c9ad4db9923da7f4481b47f44",
+    "_kernel_cpu.py": "ff0b7a967cc76939065ac2146d6d4373d4e6e828e73cfdaf61c07daf2b7a9edb",
     "_optim_math.py": "4acf846a9e830d4a1a8f8544f8e6eaaff2f6c3d22b2af211b7bca88a08eb0b6d",
-    "blackwell_flash_copydoc_ce.py": "b520bea1f19da827b2f5a1847f18f5e69e95ea5886827f7167915ab041511624",
-    "blackwell_triton_ops.py": "44cfd2517cdb8981aab4c61d073f227fa279926c90b56a8aff2a90997e8582b2",
-    "check_510m_cpu.py": "e3600cba1ffcdef2aa3e7f9bb434b8deee622012deaaf7363ba8e2edadbeb7a4",
+    "blackwell_flash_copydoc_ce.py": "90803700827276f51df6516befb176b113d61b89c3cd79142f5d5f20b3341240",
+    "blackwell_triton_ops.py": "0afc074a1cc5e60f3b26f636fc1fca699ade96263f3802a2795a93c5dc2424c6",
+    "check_510m_cpu.py": "83f1f0044f090e0f5031549255915295393acc4cc0cea0e13b5995505a9fae1d",
     "checkpoint_510m.py": "50629f5f4c7ca70452c4159a1340f8667498feed8bc6be65fb072f27e3047c32",
     "config_510m.py": "6b68c5cad5c167aae2690eed0de8343ead9103c03a55a8f8613b970300bb8702",
     "data_pack_510m.py": "998b0e0d241d2a47fb701e372d481f6e2b0878d61941d1c97fc722bff5b149b4",
-    "eval_510m.py": "8c0087f93616c980fc9194a252613700f40fa6c4b5dd27ea850c322a356c7a90",
-    "model_510m.py": "0d6a33efe60b6dff8f07a6fc25002de756d6c5320fc8951df9ea4e634894b252",
-    "optim_510m.py": "4cd6050778f7c89bc8079b6dfbd930913e83106f6ec4e81ef1c14b7288f975b4",
+    "eval_510m.py": "06bcfe660692f510f65091455ed9ecbba32ca69b9540f59d5963796c1930a8ee",
+    "model_510m.py": "2acb121734a3afa95d0119970a183cde1421760f84eb37aebf6f9909df6ed1eb",
+    "optim_510m.py": "fc801d260c379d47d7d34374a3ea30ef504d814d69d34ccbae82d627779bbce0",
     "sigreg_510m.py": "d1ccd7f2da2963a96b8e522b3c843972c488c82a6b8a260f0585b9aa954ee7be",
-    "train_510m_blackwell.py": "b4106d0d6c4e9a0c429345e64b218a6498e6091e081cbb22aad6b45535249c5c"
+    "train_510m_blackwell.py": "8670a3a747179a140da9eb1a777738362657361bd110acac5b53ff7a7c311126"
   }
 }

@@ -393,8 +393,12 @@ class TriSWA:
         def install(values):
             for key, tensor in values.items():
                 live[key].copy_(tensor)
+            if getattr(model, "_bf16_shadow", None):
+                model.refresh_bf16_shadow()
 
         try:
+            if getattr(model, "_bf16_shadow", None):
+                model.refresh_bf16_shadow()
             scores["raw"] = float(probe())
             if not math.isfinite(scores["raw"]):
                 raise FloatingPointError("Nonfinite raw model score")

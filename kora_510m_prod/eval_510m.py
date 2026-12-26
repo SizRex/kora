@@ -43,6 +43,8 @@ def evaluation(model):
     device = model.emb.weight.device
     rng = capture_rng(device)
     model.eval()
+    if getattr(model, "_bf16_shadow", None):
+        model.refresh_bf16_shadow()
     try:
         with torch.no_grad(), torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
             yield

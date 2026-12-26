@@ -13,6 +13,7 @@ Features:
 """
 
 import math
+from functools import lru_cache
 from typing import Any, Dict, Optional, Tuple
 
 import torch
@@ -2391,6 +2392,69 @@ def apply_flash_copydoc(
     )
 
 
+@lru_cache(maxsize=1)
+def _compiled_dual_copydoc_ops():
+    opts = {"triton.cudagraphs": False}
+
+    def _prep(h, q_w, k_w, v_w, qn_w, kn_w, hc_w, hc_b, self_bias_1, log_scale, beta1, beta2, c0, c1):
+        q = F.rms_norm(F.linear(h, q_w).float().unflatten(-1, (2, 32)), (32,), eps=1e-5) * qn_w.float()
+        key = F.rms_norm(F.linear(h, k_w).float().unflatten(-1, (2, 32)), (32,), eps=1e-5) * kn_w.float()
+        v = F.linear(h, v_w).unflatten(-1, (2, 32)).float()
+        key_flat = key.flatten(-2)
+        k_flat = torch.cat((torch.zeros_like(key_flat[:, :1]), key_flat[:, :-1]), dim=1)
+        k_h = k_flat.unflatten(-1, (2, 32))
+        ctrl = F.linear(h, hc_w, hc_b).float()
+        mix_base, rec0_raw, rec1_raw, self0_raw = ctrl.unbind(-1)
+        rec = torch.stack((2.0 * torch.tanh(rec0_raw), 2.0 * torch.tanh(rec1_raw)), dim=1)
+        self_1 = 2.0 * torch.tanh(self_bias_1.float()).expand_as(self0_raw)
+        self_bias = torch.stack((2.0 * torch.tanh(self0_raw), self_1), dim=1)
+        scale = log_scale.clamp(math.log(0.125), math.log(4.0)).exp() / math.sqrt(32.0)
+        credit = torch.stack((c0.float(), c1.float()))
+        return (
+            q.transpose(1, 2).contiguous(),
+            k_h.transpose(1, 2).contiguous(),
+            v.transpose(1, 2).contiguous(),
+            scale,
+            beta1.float(),
+            beta2.float(),
+            credit,
+            rec,
+            self_bias,
+            mix_base,
+        )
+
+    def _post(h, ctx, peak, sharp, lift, mass, mix_base, t0, t1, u_cmp, w_sharp, gate_w, gate_b):
+        extras_0 = t0.float() * lift[:, 0]
+        extras_1 = t1.float() * lift[:, 1]
+        mix_logit = (
+            mix_base
+            + u_cmp[0] * (peak[:, 0] - peak[:, 1])
+            + u_cmp[1] * (sharp[:, 0] - sharp[:, 1])
+            + u_cmp[2] * (lift[:, 0] - lift[:, 1])
+        )
+        pi0 = mix_logit.sigmoid()
+        pi1 = 1.0 - pi0
+        mass_mix = pi0 * mass[:, 0] + pi1 * mass[:, 1]
+        ctx_cat = torch.cat((ctx[:, 0], ctx[:, 1]), dim=-1)
+        peak_mix = pi0 * peak[:, 0] + pi1 * peak[:, 1]
+        gate = (
+            F.linear(torch.cat((h, ctx_cat.to(h.dtype), peak_mix.to(h.dtype)[..., None]), dim=-1), gate_w, gate_b)
+            .float()
+            .squeeze(-1)
+            + pi0 * extras_0
+            + pi1 * extras_1
+            + w_sharp[0] * sharp[:, 0]
+            + w_sharp[1] * sharp[:, 1]
+        )
+        lift_mix = pi0 * lift[:, 0] + pi1 * lift[:, 1]
+        return mass_mix, gate, pi0, lift_mix
+
+    return (
+        torch.compile(_prep, dynamic=False, options=opts),
+        torch.compile(_post, dynamic=False, options=opts),
+    )
+
+
 def apply_flash_dual_copydoc(
     module: nn.Module,
     h: torch.Tensor,
@@ -2407,30 +2471,45 @@ def apply_flash_dual_copydoc(
     block_m: int = 64,
     block_n: int = 64,
     use_triton: bool = True,
+    compile_prep: bool = False,
 ) -> Dict[str, Any]:
     """Drop-in O(B * T) training forward sharing exact weights with v25_arms.DualCopyDoc."""
-    q = module._rms_head(module.q(h).float().unflatten(-1, (2, 32)), module.qn_w)
-    key = module._rms_head(module.k(h).float().unflatten(-1, (2, 32)), module.kn_w)
-    v = module.v(h).unflatten(-1, (2, 32)).float()
-    key_flat = key.flatten(-2)
-    k_flat = torch.cat((torch.zeros_like(key_flat[:, :1]), key_flat[:, :-1]), dim=1)
-    k_h = k_flat.unflatten(-1, (2, 32))
+    fast_prep = (
+        compile_prep and use_triton and HAS_TRITON and h.is_cuda
+        and module.q.bias is None and module.k.bias is None and module.v.bias is None
+    )
+    if fast_prep:
+        prep_fn, post_fn = _compiled_dual_copydoc_ops()
+        q_t, k_t, v_t, scale, beta1, beta2, credit, rec, self_bias, mix_base = prep_fn(
+            h, module.q.weight, module.k.weight, module.v.weight,
+            module.qn_w, module.kn_w, module.head_ctrl.weight, module.head_ctrl.bias,
+            module.self_bias_1, module.log_scale, module.beta1, module.beta2,
+            module.witness[0].credit, module.witness[1].credit,
+        )
+    else:
+        q = module._rms_head(module.q(h).float().unflatten(-1, (2, 32)), module.qn_w)
+        key = module._rms_head(module.k(h).float().unflatten(-1, (2, 32)), module.kn_w)
+        v = module.v(h).unflatten(-1, (2, 32)).float()
+        key_flat = key.flatten(-2)
+        k_flat = torch.cat((torch.zeros_like(key_flat[:, :1]), key_flat[:, :-1]), dim=1)
+        k_h = k_flat.unflatten(-1, (2, 32))
 
-    ctrl = module.head_ctrl(h).float()
-    mix_base, rec0_raw, rec1_raw, self0_raw = ctrl.unbind(-1)
-    rec = torch.stack((2.0 * torch.tanh(rec0_raw), 2.0 * torch.tanh(rec1_raw)), dim=1)
-    self_1 = 2.0 * torch.tanh(module.self_bias_1.float()).expand_as(self0_raw)
-    self_bias = torch.stack((2.0 * torch.tanh(self0_raw), self_1), dim=1)
+        ctrl = module.head_ctrl(h).float()
+        mix_base, rec0_raw, rec1_raw, self0_raw = ctrl.unbind(-1)
+        rec = torch.stack((2.0 * torch.tanh(rec0_raw), 2.0 * torch.tanh(rec1_raw)), dim=1)
+        self_1 = 2.0 * torch.tanh(module.self_bias_1.float()).expand_as(self0_raw)
+        self_bias = torch.stack((2.0 * torch.tanh(self0_raw), self_1), dim=1)
 
-    scale = module.log_scale.clamp(math.log(0.125), math.log(4.0)).exp() / math.sqrt(32.0)
-    beta1 = module.beta1.float()
-    beta2 = module.beta2.float()
-    credit = torch.stack((module.witness[0].credit.float(), module.witness[1].credit.float()))
+        scale = module.log_scale.clamp(math.log(0.125), math.log(4.0)).exp() / math.sqrt(32.0)
+        beta1 = module.beta1.float()
+        beta2 = module.beta2.float()
+        credit = torch.stack((module.witness[0].credit.float(), module.witness[1].credit.float()))
+        q_t = q.transpose(1, 2).contiguous()
+        k_t = k_h.transpose(1, 2).contiguous()
+        v_t = v.transpose(1, 2).contiguous()
 
     ctx, peak, sharp, lift, mass, present = flash_copydoc_forward(
-        q.transpose(1, 2).contiguous(),
-        k_h.transpose(1, 2).contiguous(),
-        v.transpose(1, 2).contiguous(),
+        q_t, k_t, v_t,
         scale, beta1, beta2, x, prev, prev2,
         doc_id=doc_id, allowed=allowed, y=y, credit=credit,
         rec=rec, self_bias=self_bias,
@@ -2438,29 +2517,37 @@ def apply_flash_dual_copydoc(
         block_m=block_m, block_n=block_n, use_triton=use_triton,
     )
 
-    extras_0 = module.witness[0].trust.float() * lift[:, 0]
-    extras_1 = module.witness[1].trust.float() * lift[:, 1]
-    mix_logit = (
-        mix_base
-        + module.u_cmp[0] * (peak[:, 0] - peak[:, 1])
-        + module.u_cmp[1] * (sharp[:, 0] - sharp[:, 1])
-        + module.u_cmp[2] * (lift[:, 0] - lift[:, 1])
-    )
-    pi0 = mix_logit.sigmoid()
-    pi1 = 1.0 - pi0
-    mass_mix = pi0 * mass[:, 0] + pi1 * mass[:, 1]
-    ctx_cat = torch.cat((ctx[:, 0], ctx[:, 1]), dim=-1)
-    peak_mix = pi0 * peak[:, 0] + pi1 * peak[:, 1]
+    if fast_prep:
+        mass_mix, gate, pi0, lift_mix = post_fn(
+            h, ctx, peak, sharp, lift, mass, mix_base,
+            module.witness[0].trust, module.witness[1].trust,
+            module.u_cmp, module.w_sharp, module.gate.weight, module.gate.bias,
+        )
+    else:
+        extras_0 = module.witness[0].trust.float() * lift[:, 0]
+        extras_1 = module.witness[1].trust.float() * lift[:, 1]
+        mix_logit = (
+            mix_base
+            + module.u_cmp[0] * (peak[:, 0] - peak[:, 1])
+            + module.u_cmp[1] * (sharp[:, 0] - sharp[:, 1])
+            + module.u_cmp[2] * (lift[:, 0] - lift[:, 1])
+        )
+        pi0 = mix_logit.sigmoid()
+        pi1 = 1.0 - pi0
+        mass_mix = pi0 * mass[:, 0] + pi1 * mass[:, 1]
+        ctx_cat = torch.cat((ctx[:, 0], ctx[:, 1]), dim=-1)
+        peak_mix = pi0 * peak[:, 0] + pi1 * peak[:, 1]
 
-    gate = (
-        module.gate(torch.cat((h, ctx_cat.to(h.dtype), peak_mix.to(h.dtype)[..., None]), dim=-1))
-        .float()
-        .squeeze(-1)
-        + pi0 * extras_0
-        + pi1 * extras_1
-        + module.w_sharp[0] * sharp[:, 0]
-        + module.w_sharp[1] * sharp[:, 1]
-    )
+        gate = (
+            module.gate(torch.cat((h, ctx_cat.to(h.dtype), peak_mix.to(h.dtype)[..., None]), dim=-1))
+            .float()
+            .squeeze(-1)
+            + pi0 * extras_0
+            + pi1 * extras_1
+            + module.w_sharp[0] * sharp[:, 0]
+            + module.w_sharp[1] * sharp[:, 1]
+        )
+        lift_mix = pi0 * lift[:, 0] + pi1 * lift[:, 1]
     if module.training and module.dropout:
         draw = torch.rand(gate.shape, device=x.device) if draw is None else draw
         drop_thr = getattr(module, "drop_buf", module.dropout)
@@ -2473,7 +2560,7 @@ def apply_flash_dual_copydoc(
         lam=lam,
         gate_logit=gate,
         enabled=present,
-        lift=(pi0 * lift[:, 0] + pi1 * lift[:, 1]).detach(),
+        lift=lift_mix.detach(),
         pi0=pi0.detach(),
         guard_weight=module.confidence,
         pre_gate=gate,
@@ -2698,9 +2785,10 @@ class FusedLinearCopyCEFunction(torch.autograd.Function):
         d_guard = torch.zeros((), dtype=torch.float32, device=dev) if (need_grad and has_guard and guard_weight.requires_grad) else None
 
         triton_ok = use_triton and HAS_TRITON and h.is_cuda
+        dev_type = h.device.type
         compute_dtype = (
-            torch.get_autocast_dtype("cuda")
-            if (h.is_cuda and torch.is_autocast_enabled("cuda"))
+            torch.get_autocast_dtype(dev_type)
+            if torch.is_autocast_enabled(dev_type)
             else h.dtype
         )
         h_comp = h.to(compute_dtype) if h.dtype != compute_dtype else h
@@ -2976,13 +3064,34 @@ def _unpack_pointer_for_ce(
     return pre_gate, enabled, mass, guard_weight
 
 
+_LARGE_VRAM_CACHE: Dict[int, bool] = {}
+
+
+def _is_large_vram_cuda(device: torch.device) -> bool:
+    if device.type != "cuda":
+        return False
+    idx = device.index if device.index is not None else torch.cuda.current_device()
+    cached = _LARGE_VRAM_CACHE.get(idx)
+    if cached is None:
+        cached = torch.cuda.get_device_properties(device).total_memory >= 70 * (1 << 30)
+        _LARGE_VRAM_CACHE[idx] = cached
+    return cached
+
+
 class FusedLinearCopyCE(nn.Module):
     """High-level zero-recompute chunked Linear CE + ConfidenceGuard + z_loss + CopyDoc mix_nll."""
 
-    def __init__(self, chunk: int = 1024, *, use_triton: bool = True):
+    def __init__(self, chunk: int = 1024, *, use_triton: bool = True, auto_chunk: bool = False):
         super().__init__()
         self.chunk = int(chunk)
         self.use_triton = bool(use_triton)
+        self.auto_chunk = bool(auto_chunk)
+
+    def _effective_chunk(self, hidden: torch.Tensor, labels: torch.Tensor) -> int:
+        if (self.auto_chunk and hidden.is_cuda and labels.numel() >= 32768
+                and _is_large_vram_cuda(hidden.device)):
+            return max(self.chunk, 8192)
+        return self.chunk
 
     def forward(
         self,
@@ -2997,10 +3106,11 @@ class FusedLinearCopyCE(nn.Module):
         z_weight: float = 1.0,
     ) -> Dict[str, torch.Tensor]:
         pre_gate, enabled, mass, guard_weight = _unpack_pointer_for_ce(pointer, labels)
+        chunk = self._effective_chunk(hidden, labels)
         loss, mix, base, z_pen, peak, gate_logit, lam = FusedLinearCopyCEFunction.apply(
             hidden, weight, labels, pre_gate, enabled, mass, guard_weight,
             float(z_loss), float(mix_weight), anchor_weight, float(z_weight),
-            self.chunk, self.use_triton, torch.is_grad_enabled(),
+            chunk, self.use_triton, torch.is_grad_enabled(),
         )
         if pointer is not None:
             pointer["target_mass"] = mass.detach()
@@ -3029,9 +3139,10 @@ class FusedLinearCopyCE(nn.Module):
     ):
         """Drop-in per-token autograd equivalent of v11_core.likelihood with zero [N, V] state."""
         pre_gate, enabled, mass, guard_weight = _unpack_pointer_for_ce(pointer, labels)
+        chunk = self._effective_chunk(hidden, labels)
         mix, base, z_pen, peak, gate_logit, lam = FusedChunkedLikelihoodFunction.apply(
             hidden, weight, labels, pre_gate, enabled, mass, guard_weight,
-            float(z_loss or 0.0), self.chunk, self.use_triton,
+            float(z_loss or 0.0), chunk, self.use_triton,
         )
         if pointer is not None:
             pointer["target_mass"] = mass.detach()

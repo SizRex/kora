@@ -945,8 +945,23 @@ def zero_host_sync_ast():
         },
         "model_510m.py": {
             (None, "commit_load"),
+            (None, "_semantic_body_4key"),
+            ("Block", "forward"),
+            ("DepthRoute", "forward"),
+            ("DepthRoute", "forward_anchors"),
+            ("Semantic", "forward"),
             ("Kora510M", "commit_usage"),
             ("Kora510M", "e2_group_weights"),
+            ("Kora510M", "refresh_bf16_shadow"),
+        },
+        "blackwell_triton_ops.py": {
+            (None, "triton_hc_read_rms"),
+            (None, "triton_hc_write"),
+            (None, "triton_hc_write_read_rms"),
+            (None, "triton_depth_route"),
+            (None, "triton_canon_conv"),
+            (None, "triton_transpose_cast_bf16"),
+            (None, "grouped_relu2"),
         },
         "train_510m_blackwell.py": {
             (None, "micro_step"),
@@ -1210,7 +1225,9 @@ def import_contract():
     require(packages <= set(sys.stdlib_module_names) | local | {"torch", "triton", "numpy"},
             "Unexpected external runtime import")
     for module, names in ((ops, ("ConsolidatedNorMuon", "sinkhorn_triton_step", "sinkhorn_triton_direction",
-                                  "triton_hc_read", "triton_hc_write", "triton_canon_conv", "grouped_relu2")),
+                                  "triton_hc_read", "triton_hc_read_rms", "triton_hc_write",
+                                  "triton_hc_write_read_rms", "triton_depth_route",
+                                  "triton_canon_conv", "triton_transpose_cast_bf16", "grouped_relu2")),
                           (flash, ("apply_flash_dual_copydoc", "FusedLinearCopyCE", "flash_copydoc_forward"))):
         require(Path(module.__file__).resolve().parent == ROOT, "Imported nonlocal kernels")
         require(all(callable(getattr(module, name, None)) for name in names), "Incomplete kernel interface")
@@ -1444,6 +1461,801 @@ def planning():
         Config510M().matrix_flops(t)["train"] for t in (1024, 2048, 4096)])
 
 
+def pass4_hc_read_rms():
+    """Verify fused triton_hc_read_rms forward & autograd parity against triton_hc_read + F.rms_norm."""
+    seed_everything(4041, CPU)
+    worst_fwd = 0.0
+    worst_bwd = 0.0
+    for d in (13, 64, 768):
+        x0 = torch.randn(2, 5, 2, d, dtype=torch.float32)
+        pw0 = torch.randn(4, 2 * d, dtype=torch.float32) * 0.05
+        rw0 = torch.ones(d, dtype=torch.float32) + 0.1 * torch.randn(d, dtype=torch.float32)
+        gy = torch.randn(2, 5, d, dtype=torch.float32) * 0.05
+        gp, gw0, gw1 = (torch.randn(2, 5, 1, dtype=torch.float32) * 0.05 for _ in range(3))
+
+        # 1. Exact FP32 forward + full backward parity
+        x_f = x0.clone().requires_grad_(True)
+        pw_f = pw0.clone().requires_grad_(True)
+        rw_f = rw0.clone().requires_grad_(True)
+        y_f, (p_f, w0_f, w1_f) = ops.triton_hc_read_rms(x_f, pw_f, rw_f, eps=1e-5, out_bf16=False)
+        dx_f, dpw_f, drw_f = torch.autograd.grad(
+            (y_f, p_f, w0_f, w1_f), (x_f, pw_f, rw_f), (gy, gp, gw0, gw1)
+        )
+
+        x_r = x0.clone().requires_grad_(True)
+        pw_r = pw0.clone().requires_grad_(True)
+        rw_r = rw0.clone().requires_grad_(True)
+        h_r, (p_r, w0_r, w1_r) = ops.triton_hc_read(x_r, pw_r)
+        y_r = F.rms_norm(h_r, (d,), rw_r, 1e-5)
+        dx_r, dpw_r, drw_r = torch.autograd.grad(
+            (y_r, p_r, w0_r, w1_r), (x_r, pw_r, rw_r), (gy, gp, gw0, gw1)
+        )
+        worst_fwd = max(worst_fwd, diff(y_f, y_r), diff(p_f, p_r), diff(w0_f, w0_r), diff(w1_f, w1_r))
+        worst_bwd = max(worst_bwd, diff(dx_f, dx_r), diff(dpw_f, dpw_r), diff(drw_f, drw_r))
+
+        # 2. Partial-grad edge case (only y differentiated, dp=dw0=dw1=None)
+        x_p = x0.clone().requires_grad_(True)
+        pw_p = pw0.clone().requires_grad_(True)
+        rw_p = rw0.clone().requires_grad_(True)
+        y_p, _ = ops.triton_hc_read_rms(x_p, pw_p, rw_p, eps=1e-5, out_bf16=False)
+        dx_p, dpw_p, drw_p = torch.autograd.grad(y_p, (x_p, pw_p, rw_p), gy)
+        x_pr = x0.clone().requires_grad_(True)
+        pw_pr = pw0.clone().requires_grad_(True)
+        rw_pr = rw0.clone().requires_grad_(True)
+        h_pr, _ = ops.triton_hc_read(x_pr, pw_pr)
+        y_pr = F.rms_norm(h_pr, (d,), rw_pr, 1e-5)
+        dx_pr, dpw_pr, drw_pr = torch.autograd.grad(y_pr, (x_pr, pw_pr, rw_pr), gy)
+        worst_bwd = max(worst_bwd, diff(dx_p, dx_pr), diff(dpw_p, dpw_pr), diff(drw_p, drw_pr))
+
+        # 3. BF16 output mode (out_bf16=True) parity against .to(bfloat16)
+        x_b = x0.clone().requires_grad_(True)
+        pw_b = pw0.clone().requires_grad_(True)
+        rw_b = rw0.clone().requires_grad_(True)
+        y_b, (p_b, w0_b, w1_b) = ops.triton_hc_read_rms(
+            x_b, pw_b, rw_b, eps=1e-5, out_bf16=True, bf16_proj=False
+        )
+        require(y_b.dtype == torch.bfloat16 and p_b.dtype == torch.float32, "BF16 output dtype mismatch")
+        require(diff(y_b, y_r.to(torch.bfloat16)) == 0.0, "BF16 output value mismatch")
+        gy_b = gy.to(torch.bfloat16)
+        dx_b, dpw_b, drw_b = torch.autograd.grad(
+            (y_b, p_b, w0_b, w1_b), (x_b, pw_b, rw_b), (gy_b, gp, gw0, gw1)
+        )
+        x_br = x0.clone().requires_grad_(True)
+        pw_br = pw0.clone().requires_grad_(True)
+        rw_br = rw0.clone().requires_grad_(True)
+        h_br, (p_br, w0_br, w1_br) = ops.triton_hc_read(x_br, pw_br)
+        y_br = F.rms_norm(h_br, (d,), rw_br, 1e-5).to(torch.bfloat16)
+        dx_br, dpw_br, drw_br = torch.autograd.grad(
+            (y_br, p_br, w0_br, w1_br), (x_br, pw_br, rw_br), (gy_b, gp, gw0, gw1)
+        )
+        worst_bwd = max(worst_bwd, diff(dx_b, dx_br), diff(dpw_b, dpw_br), diff(drw_b, drw_br))
+
+    require(worst_fwd < 1e-5 and worst_bwd < 1e-5, f"hc_read_rms parity drift: {(worst_fwd, worst_bwd)}")
+    return dict(max_fwd_diff=worst_fwd, max_bwd_diff=worst_bwd, dims=[13, 64, 768],
+                bf16_out_exact=True, partial_grad_exact=True)
+
+
+def pass4_bf16_shadow():
+    """Verify BF16Shadow has zero state_dict pollution, invariant data_ptr, and exact BF16 parity."""
+    seed_everything(4042, CPU)
+    cfg = replace(mini_510m(sigreg="e2"), dropout=0.0, pointer_dropout=0.0)
+    base = Kora510M(cfg)
+    base_sd_keys = set(base.state_dict())
+    base_export_keys = set(base.export_weights())
+    base_param_count = len(list(base.parameters()))
+    base_buf_count = len(list(base.buffers()))
+    base_census = base.census()
+    expected_shadows = (
+        cfg.layers * 6 + len(cfg.sites) * 2 + len(cfg.static_layers) + len(cfg.readers)
+    )
+
+    x = torch.randint(8, 40, (2, 24))
+    x[:, [0, 12]] = BOS
+    y = x.roll(-1, 1)
+
+    results = {}
+    for use_t in (False, True):
+        m = copy.deepcopy(base)
+        ref = copy.deepcopy(base)
+        m.refresh_bf16_shadow(force=True, transpose_experts=use_t)
+
+        # 1. Zero pollution of parameters, buffers, state_dict, census, export_weights
+        require(set(m.state_dict()) == base_sd_keys, "BF16Shadow polluted state_dict")
+        require(set(m.export_weights()) == base_export_keys, "BF16Shadow polluted export_weights")
+        require(len(list(m.parameters())) == base_param_count, "BF16Shadow polluted parameters")
+        require(len(list(m.buffers())) == base_buf_count, "BF16Shadow polluted buffers")
+        require(m.census() == base_census, "BF16Shadow changed census")
+        require(len(m._bf16_shadow) == expected_shadows, f"Unexpected shadow count {len(m._bf16_shadow)}")
+        for key, buf in m._bf16_shadow.items():
+            require(buf.dtype == torch.bfloat16 and buf.is_contiguous() and not buf.requires_grad,
+                    f"Bad shadow tensor {key}")
+        exp0 = m.layers[cfg.sites[0]].experts
+        exp_up_s = m._bf16_shadow[f"layers.{cfg.sites[0]}.experts.up"]
+        exp_shape = (cfg.experts, cfg.d, cfg.expert_width) if use_t else (cfg.experts, cfg.expert_width, cfg.d)
+        require(tuple(exp_up_s.shape) == exp_shape, f"Wrong expert shadow shape {exp_up_s.shape}")
+
+        # 2. Invariant data_ptr across in-place refresh
+        ptrs_before = {k: v.data_ptr() for k, v in m._bf16_shadow.items()}
+        with torch.no_grad():
+            m.layers[0].q.weight.add_(0.01)
+            exp0.up.add_(0.02)
+            ref.layers[0].q.weight.add_(0.01)
+            ref.layers[cfg.sites[0]].experts.up.add_(0.02)
+        m.refresh_bf16_shadow()
+        ptrs_after = {k: v.data_ptr() for k, v in m._bf16_shadow.items()}
+        require(ptrs_before == ptrs_after, "BF16Shadow reallocated buffers on refresh")
+        require(torch.equal(m._bf16_shadow["layers.0.q.weight"], m.layers[0].q.weight.to(torch.bfloat16)),
+                "Dense shadow not refreshed")
+        expected_exp = exp0.up.transpose(1, 2).to(torch.bfloat16) if use_t else exp0.up.to(torch.bfloat16)
+        require(torch.equal(exp_up_s, expected_exp), "Expert shadow not refreshed")
+
+        # 3. Exact BF16 forward & FP32 master gradient parity under BF16 autocast
+        seed_everything(9999, CPU)
+        with torch.autocast("cpu", dtype=torch.bfloat16, cache_enabled=False):
+            loss_s, info_s = m(x, y)
+        loss_s.backward()
+        seed_everything(9999, CPU)
+        with torch.autocast("cpu", dtype=torch.bfloat16, cache_enabled=False):
+            loss_r, info_r = ref(x, y)
+        loss_r.backward()
+        fwd_err = max(diff(loss_s, loss_r), diff(info_s["mix"], info_r["mix"]),
+                      diff(info_s["base"], info_r["base"]))
+        grad_err = max(diff(ps.grad, pr.grad) for ps, pr in zip(m.parameters(), ref.parameters(), strict=True))
+        require(fwd_err == 0.0 and grad_err == 0.0,
+                f"BF16Shadow parity drift (transpose={use_t}): fwd={fwd_err}, grad={grad_err}")
+
+        # 4. load_state_dict auto-refreshes shadows
+        m.load_state_dict(base.state_dict())
+        require(torch.equal(m._bf16_shadow["layers.0.q.weight"], base.layers[0].q.weight.to(torch.bfloat16)),
+                "load_state_dict failed to refresh BF16Shadow")
+
+        # 5. TriSWA.evaluate_and_gate keeps shadows synchronized during swap and restore
+        swa = TriSWA(4)
+        for step in range(1, 5):
+            with torch.no_grad():
+                m.layers[0].q.weight.fill_(float(step) * 0.1)
+            swa.record(m, step)
+        m.refresh_bf16_shadow()
+        seen_shadow_sync = []
+
+        def _probe():
+            ok = torch.equal(m._bf16_shadow["layers.0.q.weight"], m.layers[0].q.weight.to(torch.bfloat16))
+            seen_shadow_sync.append(ok)
+            return float(m.layers[0].q.weight.abs().mean())
+
+        swa.evaluate_and_gate(m, _probe)
+        require(all(seen_shadow_sync) and len(seen_shadow_sync) == 3, "TriSWA probe saw stale BF16Shadow")
+        require(torch.equal(m._bf16_shadow["layers.0.q.weight"], m.layers[0].q.weight.to(torch.bfloat16)),
+                "TriSWA restore left stale BF16Shadow")
+        m.clear_bf16_shadow()
+        require(not m._bf16_shadow, "clear_bf16_shadow did not clear registry")
+        results[f"transpose_{int(use_t)}"] = dict(fwd_err=fwd_err, grad_err=grad_err,
+                                                  ptrs_invariant=True, shadows=expected_shadows)
+    return dict(zero_state_dict_pollution=True, swa_sync_verified=True, **results)
+
+
+def pass4_custom_op_meta_compile():
+    """Verify FakeTensor meta trace & fullgraph torch.compile across all 4 kora custom_ops."""
+    from torch._subclasses.fake_tensor import FakeTensorMode
+    import train_510m_blackwell as tb
+    from model_510m import _ShadowCast
+
+    require(ops._HAS_CUSTOM_OP, "torch.library.custom_op unavailable")
+    # 1. FakeTensorMode meta trace for forward & backward of all 4 custom_op pairs
+    with FakeTensorMode():
+        fx = torch.empty(2, 8, 2, 64, dtype=torch.float32)
+        fpw = torch.empty(4, 128, dtype=torch.float32)
+        frw = torch.empty(64, dtype=torch.float32)
+        fy, fp, fw0, fw1, fa, finv_hc, finv_rms = torch.ops.kora.hc_read_rms_fwd(
+            fx, fpw, frw, 1e-5, True, True
+        )
+        require(fy.shape == (2, 8, 64) and fy.dtype == torch.bfloat16, "Fake hc_read_rms_fwd shape/dtype")
+        fdx, fdpw, fdrw = torch.ops.kora.hc_read_rms_bwd(
+            fx, fpw, frw, fp, fa, fw0, fw1, finv_hc, finv_rms, fy, fp, fw0, fw1, True
+        )
+        require(fdx.shape == fx.shape and fdpw.shape == fpw.shape and fdrw.shape == frw.shape,
+                "Fake hc_read_rms_bwd shapes")
+
+        fw_y = torch.ops.kora.hc_write_fwd(fx, fp, fw0, fw1, fy)
+        require(fw_y.shape == fx.shape and fw_y.dtype == torch.float32, "Fake hc_write_fwd")
+        fw_grads = torch.ops.kora.hc_write_bwd(fx, fp, fw0, fw1, fy, fw_y)
+        require(fw_grads[0].shape == fx.shape and fw_grads[4].dtype == torch.bfloat16, "Fake hc_write_bwd")
+
+        fcw = torch.empty(4, 64, dtype=torch.float32)
+        frel = torch.empty(2, 8, dtype=torch.int64)
+        fcy = torch.ops.kora.canon_conv_fwd(fy, fcw, frel)
+        require(fcy.shape == fy.shape and fcy.dtype == torch.bfloat16, "Fake canon_conv_fwd")
+        fcdx, fcdw = torch.ops.kora.canon_conv_bwd(fy, fcw, frel, fcy)
+        require(fcdx.shape == fy.shape and fcdw.shape == fcw.shape, "Fake canon_conv_bwd")
+
+        frows = torch.empty(16, 64, dtype=torch.bfloat16)
+        fcnt = torch.empty(4, dtype=torch.int32)
+        for pre_t in (False, True):
+            fup = torch.empty((4, 64, 32) if pre_t else (4, 32, 64), dtype=torch.bfloat16)
+            fdn = torch.empty((4, 32, 64) if pre_t else (4, 64, 32), dtype=torch.bfloat16)
+            fout, fh, fends = torch.ops.kora.grouped_relu2_fwd(frows, fcnt, fup, fdn, pre_t)
+            require(fout.shape == (16, 64) and fh.shape == (16, 32) and fends.dtype == torch.int32,
+                    "Fake grouped_relu2_fwd")
+            fg_r, fg_u, fg_d = torch.ops.kora.grouped_relu2_bwd(
+                frows, fcnt, fup, fdn, fh, fends, fout, pre_t
+            )
+            require(fg_r.shape == frows.shape and fg_u.shape == fup.shape and fg_d.shape == fdn.shape,
+                    "Fake grouped_relu2_bwd")
+
+    # 2. Fullgraph torch.compile (aot_eager) combining all 4 custom_ops + _ShadowCast
+    seed_everything(4043, CPU)
+    b, t, d, e, w = 2, 6, 32, 4, 24
+
+    def _fused_block_smoke(x, pw, rw, cw, rel, lin_m, lin_s, up_m, up_s, dn_m, dn_s, counts):
+        pre_h, ctrl = ops.triton_hc_read_rms(x, pw, rw, eps=1e-5, out_bf16=False, bf16_proj=False)
+        z = ops.triton_canon_conv(pre_h, cw, rel)
+        w_lin = _ShadowCast.apply(lin_m, lin_s, False)
+        proj = F.linear(z.to(torch.bfloat16), w_lin).float()
+        x2 = ops.triton_hc_write(x, ctrl, proj)
+        rows = z.flatten(0, 1).to(torch.bfloat16)
+        up_w = _ShadowCast.apply(up_m, up_s, True)
+        dn_w = _ShadowCast.apply(dn_m, dn_s, True)
+        g_out, _, _ = torch.ops.kora.grouped_relu2_fwd(rows, counts, up_w, dn_w, True)
+        return x2 + g_out.float().view(b, t, 1, d)
+
+    x_in = torch.randn(b, t, 2, d, dtype=torch.float32)
+    pw_in = torch.randn(4, 2 * d) * 0.05
+    rw_in = torch.ones(d) + 0.1 * torch.randn(d)
+    cw_in = torch.randn(4, d) * 0.1
+    rel_in = torch.arange(t).repeat(b, 1)
+    lin_m = torch.randn(d, d) * 0.1
+    lin_s = lin_m.to(torch.bfloat16).contiguous()
+    up_m = torch.randn(e, w, d) * 0.1
+    up_s = up_m.transpose(1, 2).to(torch.bfloat16).contiguous()
+    dn_m = torch.randn(e, d, w) * 0.1
+    dn_s = dn_m.transpose(1, 2).to(torch.bfloat16).contiguous()
+    counts_in = torch.tensor([3, 0, 5, 4], dtype=torch.int32)
+
+    eager_params = [t_.clone().requires_grad_(True) for t_ in (x_in, pw_in, rw_in, cw_in, lin_m, up_m, dn_m)]
+    comp_params = [t_.clone().requires_grad_(True) for t_ in (x_in, pw_in, rw_in, cw_in, lin_m, up_m, dn_m)]
+
+    y_eager = _fused_block_smoke(
+        eager_params[0], eager_params[1], eager_params[2], eager_params[3], rel_in,
+        eager_params[4], lin_s, eager_params[5], up_s, eager_params[6], dn_s, counts_in,
+    )
+    y_eager.square().mean().backward()
+
+    compiled_fn = torch.compile(_fused_block_smoke, backend="aot_eager", fullgraph=True)
+    y_comp = compiled_fn(
+        comp_params[0], comp_params[1], comp_params[2], comp_params[3], rel_in,
+        comp_params[4], lin_s, comp_params[5], up_s, comp_params[6], dn_s, counts_in,
+    )
+    y_comp.square().mean().backward()
+
+    fwd_diff = diff(y_eager, y_comp)
+    bwd_diff = max(diff(a.grad, b_.grad) for a, b_ in zip(eager_params, comp_params, strict=True))
+    require(fwd_diff < 1e-6 and bwd_diff < 1e-6, f"Compiled custom_op drift: {(fwd_diff, bwd_diff)}")
+
+    # 3. Verify --ce-chunk CLI flag & preserved Config510M chunk_tokens invariant
+    ns_default = tb.arguments(["--dry-run-budget"])
+    ns_explicit = tb.arguments(["--dry-run-budget", "--ce-chunk", "8192"])
+    require(ns_default.ce_chunk == 0 and ns_explicit.ce_chunk == 8192, "--ce-chunk parsing failed")
+    require(Config510M().chunk_tokens == 4096, "Config510M.chunk_tokens invariant drifted")
+    return dict(fake_tensor_ops_traced=8, fullgraph_compile_zero_breaks=True,
+                compiled_fwd_diff=fwd_diff, compiled_bwd_diff=bwd_diff,
+                ce_chunk_cli_verified=True)
+
+
+def pass5_depth_route():
+    """Verify fused DepthRoute (K=1..5), custom_op FakeTensor/compile parity, and direct backout."""
+    from torch._subclasses.fake_tensor import FakeTensorMode
+    from model_510m import DepthRoute, EPS
+
+    seed_everything(5051, CPU)
+    worst_fwd = 0.0
+    worst_bwd = 0.0
+
+    # 1. Exact forward + backward grad parity across K=1..5 and non-power-of-two D
+    from types import SimpleNamespace
+    for d in (13, 64):
+        b, t = 2, 7
+        h0 = torch.randn(b, t, d)
+        dy = torch.randn(b, t, d) * 0.05
+        route = DepthRoute(SimpleNamespace(d=d, kv=2))
+        ancs0 = [F.rms_norm(torch.randn(b, t, d), (d,), eps=EPS) for _ in range(5)]
+        for k in (1, 2, 3, 4, 5):
+            h_f = h0.clone().requires_grad_(True)
+            q_f = route.query.detach().clone().requires_grad_(True)
+            id_f = route.identity_logit.detach().clone().requires_grad_(True)
+            a_f = [a.clone().requires_grad_(True) for a in ancs0[:k]]
+            y_f = ops.triton_depth_route(h_f, a_f, q_f, id_f, eps=EPS)
+            g_f = torch.autograd.grad(y_f, (h_f, q_f, id_f, *a_f), dy)
+
+            h_r = h0.clone().requires_grad_(True)
+            q_r = route.query.detach().clone().requires_grad_(True)
+            id_r = route.identity_logit.detach().clone().requires_grad_(True)
+            a_r = [a.clone().requires_grad_(True) for a in ancs0[:k]]
+            r_mod = DepthRoute(SimpleNamespace(d=d, kv=2))
+            with torch.no_grad():
+                r_mod.query.copy_(q_r)
+                r_mod.identity_logit.copy_(id_r)
+            y_r = r_mod(h_r, torch.stack(a_r, -2))
+            g_r = torch.autograd.grad(y_r, (h_r, r_mod.query, r_mod.identity_logit, *a_r), dy)
+
+            worst_fwd = max(worst_fwd, diff(y_f, y_r))
+            for gf, gr in zip(g_f, g_r, strict=True):
+                worst_bwd = max(worst_bwd, diff(gf, gr))
+
+    # 2. FakeTensorMode meta trace for K=1..5 (and distinct output objects)
+    with FakeTensorMode():
+        fh = torch.empty(2, 8, 64, dtype=torch.float32)
+        fq = torch.empty(64, dtype=torch.float32)
+        fid = torch.empty((), dtype=torch.float32)
+        fas = [torch.empty(2, 8, 64, dtype=torch.float32) for _ in range(5)]
+        for k in (1, 2, 3, 4, 5):
+            a_args = [fas[m] if m < k else fas[0] for m in range(5)]
+            fy, fw, fsc = torch.ops.kora.depth_route_fwd(fh, fq, fid, k, *a_args, EPS)
+            require(fy.shape == fh.shape and fw.shape == (16, k + 1) and fsc.shape == (16,),
+                    f"Fake depth_route_fwd mismatch for k={k}")
+            fgs = torch.ops.kora.depth_route_bwd(fh, fq, fid, k, *a_args, fw, fsc, fy)
+            require(fgs[0].shape == fh.shape and fgs[1].shape == fq.shape and fgs[2].shape == fid.shape,
+                    f"Fake depth_route_bwd core shape mismatch for k={k}")
+            require(len({id(t) for t in fgs}) == len(fgs), "depth_route_bwd returned aliased tensors")
+            for m in range(5):
+                expected_shape = fh.shape if m < k else (0,)
+                require(fgs[3 + m].shape == expected_shape, f"Fake da{m} shape mismatch for k={k}")
+
+    # 3. Fullgraph torch.compile (aot_eager) across K=1..5 and 3 shapes (1K/2K/4K analog) with 0 warnings
+    def _dr_k1(h, q, id_l, a0):
+        return ops.triton_depth_route(h, (a0,), q, id_l, eps=EPS)
+
+    def _dr_k2(h, q, id_l, a0, a1):
+        return ops.triton_depth_route(h, (a0, a1), q, id_l, eps=EPS)
+
+    def _dr_k3(h, q, id_l, a0, a1, a2):
+        return ops.triton_depth_route(h, (a0, a1, a2), q, id_l, eps=EPS)
+
+    def _dr_k4(h, q, id_l, a0, a1, a2, a3):
+        return ops.triton_depth_route(h, (a0, a1, a2, a3), q, id_l, eps=EPS)
+
+    def _dr_k5(h, q, id_l, a0, a1, a2, a3, a4):
+        return ops.triton_depth_route(h, (a0, a1, a2, a3, a4), q, id_l, eps=EPS)
+
+    compiled_by_k = {
+        k: torch.compile(fn, backend="aot_eager", fullgraph=True)
+        for k, fn in ((1, _dr_k1), (2, _dr_k2), (3, _dr_k3), (4, _dr_k4), (5, _dr_k5))
+    }
+    comp_fwd_err = 0.0
+    comp_bwd_err = 0.0
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        for b, t in ((8, 4), (4, 8), (2, 16)):
+            d = 32
+            h0 = torch.randn(b, t, d)
+            q0 = torch.randn(d) * 0.1
+            id0 = torch.tensor(2.2)
+            a0s = [F.rms_norm(torch.randn(b, t, d), (d,), eps=EPS) for _ in range(5)]
+            for k in (1, 2, 3, 4, 5):
+                e_t = [x.clone().requires_grad_(True) for x in (h0, q0, id0, *a0s[:k])]
+                c_t = [x.clone().requires_grad_(True) for x in (h0, q0, id0, *a0s[:k])]
+                ye = ops.triton_depth_route(e_t[0], e_t[3:], e_t[1], e_t[2], eps=EPS)
+                yc = compiled_by_k[k](c_t[0], c_t[1], c_t[2], *c_t[3:])
+                dy_c = torch.randn_like(ye) * 0.05
+                ge = torch.autograd.grad(ye, e_t, dy_c)
+                gc = torch.autograd.grad(yc, c_t, dy_c)
+                comp_fwd_err = max(comp_fwd_err, diff(ye, yc))
+                comp_bwd_err = max(comp_bwd_err, *(diff(a, b_) for a, b_ in zip(ge, gc, strict=True)))
+    recompile_warns = [str(w.message) for w in caught if "recompile_limit" in str(w.message)]
+    require(not recompile_warns, f"Dynamo recompile_limit warning: {recompile_warns}")
+
+    # 4. Direct backout parity vs stacked anchor_bank backout
+    streams = torch.randn(2, 6, 2, 32, requires_grad=True)
+    ancs = [F.rms_norm(torch.randn(2, 6, 32), (32,), eps=EPS).requires_grad_() for _ in range(5)]
+    beta = torch.tensor(0.6, requires_grad=True)
+    lam = (torch.randn(3) * 0.2).requires_grad_()
+    fw = (torch.ones(32) + 0.1 * torch.randn(32)).requires_grad_()
+    x0, x1 = streams.unbind(-2)
+    h_b = beta * x0 + (1.0 - beta) * x1
+    rho = (h_b.square().mean(-1, keepdim=True) + EPS).sqrt()
+    bank = torch.stack(ancs, -2)
+    y_bank = F.rms_norm((h_b - rho * (lam[:, None] * bank[..., 1:4, :]).sum(-2)).float(), (32,), fw.float(), EPS)
+    y_dir = F.rms_norm((h_b - rho * (lam[0] * ancs[1] + lam[1] * ancs[2] + lam[2] * ancs[3])).float(), (32,), fw.float(), EPS)
+    g_out = torch.randn_like(y_bank)
+    gb = torch.autograd.grad(y_bank, (streams, ancs[1], ancs[2], ancs[3], beta, lam, fw), g_out, retain_graph=True)
+    gd = torch.autograd.grad(y_dir, (streams, ancs[1], ancs[2], ancs[3], beta, lam, fw), g_out)
+    backout_err = max(diff(y_bank, y_dir), *(diff(a, b_) for a, b_ in zip(gb, gd, strict=True)))
+    require(max(worst_fwd, worst_bwd, comp_fwd_err, comp_bwd_err, backout_err) < 1e-5,
+            f"pass5_depth_route drift: {(worst_fwd, worst_bwd, comp_fwd_err, comp_bwd_err, backout_err)}")
+    return dict(max_fwd_diff=worst_fwd, max_bwd_diff=worst_bwd,
+                compiled_fwd_diff=comp_fwd_err, compiled_bwd_diff=comp_bwd_err,
+                backout_direct_diff=backout_err, k_values=[1, 2, 3, 4, 5],
+                recompile_warnings=0)
+
+
+def pass5_hc_write_read_rms():
+    """Verify fused triton_hc_write_read_rms parity, FakeTensor/compile trace, and fused PartW."""
+    from torch._subclasses.fake_tensor import FakeTensorMode
+    from _kernel_cpu import _TorchTiles
+
+    seed_everything(5052, CPU)
+    worst_fwd = 0.0
+    worst_bwd = 0.0
+    for d in (13, 64, 768):
+        x0 = torch.randn(2, 5, 2, d, dtype=torch.float32)
+        p0_0 = torch.sigmoid(torch.randn(2, 5, 1))
+        w00_0 = 2.0 * torch.sigmoid(torch.randn(2, 5, 1))
+        w01_0 = 2.0 * torch.sigmoid(torch.randn(2, 5, 1))
+        hc1_0 = torch.randn(4, 2 * d) * 0.05
+        rw1_0 = torch.ones(d) + 0.1 * torch.randn(d)
+        dy_xm = torch.randn_like(x0) * 0.05
+        dp1_g, dw10_g, dw11_g = (torch.randn(2, 5, 1) * 0.05 for _ in range(3))
+
+        for bf16_proj in (False, True):
+            for out_bf16 in (False, True):
+                d_dtype = torch.bfloat16 if out_bf16 else torch.float32
+                delta0_0 = torch.randn(2, 5, d, dtype=d_dtype)
+                dy_ph = torch.randn(2, 5, d, dtype=d_dtype) * 0.05
+
+                f_in = [t.clone().requires_grad_(True) for t in (x0, p0_0, w00_0, w01_0, delta0_0, hc1_0, rw1_0)]
+                r_in = [t.clone().requires_grad_(True) for t in (x0, p0_0, w00_0, w01_0, delta0_0, hc1_0, rw1_0)]
+
+                xm_f, ph_f, (p1_f, w10_f, w11_f) = ops.triton_hc_write_read_rms(
+                    f_in[0], (f_in[1], f_in[2], f_in[3]), f_in[4], f_in[5], f_in[6],
+                    eps=1e-5, out_bf16=out_bf16, bf16_proj=bf16_proj,
+                )
+                gf = torch.autograd.grad(
+                    (xm_f, ph_f, p1_f, w10_f, w11_f), f_in, (dy_xm, dy_ph, dp1_g, dw10_g, dw11_g)
+                )
+
+                xm_r = ops.triton_hc_write(r_in[0], (r_in[1], r_in[2], r_in[3]), r_in[4])
+                ph_r, (p1_r, w10_r, w11_r) = ops.triton_hc_read_rms(
+                    xm_r, r_in[5], r_in[6], eps=1e-5, out_bf16=out_bf16, bf16_proj=bf16_proj,
+                )
+                gr = torch.autograd.grad(
+                    (xm_r, ph_r, p1_r, w10_r, w11_r), r_in, (dy_xm, dy_ph, dp1_g, dw10_g, dw11_g)
+                )
+                require(ph_f.dtype == ph_r.dtype and xm_f.dtype == xm_r.dtype, "Output dtype mismatch")
+                worst_fwd = max(worst_fwd, diff(xm_f, xm_r), diff(ph_f, ph_r),
+                                diff(p1_f, p1_r), diff(w10_f, w10_r), diff(w11_f, w11_r))
+                worst_bwd = max(worst_bwd, *(diff(a, b) for a, b in zip(gf, gr, strict=True)))
+
+        # Partial-grad edge case (only post_h differentiated, dy_x_mid=None, dp1=dw10=dw11=None)
+        f_p = [t.clone().requires_grad_(True) for t in (x0, p0_0, w00_0, w01_0, torch.randn(2, 5, d), hc1_0, rw1_0)]
+        r_p = [t.detach().clone().requires_grad_(True) for t in f_p]
+        _, ph_fp, _ = ops.triton_hc_write_read_rms(
+            f_p[0], (f_p[1], f_p[2], f_p[3]), f_p[4], f_p[5], f_p[6], eps=1e-5, out_bf16=False, bf16_proj=False,
+        )
+        xm_rp = ops.triton_hc_write(r_p[0], (r_p[1], r_p[2], r_p[3]), r_p[4])
+        ph_rp, _ = ops.triton_hc_read_rms(xm_rp, r_p[5], r_p[6], eps=1e-5, out_bf16=False, bf16_proj=False)
+        dy_p = torch.randn_like(ph_fp) * 0.05
+        gfp = torch.autograd.grad(ph_fp, f_p, dy_p)
+        grp = torch.autograd.grad(ph_rp, r_p, dy_p)
+        worst_bwd = max(worst_bwd, *(diff(a, b) for a, b in zip(gfp, grp, strict=True)))
+
+    # FakeTensorMode trace + fullgraph compile combining hc_read_rms -> hc_write_read_rms -> hc_write
+    with FakeTensorMode():
+        fx = torch.empty(2, 8, 2, 64, dtype=torch.float32)
+        fp0 = torch.empty(2, 8, 1, dtype=torch.float32)
+        fd0 = torch.empty(2, 8, 64, dtype=torch.bfloat16)
+        fpw = torch.empty(4, 128, dtype=torch.float32)
+        frw = torch.empty(64, dtype=torch.float32)
+        f_out = torch.ops.kora.hc_write_read_rms_fwd(fx, fp0, fp0, fp0, fd0, fpw, frw, 1e-5, True, True)
+        require(f_out[0].shape == fx.shape and f_out[1].shape == (2, 8, 64) and f_out[1].dtype == torch.bfloat16,
+                "Fake hc_write_read_rms_fwd mismatch")
+        f_bg = torch.ops.kora.hc_write_read_rms_bwd(
+            fx, fp0, fp0, fp0, fd0, fpw, frw, f_out[0], f_out[2], f_out[5], f_out[3], f_out[4],
+            f_out[6], f_out[7], fx, f_out[1], fp0, fp0, fp0, True,
+        )
+        require(f_bg[0].shape == fx.shape and f_bg[4].dtype == torch.bfloat16
+                and f_bg[5].shape == fpw.shape and f_bg[6].shape == frw.shape,
+                "Fake hc_write_read_rms_bwd mismatch")
+
+    def _chain(x, hc0_w, pre_w, c0_w, hc1_w, post_w, c1_w, rel):
+        pre_h, ctrl0 = ops.triton_hc_read_rms(x, hc0_w, pre_w, eps=1e-5, out_bf16=False, bf16_proj=False)
+        z0 = ops.triton_canon_conv(pre_h, c0_w, rel)
+        x_mid, post_h, ctrl1 = ops.triton_hc_write_read_rms(
+            x, ctrl0, z0, hc1_w, post_w, eps=1e-5, out_bf16=False, bf16_proj=False
+        )
+        z1 = ops.triton_canon_conv(post_h, c1_w, rel)
+        return ops.triton_hc_write(x_mid, ctrl1, z1)
+
+    c_args = [
+        torch.randn(2, 6, 2, 32), torch.randn(4, 64) * 0.05, torch.ones(32),
+        torch.randn(4, 32) * 0.1, torch.randn(4, 64) * 0.05, torch.ones(32), torch.randn(4, 32) * 0.1,
+    ]
+    rel_c = torch.arange(6).repeat(2, 1)
+    e_p = [t.clone().requires_grad_(True) for t in c_args]
+    k_p = [t.clone().requires_grad_(True) for t in c_args]
+    ye = _chain(*e_p, rel_c)
+    ye.square().mean().backward()
+    compiled_chain = torch.compile(_chain, backend="aot_eager", fullgraph=True)
+    yk = compiled_chain(*k_p, rel_c)
+    yk.square().mean().backward()
+    comp_err = max(diff(ye, yk), *(diff(a.grad, b.grad) for a, b in zip(e_p, k_p, strict=True)))
+
+    # Verify fused PartW in _hc_read_rms_bwd matches separate _hc_proj_grad kernel on _TorchTiles
+    tl = _TorchTiles()
+    n_t, d_t, blk_t, bm_t = 9, 37, 64, 4
+    xt = torch.randn(n_t, 2, d_t)
+    wt = torch.randn(4, 2 * d_t) * 0.05
+    rwt = torch.ones(d_t) + 0.1 * torch.randn(d_t)
+    proj_grad_err = 0.0
+    for bf16_p in (False, True):
+        yt = torch.empty(n_t, d_t)
+        pt, at, w0t, w1t = (torch.empty(n_t, 1) for _ in range(4))
+        ih, ir = torch.empty(n_t), torch.empty(n_t)
+        tl.run("_hc_read_rms_fwd", (n_t,), xt, wt, rwt, yt, pt, at, w0t, w1t, ih, ir,
+               d_t, blk_t, 1e-5, bf16_p)
+        gyt = torch.randn_like(yt) * 0.02
+        dpt, dw0t, dw1t = (torch.randn(n_t, 1) * 0.02 for _ in range(3))
+        dxt = torch.empty_like(xt)
+        dl_f = torch.empty(4, n_t)
+        prw = torch.empty(tl.cdiv(n_t, bm_t), d_t)
+        tl.run("_hc_read_rms_bwd", (tl.cdiv(n_t, bm_t),), xt, wt, rwt, pt, at, w0t, w1t, ih, ir,
+               gyt, dpt, dw0t, dw1t, dxt, dl_f, prw, n_t, d_t, blk_t, bm_t, bf16_p)
+        pw_fused = torch.empty(tl.cdiv(n_t, 4), 4, 2 * d_t)
+        tl.run("_hc_proj_grad", (len(pw_fused), tl.cdiv(2 * d_t, 64)), xt, ih, dl_f, pw_fused,
+               n_t, 2 * d_t, 4, 64, bf16_p)
+        # Recompute dl via _hc_read_bwd + _hc_proj_grad on exact RMSNorm dh
+        h_v = at * xt[:, 0] + (1.0 - at) * xt[:, 1]
+        hh_v = h_v * ir[:, None]
+        d_hh = gyt * rwt
+        dh_v = ir[:, None] * (d_hh - hh_v * (hh_v * d_hh).mean(-1, keepdim=True))
+        ctrl_v = torch.stack((pt, at, w0t, w1t))
+        dx_sep, dl_sep = torch.empty_like(xt), torch.empty(4, n_t)
+        tl.run("_hc_read_bwd", (n_t,), xt, wt, ctrl_v, ih, dh_v.contiguous(), dpt, dw0t, dw1t,
+               dx_sep, dl_sep, n_t, d_t, blk_t, bf16_p)
+        pw_sep = torch.empty(tl.cdiv(n_t, 4), 4, 2 * d_t)
+        tl.run("_hc_proj_grad", (len(pw_sep), tl.cdiv(2 * d_t, 64)), xt, ih, dl_sep, pw_sep,
+               n_t, 2 * d_t, 4, 64, bf16_p)
+        dw_f = pw_fused.sum(0).bfloat16().float() if bf16_p else pw_fused.sum(0)
+        dw_s = pw_sep.sum(0).bfloat16().float() if bf16_p else pw_sep.sum(0)
+        proj_grad_err = max(proj_grad_err, diff(dw_f, dw_s), diff(dxt, dx_sep))
+
+    require(max(worst_fwd, worst_bwd, comp_err, proj_grad_err) < 1e-5,
+            f"pass5_hc_write_read_rms drift: {(worst_fwd, worst_bwd, comp_err, proj_grad_err)}")
+    return dict(max_fwd_diff=worst_fwd, max_bwd_diff=worst_bwd,
+                compiled_chain_diff=comp_err, fused_proj_grad_diff=proj_grad_err,
+                fullgraph_zero_breaks=True)
+
+
+def pass5_semantic_4key():
+    """Verify exact 4-key differentiated Semantic forward, all 12 grads, and zero [H,N,S] saves."""
+    from model_510m import Semantic, SharedSemBank, _semantic_body_4key
+
+    seed_everything(5053, CPU)
+    cfg = replace(mini_510m(), sem_heads=4, sem_side=64, sem_key=32, sem_value=16, d=64)
+    worst_fwd = 0.0
+    worst_grad = 0.0
+    max_saved_dense = 0
+
+    for collect_sig in (False, True):
+        sem_ref = Semantic(cfg)
+        bank_ref = SharedSemBank(cfg)
+        with torch.no_grad():
+            sem_ref.b1.normal_(0.0, 0.05)
+            sem_ref.b2.normal_(0.0, 0.05)
+        sem_new = copy.deepcopy(sem_ref)
+        bank_new = copy.deepcopy(bank_ref)
+
+        b, t = 2, 13
+        n = b * t
+        h_ref = torch.randn(b, t, cfg.d, requires_grad=True)
+        h_new = h_ref.detach().clone().requires_grad_(True)
+        valid = torch.ones(b, t, dtype=torch.bool)
+        valid[0, 0] = False
+
+        out_r, cnt_r, gate_r, a_r, sq_r = sem_ref(h_ref, bank_ref, valid, collect_sig)
+
+        saved_shapes = []
+
+        def _pack(tensor):
+            saved_shapes.append(tuple(tensor.shape))
+            return tensor
+
+        with torch.autograd.graph.saved_tensors_hooks(_pack, lambda t_: t_):
+            out_n, cnt_n, gate_n, a_n, sq_n = _semantic_body_4key(
+                h_new, valid, sem_new.pre.weight, sem_new.query.weight, sem_new.log_tau,
+                sem_new.read.weight, sem_new.out.weight, None,
+                sem_new.gate.weight, sem_new.gate.bias, sem_new.b1, sem_new.b2, sem_new.offset,
+                bank_new.k1, bank_new.k2, bank_new.u, bank_new.values.weight,
+                cfg.sem_heads, cfg.sem_side, cfg.sem_key, cfg.sem_lambda,
+                collect_sig, False, False,
+            )
+        dense_saved = [s for s in saved_shapes if s == (cfg.sem_heads, n, cfg.sem_side)]
+        max_saved_dense = max(max_saved_dense, len(dense_saved))
+        require(not dense_saved, f"4-key Semantic saved dense [H,N,S] tensor: {dense_saved}")
+
+        require(torch.equal(cnt_r, cnt_n), "4-key Semantic routing counts diverged")
+        worst_fwd = max(worst_fwd, diff(out_r, out_n), diff(gate_r, gate_n), diff(a_r, a_n))
+        if collect_sig:
+            worst_fwd = max(worst_fwd, diff(sq_r, sq_n))
+
+        g_out = torch.randn_like(out_r) * 0.1
+        loss_r = (out_r * g_out).sum()
+        loss_n = (out_n * g_out).sum()
+        if collect_sig:
+            g_sq = torch.randn_like(sq_r) * 0.05
+            loss_r = loss_r + (sq_r * g_sq).sum()
+            loss_n = loss_n + (sq_n * g_sq).sum()
+
+        params_r = (
+            h_ref, sem_ref.pre.weight, sem_ref.query.weight, sem_ref.log_tau,
+            sem_ref.read.weight, sem_ref.out.weight, sem_ref.gate.weight, sem_ref.gate.bias,
+            bank_ref.k1, bank_ref.k2, bank_ref.u, bank_ref.values.weight,
+        )
+        params_n = (
+            h_new, sem_new.pre.weight, sem_new.query.weight, sem_new.log_tau,
+            sem_new.read.weight, sem_new.out.weight, sem_new.gate.weight, sem_new.gate.bias,
+            bank_new.k1, bank_new.k2, bank_new.u, bank_new.values.weight,
+        )
+        grads_r = torch.autograd.grad(loss_r, params_r)
+        grads_n = torch.autograd.grad(loss_n, params_n)
+        for idx, (gr, gn) in enumerate(zip(grads_r, grads_n, strict=True)):
+            worst_grad = max(worst_grad, diff(gr, gn))
+            require(diff(gr, gn) < 1e-5, f"4-key Semantic grad[{idx}] mismatch (collect_sig={collect_sig})")
+
+    # Verify fullgraph torch.compile (aot_eager) on _semantic_body_4key
+    sem_c = Semantic(cfg)
+    bank_c = SharedSemBank(cfg)
+    h_c = torch.randn(2, 13, cfg.d, requires_grad=True)
+    v_c = torch.ones(2, 13, dtype=torch.bool)
+    fn_c = torch.compile(
+        lambda h_, v_, pw, qw, lt, rw, ow, gw, gb, b1, b2, off, k1, k2, u, vw: _semantic_body_4key(
+            h_, v_, pw, qw, lt, rw, ow, None, gw, gb, b1, b2, off, k1, k2, u, vw,
+            cfg.sem_heads, cfg.sem_side, cfg.sem_key, cfg.sem_lambda, True, False, False,
+        ),
+        backend="aot_eager", fullgraph=True,
+    )
+    oc, _, _, _, sqc = fn_c(
+        h_c, v_c, sem_c.pre.weight, sem_c.query.weight, sem_c.log_tau,
+        sem_c.read.weight, sem_c.out.weight, sem_c.gate.weight, sem_c.gate.bias,
+        sem_c.b1, sem_c.b2, sem_c.offset, bank_c.k1, bank_c.k2, bank_c.u, bank_c.values.weight,
+    )
+    (oc.square().mean() + sqc.square().mean()).backward()
+    require(h_c.grad is not None and bank_c.u.grad is not None and torch.isfinite(bank_c.u.grad).all(),
+            "Compiled 4-key Semantic backward failed")
+    require(worst_fwd < 1e-5 and worst_grad < 1e-5, f"4-key Semantic drift: {(worst_fwd, worst_grad)}")
+    return dict(max_fwd_diff=worst_fwd, max_grad_diff=worst_grad, checked_grads=12,
+                saved_dense_tensors=max_saved_dense, fullgraph_zero_breaks=True)
+
+
+def pass5_sinkhorn_transpose_prefetch(root):
+    """Verify tiled Sinkhorn ping-pong, coalesced BF16 transpose-cast, and deterministic prefetch."""
+    from _kernel_cpu import _TorchTiles
+
+    seed_everything(5054, CPU)
+    tl = _TorchTiles()
+
+    # 1. Full multi-iteration tiled Sinkhorn parity vs reference.balance_direction
+    sink_err = 0.0
+    for m, n in ((137, 16), (95, 67)):
+        z = torch.randn(m, n)
+        z[0] = 0.0
+        z[:, 1] = 0.0
+        ref_dir = reference.balance_direction(z)
+        zf = z.float()
+        rho = torch.linalg.vector_norm(zf, dim=1, keepdim=True)
+        keep = rho > reference.BALANCE_TAU * rho.mean()
+        eps = reference.BALANCE_EPS
+        u = (zf.masked_fill(~keep, 0.0) / (rho + eps)).contiguous()
+        buf = torch.empty_like(u)
+        bm_col = 512 if m >= 512 else 256
+        bn_col = 16 if n <= 16 else 32
+        part = u.new_empty((tl.cdiv(m, bm_col), n))
+        block = 1 << (n - 1).bit_length()
+        bm_row = 64 if n <= 64 else 16
+        for _ in range(reference.BALANCE_K // 2):
+            tl.run("_sink_columns", (part.size(0), tl.cdiv(n, bn_col)), u, part, m, n, bm_col, bn_col)
+            norms = part.sum(0).sqrt()
+            tl.run("_sink_rows", (tl.cdiv(m, bm_row),), u, norms, buf, m, n, bm_row, block, eps)
+            u, buf = buf, u
+        got_dir = u * math.sqrt(n)
+        sink_err = max(sink_err, diff(got_dir, ref_dir))
+    require(sink_err < 1e-5, f"Tiled Sinkhorn direction drift: {sink_err}")
+
+    # 2. triton_transpose_cast_bf16 CPU & kernel parity + fixed-address in-place refresh
+    src = torch.randn(6, 53, 71, dtype=torch.float32)
+    dst = torch.empty(6, 71, 53, dtype=torch.bfloat16)
+    ptr_before = dst.data_ptr()
+    out = ops.triton_transpose_cast_bf16(src, dst)
+    require(out is dst and dst.data_ptr() == ptr_before, "triton_transpose_cast_bf16 reallocated dst")
+    require(torch.equal(dst, src.transpose(1, 2).to(torch.bfloat16)), "triton_transpose_cast_bf16 value mismatch")
+    dst_k = torch.empty_like(dst)
+    tl.run("_transpose_cast_bf16", (tl.cdiv(53, 32), tl.cdiv(71, 32), 6), src, dst_k, 6, 53, 71, 32, 32)
+    require(torch.equal(dst_k, dst), "_transpose_cast_bf16 tile kernel mismatch")
+
+    # 3. TrainingEngine overlapped prefetch bit-exact parity, checkpoint/resume, and EOF safety
+    path = root / "prefetch_parity"
+    fixture(path, seed=5054, shards=4, docs=12, masked=True)
+
+    def _make_engine(prefetch_flag, *, seed=4829, total_steps=4):
+        seed_everything(seed, CPU)
+        cfg = mini_510m(enable_mtp=True, sigreg="e2", v30_dynamics=True)
+        model = Kora510M(cfg)
+        stream = PackedStream(path, seed=seed, vocab=128, window_docs=7)
+        opt = Optim510M(model, Schedule(total_steps, 64, v30_dynamics=True))
+        return TrainingEngine(model, opt, stream, Curriculum(total_steps, 64, (8, 16, 32)),
+                              2, prefetch=prefetch_flag)
+
+    ref_eng = _make_engine(False)
+    require(not ref_eng.prefetch_enabled, "Prefetch=False ignored")
+    ref_traj = []
+    ref_streams = []
+    try:
+        for _ in range(4):
+            ref_traj.append(ref_eng.step())
+            ref_streams.append(copy.deepcopy(ref_eng.stream.state_dict()))
+        ref_weights = copy.deepcopy(ref_eng.model.state_dict())
+        ref_optim = copy.deepcopy(ref_eng.opt.state_dict())
+        ref_next = ref_eng.stream.next_batch(2, 32)
+    finally:
+        ref_eng.close()
+        ref_eng.stream.source.close()
+
+    pre_eng = _make_engine(True)
+    require(pre_eng.prefetch_enabled, "Prefetch=True ignored")
+    try:
+        for idx in range(4):
+            p_u = pre_eng.step()
+            r_u = ref_traj[idx]
+            exact(r_u.metrics, p_u.metrics, "prefetch_metrics")
+            exact(r_u.norms, p_u.norms, "prefetch_norms")
+            exact(r_u.counts, p_u.counts, "prefetch_counts")
+            exact(ref_streams[idx], pre_eng.stream.state_dict(), "prefetch_stream_state")
+        exact(ref_weights, pre_eng.model.state_dict(), "prefetch_weights")
+        exact(ref_optim, pre_eng.opt.state_dict(), "prefetch_optim")
+        exact(ref_next, pre_eng.stream.next_batch(2, 32), "prefetch_following_batch")
+    finally:
+        pre_eng.close()
+        pre_eng.stream.source.close()
+
+    # Mid-run checkpoint save at step 2 & resume with prefetch=True matches uninterrupted run bit-for-bit
+    store = Checkpoints(path / "ckpt_prefetch")
+    contract = dict(prefetch_test=True, seed=4829)
+    short_pre = _make_engine(True)
+    try:
+        short_pre.step()
+        short_pre.step()
+        store.save(short_pre.model, short_pre.opt, short_pre.stream, contract)
+    finally:
+        short_pre.close()
+        short_pre.stream.source.close()
+    resumed = _make_engine(True, seed=999)
+    try:
+        store.restore(resumed.model, resumed.opt, resumed.stream, contract)
+        res_tail = [resumed.step() for _ in range(2)]
+        exact(ref_weights, resumed.model.state_dict(), "prefetch_resume_weights")
+        exact(ref_optim, resumed.opt.state_dict(), "prefetch_resume_optim")
+        exact(ref_streams[-1], resumed.stream.state_dict(), "prefetch_resume_stream")
+        for a, b in zip(ref_traj[2:], res_tail, strict=True):
+            exact(a.metrics, b.metrics, "prefetch_resume_metrics")
+    finally:
+        resumed.close()
+        resumed.stream.source.close()
+
+    # EOF test: tiny 1-shard corpus with exactly 1 batch (64 tokens) -> step 1 succeeds, step 2 raises StopIteration
+    eof_dir = root / "prefetch_eof"
+    eof_dir.mkdir()
+    raw_eof = []
+    for _ in range(8):
+        raw_eof.extend([BOS, 10, 11, 12, 13, 14, 15, 16, 1])  # 8 docs * 8 pairs = 64 pairs total
+    np.asarray(raw_eof, dtype="<u2").tofile(eof_dir / "tiny.bin")
+    seed_everything(77, CPU)
+    m_eof = Kora510M(mini_510m(enable_mtp=False, sigreg="off", v30_dynamics=False))
+    s_eof = PackedStream(eof_dir, seed=77, vocab=128, window_docs=8)
+    o_eof = Optim510M(m_eof, Schedule(3, 64, v30_dynamics=False))
+    e_eof = TrainingEngine(m_eof, o_eof, s_eof, Curriculum(3, 64, (8, 16, 32)), 2, prefetch=True)
+    try:
+        u1 = e_eof.step()
+        require(u1.step == 1 and s_eof.token_count == 64, "Step 1 before EOF failed")
+        before_eof = s_eof.state_dict()
+        expect(StopIteration, e_eof.step)
+        exact(before_eof, s_eof.state_dict(), "prefetch_eof_rollback")
+    finally:
+        e_eof.close()
+        s_eof.source.close()
+
+    return dict(sinkhorn_tiled_max_abs=sink_err, transpose_cast_bit_exact=True,
+                prefetch_bit_exact=True, prefetch_resume_bit_exact=True,
+                prefetch_eof_safe=True)
+
+
 def main():
     report = dict(stage="CPU Stage 0", torch=str(torch.__version__), threads=torch.get_num_threads(),
                   device="cpu + meta", gpu_used=False, colab_cu=0,
@@ -1452,6 +2264,7 @@ def main():
     require(not torch.cuda.is_initialized() and torch.get_num_threads() == 2, "CPU isolation required")
     with tempfile.TemporaryDirectory(prefix="stage0-", dir=ROOT) as folder:
         root = Path(folder)
+        os.environ["TORCHINDUCTOR_CACHE_DIR"] = str(root / "inductor_cache")
         cases = {
             "imports": import_contract, "zero_host_sync_ast": zero_host_sync_ast,
             "meta_census": meta_census, "ownership": bijection,
@@ -1459,6 +2272,12 @@ def main():
             "production_stream": lambda: production_stream(root), "graph_replay_guard": replay_guard,
             "isolation": lambda: isolation(root), "pointer_autograd": pointer_parity,
             "pass2_cpu_tile_equations": tile_audit, "flash_cpu_tile_equations": flash_tile_audit,
+            "pass4_hc_read_rms": pass4_hc_read_rms, "pass4_bf16_shadow": pass4_bf16_shadow,
+            "pass4_custom_op_meta_compile": pass4_custom_op_meta_compile,
+            "pass5_depth_route": pass5_depth_route,
+            "pass5_hc_write_read_rms": pass5_hc_write_read_rms,
+            "pass5_semantic_4key": pass5_semantic_4key,
+            "pass5_sinkhorn_transpose_prefetch": lambda: pass5_sinkhorn_transpose_prefetch(root),
             "routing": routing, "optimizer_math": optimizer_math,
             "e2_adasemreg": e2_adasemreg, "e3_headmuon_zclip4": e3_headmuon_zclip4,
             "e4_hashguard_d1": e4_hashguard_d1, "e5_headkv_streambalance": e5_headkv_streambalance,

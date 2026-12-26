@@ -10,8 +10,10 @@ import os
 import random
 import signal
 import sys
+import threading
 import time
 import warnings
+from collections import deque
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
@@ -243,9 +245,117 @@ class Update:
         return data
 
 
+def _clone_packed_stream(stream):
+    clone = object.__new__(PackedStream)
+    clone.source = stream.source
+    clone.rng = random.Random()
+    clone.rng.setstate(stream.rng.getstate())
+    clone.window_docs = stream.window_docs
+    clone.repeat = stream.repeat
+    clone.shard_idx = stream.shard_idx
+    clone.doc_offset = stream.doc_offset
+    clone.epoch = stream.epoch
+    clone.token_count = stream.token_count
+    clone.pending = deque(stream.pending)
+    clone.available = stream.available
+    clone.read_count = stream.read_count
+    clone.last_context = stream.last_context
+    clone.spill_rows = stream.spill_rows
+    return clone
+
+
+def _stream_cursor(stream):
+    return (
+        stream.shard_idx, stream.doc_offset, stream.epoch, stream.token_count,
+        stream.available, stream.read_count, stream.last_context, stream.spill_rows,
+        len(stream.pending), stream.rng.getstate(),
+    )
+
+
+def _apply_packed_stream(dst, src):
+    dst.rng.setstate(src.rng.getstate())
+    dst.shard_idx = src.shard_idx
+    dst.doc_offset = src.doc_offset
+    dst.epoch = src.epoch
+    dst.token_count = src.token_count
+    dst.pending = src.pending
+    dst.available = src.available
+    dst.read_count = src.read_count
+    dst.last_context = src.last_context
+    dst.spill_rows = src.spill_rows
+
+
+def _prepare_host_batch(stream, batch, context, accum, mtp_only, mtp_weight):
+    x, y = stream.next_batch(batch, context)
+    valid = y.ge(0) & y.ne(BOS)
+    draft = valid & x.ne(BOS)
+    draft[:, 0] = False
+    v_counts = valid.view(accum, -1).sum(dim=1).tolist()
+    d_counts = draft.view(accum, -1).sum(dim=1).tolist()
+    total = sum(v_counts)
+    aux = sum(d_counts)
+    if not total or (mtp_only and not aux):
+        raise ValueError("Batch has no supervised targets")
+    weight = 1.0 if mtp_only else mtp_weight
+    denom_aux = max(1, aux)
+    factors = [
+        torch.tensor([vc / total, weight * (dc / denom_aux), 1.0 / total, dc / denom_aux, 1.0 / accum])
+        for vc, dc in zip(v_counts, d_counts, strict=True)
+    ]
+    return x, y, total, factors
+
+
+class _BatchPrefetcher:
+    """Single daemon worker overlapping host batch packing with GPU execution."""
+
+    def __init__(self):
+        self._start = threading.Event()
+        self._done = threading.Event()
+        self._stop = False
+        self._job = None
+        self._res = None
+        self._exc = None
+        self._thread = threading.Thread(target=self._loop, name="kora-batch-prefetch", daemon=True)
+        self._thread.start()
+
+    def _loop(self):
+        while True:
+            self._start.wait()
+            self._start.clear()
+            if self._stop:
+                return
+            job = self._job
+            self._job = None
+            try:
+                self._res = job()
+                self._exc = None
+            except BaseException as exc:
+                self._res = None
+                self._exc = exc
+            finally:
+                self._done.set()
+
+    def submit(self, job):
+        self._done.clear()
+        self._job = job
+        self._start.set()
+
+    def collect(self):
+        self._done.wait()
+        res, exc = self._res, self._exc
+        self._res = self._exc = None
+        return res, exc
+
+    def close(self):
+        if not self._stop:
+            self._stop = True
+            self._start.set()
+            self._thread.join(timeout=2.0)
+
+
 class TrainingEngine:
     def __init__(self, model, opt, stream, curriculum, accum, *, use_graph=False,
-                 strict_graph=False, log_event=None):
+                 strict_graph=False, log_event=None, prefetch=None):
         self.model, self.opt, self.stream = model, opt, stream
         self.curriculum, self.accum = curriculum, accum
         self.device = model.emb.weight.device
@@ -266,6 +376,19 @@ class TrainingEngine:
         self._pinned_shape = None
         self._pinned_slots = []
         self._pinned_events = []
+        can_prefetch = isinstance(stream, PackedStream)
+        self.prefetch_enabled = bool((self.device.type == "cuda" and can_prefetch)
+                                     if prefetch is None else (prefetch and can_prefetch))
+        self._prefetcher = _BatchPrefetcher() if self.prefetch_enabled else None
+        self._prefetched = None
+        if self.device.type == "cuda" and model.c.blackwell_triton and hasattr(model, "refresh_bf16_shadow"):
+            model.refresh_bf16_shadow()
+
+    def close(self):
+        self._prefetched = None
+        if self._prefetcher is not None:
+            self._prefetcher.close()
+            self._prefetcher = None
 
     def _emit_graph(self, action, **details):
         record = dict(action=action, **details)
@@ -351,26 +474,39 @@ class TrainingEngine:
     def step(self):
         step = self.opt.completed + 1
         context = self.curriculum.context(step)
-        batch = self.curriculum.batch_tokens//context
-        x, y = self.stream.next_batch(batch, context)
-        valid = y.ge(0) & y.ne(BOS)
-        draft = valid & x.ne(BOS)
-        draft[:, 0] = False
-        total, aux = int(valid.sum()), int(draft.sum())
-        if not total or (self.model.mtp_only and not aux):
-            raise ValueError("Batch has no supervised targets")
+        batch = self.curriculum.batch_tokens // context
+        cached = self._prefetched
+        self._prefetched = None
+        prepared = None
+        if cached is not None:
+            c_step, c_cursor, c_batch, c_after, c_new_shards, c_exc = cached
+            if (c_step == step and isinstance(self.stream, PackedStream)
+                    and _stream_cursor(self.stream) == c_cursor):
+                if c_exc is not None:
+                    raise c_exc
+                if c_new_shards:
+                    for idx, entry, digest in c_new_shards:
+                        self.stream.source.hashes[idx] = digest
+                        if entry is not None:
+                            self.stream.source.open_files[idx] = entry
+                            self.stream.source.open_files.move_to_end(idx)
+                            while len(self.stream.source.open_files) > self.stream.source.max_open:
+                                self.stream.source.open_files.popitem(last=False)
+                _apply_packed_stream(self.stream, c_after)
+                prepared = c_batch
+        if prepared is None:
+            prepared = _prepare_host_batch(
+                self.stream, batch, context, self.accum, self.model.mtp_only, self.model.c.mtp_weight,
+            )
+        x, y, total, factors_list = prepared
         rates = self.opt.prepare(step)
         self.opt.zero_grad(set_to_none=not (self.use_graph and self.graph is not None))
         self.model.train()
-        weight = 1. if self.model.mtp_only else self.model.c.mtp_weight
         accum = None
         micro = batch // self.accum
         for slot, sl in enumerate(range(0, batch, micro)):
-            index = slice(sl, sl+micro)
-            primary = int(valid[index].sum())/total
-            secondary = int(draft[index].sum())/max(1, aux)
-            factors = torch.tensor([primary, weight*secondary, 1/total, secondary, 1/self.accum])
-            inputs = self._stage_host(slot, x[index], y[index], factors)
+            index = slice(sl, sl + micro)
+            inputs = self._stage_host(slot, x[index], y[index], factors_list[slot])
             outputs = self._execute(inputs, slot=slot)
             if accum is None:
                 # The next replay writes to the same graph output addresses.
@@ -378,8 +514,43 @@ class TrainingEngine:
             else:
                 for dst, src in zip(accum, outputs, strict=True):
                     dst.add_(src)
+        prefetch_meta = None
+        if (self._prefetcher is not None and step < self.curriculum.steps
+                and isinstance(self.stream, PackedStream)):
+            next_step = step + 1
+            next_context = self.curriculum.context(next_step)
+            next_batch = self.curriculum.batch_tokens // next_context
+            before_cursor = _stream_cursor(self.stream)
+            before_hashes = dict(self.stream.source.hashes)
+            clone = _clone_packed_stream(self.stream)
+            mtp_only = self.model.mtp_only
+            mtp_weight = self.model.c.mtp_weight
+            accum_n = self.accum
+
+            def _job():
+                return _prepare_host_batch(clone, next_batch, next_context, accum_n, mtp_only, mtp_weight)
+
+            self._prefetcher.submit(_job)
+            prefetch_meta = (next_step, before_cursor, before_hashes, clone)
         metrics, counts, sem, sem_gates = accum
-        norms = self.opt.step(rates, metrics[0], counts, sem, sem_gates=sem_gates)
+        step_ok = False
+        try:
+            norms = self.opt.step(rates, metrics[0], counts, sem, sem_gates=sem_gates)
+            if hasattr(self.model, "refresh_bf16_shadow"):
+                self.model.refresh_bf16_shadow()
+            step_ok = True
+        finally:
+            if prefetch_meta is not None:
+                next_step, before_cursor, before_hashes, clone = prefetch_meta
+                res, exc = self._prefetcher.collect()
+                new_shards = []
+                for idx in list(self.stream.source.hashes.keys()):
+                    if idx not in before_hashes:
+                        digest = self.stream.source.hashes.pop(idx)
+                        entry = self.stream.source.open_files.pop(idx, None)
+                        new_shards.append((idx, entry, digest))
+                if step_ok:
+                    self._prefetched = (next_step, before_cursor, res, clone, new_shards, exc)
         return Update(step, context, total, rates, metrics, norms, counts,
                       bucket_names=tuple(self.opt.clippers.keys()))
 
@@ -405,6 +576,8 @@ def arguments(argv=None):
     cli.add_argument("--accum", type=int, default=2)
     cli.add_argument("--seed", type=int, default=4829)
     cli.add_argument("--blackwell-triton", action="store_true")
+    cli.add_argument("--ce-chunk", type=int, default=0,
+                     help="FusedLinearCopyCE chunk tokens (0 = auto 8192 on >=70 GiB CUDA with --blackwell-triton, else 4096)")
     cli.add_argument("--no-cuda-graph", action="store_true")
     cli.add_argument("--strict-cuda-graph", action="store_true",
                      help="Fail loudly if CUDA Graph capture or context recapture fails")
@@ -458,6 +631,7 @@ def arguments(argv=None):
            args.save_every, args.eval_every, args.eval_windows, args.probe_limit, args.probe_every) < 1:
         cli.error("Intervals, horizon and batch settings must be positive")
     if (args.save_seconds < 0 or args.session_seconds < 0 or args.peak_tflops <= 0
+            or args.ce_chunk < 0
             or (args.cu_limit is not None and args.cu_limit <= 0)
             or (args.stop_after is not None and args.stop_after < 1)):
         cli.error("Invalid time, step or compute limit")
@@ -616,6 +790,14 @@ def _launch(args, c, plan, schedule, device, budget, started, stop):
             _load_target(args.mtp_only_from, model, tokenizer_hash)
         model.freeze_for_mtp()
     model.to(device)
+    if args.ce_chunk > 0:
+        model.ce.chunk = args.ce_chunk
+        model.ce.auto_chunk = False
+    elif args.blackwell_triton and device.type == "cuda":
+        if torch.cuda.get_device_properties(device).total_memory >= 70 * GIB:
+            model.ce.chunk = 8192
+    if hasattr(model, "refresh_bf16_shadow"):
+        model.refresh_bf16_shadow()
     opt = Optim510M(model, schedule)
     use_graph = device.type == "cuda" and args.blackwell_triton and not args.no_cuda_graph
     contract = dict(model=asdict(c), plan=asdict(plan), schedule=asdict(schedule), seed=args.seed,
@@ -624,6 +806,8 @@ def _launch(args, c, plan, schedule, device, budget, started, stop):
                     graph_requested=use_graph, optimizer_version=1,
                     shards=stream.source.manifest, window_docs=args.window_docs, repeat=args.repeat)
     restored = store.restore(model, opt, stream, contract, args.resume)
+    if hasattr(model, "refresh_bf16_shadow"):
+        model.refresh_bf16_shadow()
     elapsed_before = restored["elapsed"] if restored else 0.
     if args.stop_after is not None and args.stop_after < opt.completed:
         raise ValueError("The requested stop precedes the restored update")
@@ -722,6 +906,7 @@ def _launch(args, c, plan, schedule, device, budget, started, stop):
             log.log("selection", candidate="raw", accepted=False, reason="no held-out set")
         log.log("complete", step=opt.completed, tokens=stream.token_count, elapsed_seconds=elapsed())
     finally:
+        engine.close()
         stream.source.close()
 
 
