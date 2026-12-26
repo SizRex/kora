@@ -188,8 +188,8 @@ def bijection():
                 report = rep
                 pv = model.pointer.v.weight
                 pv_groups = [g for g in groups["muon"] if any(p is pv for p in g["params"])]
-                require(len(pv_groups) == 1 and pv_groups[0]["split"] == ((2, 32, 768),)
-                        and pv_groups[0]["weight_decay"] == 0.01, "E3 510M pointer.v split")
+                require(len(pv_groups) == 1 and pv_groups[0]["split"] == ()
+                        and pv_groups[0]["weight_decay"] == 0.03, "510M pointer.v unsplit NorMuon")
                 kv0 = model.layers[0].kv.weight
                 kv_groups = [g for g in groups["muon"] if any(p is kv0 for p in g["params"])]
                 require(len(kv_groups) == 1 and kv_groups[0]["split"] == ((2, 256, 768),),
@@ -780,7 +780,7 @@ def e3_headmuon_zclip4():
     clip2.load_state_dict(saved_state)
     exact(clip.state_dict(), clip2.state_dict(), "zclip4_state")
 
-    # 2. pointer.v HeadMuon (2, 32, d) wd=0.01 parity (Reference vs Consolidated) & distinction from v2.7.
+    # 2. pointer.v stays unsplit (64, d) wd=0.03 in v3.0 (matching v2.7) and matches Reference vs Consolidated.
     m_v30 = Kora510M(mini_510m(v30_dynamics=True))
     m_cons = copy.deepcopy(m_v30)
     m_v27 = Kora510M(mini_510m(v30_dynamics=False))
@@ -800,7 +800,7 @@ def e3_headmuon_zclip4():
     o_v27.parts["muon"].step()
     pv_parity = diff(m_v30.pointer.v.weight, m_cons.pointer.v.weight)
     pv_delta = diff(m_v30.pointer.v.weight, m_v27.pointer.v.weight)
-    require(pv_parity < 1e-5 and pv_delta > 1e-4, "pointer.v HeadMuon parity or split effect")
+    require(pv_parity < 1e-5 and pv_delta < 1e-7, "pointer.v unsplit NorMuon parity")
 
     # 3. Finite guard must catch NaN in NorMuon params (which are excluded from ZClip4 buckets).
     m_nan = Kora510M(mini_510m(v30_dynamics=True))
@@ -891,7 +891,7 @@ def e5_headkv_streambalance():
     cfg = Config510M(v30_dynamics=True)
     require(logical_layout(cfg, "layers.0.q.weight", torch.empty(768, 768)) == ((12, 64, 768),), "510M Q layout")
     require(logical_layout(cfg, "layers.0.kv.weight", torch.empty(512, 768)) == ((2, 256, 768),), "510M E5 KV layout")
-    require(logical_layout(cfg, "pointer.v.weight", torch.empty(64, 768)) == ((2, 32, 768),), "510M E3 pv layout")
+    require(logical_layout(cfg, "pointer.v.weight", torch.empty(64, 768)) == ((1, 64, 768),), "510M pv unsplit layout")
     cfg_leg = Config510M(v30_dynamics=False)
     require(logical_layout(cfg_leg, "layers.0.kv.weight", torch.empty(512, 768))
             == ((4, 64, 768), (1, 256, 768)), "510M legacy KV layout")

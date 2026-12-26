@@ -1,0 +1,111 @@
+{
+  "hardware": {
+    "device_name": "NVIDIA H100 80GB HBM3",
+    "sm": "sm_90",
+    "torch": "2.16.0+cu132"
+  },
+  "wall_s": 72.62,
+  "seccomp_ok": true,
+  "seccomp": {
+    "diag_stdout": "linux_limits OK\n",
+    "diag_stderr": "",
+    "py_ok": {
+      "passed": true,
+      "reason": "passed",
+      "tests_passed": 2,
+      "tests_total": 2,
+      "backend": "linux-seccomp",
+      "reaped": true,
+      "pids": [
+        10,
+        11
+      ]
+    },
+    "py_he129": {
+      "passed": true,
+      "reason": "passed",
+      "tests_passed": 1,
+      "tests_total": 1,
+      "backend": "linux-seccomp",
+      "reaped": true,
+      "pids": [
+        12
+      ]
+    },
+    "py_mbpp367": {
+      "passed": true,
+      "reason": "passed",
+      "tests_passed": 1,
+      "tests_total": 1,
+      "backend": "linux-seccomp",
+      "reaped": true,
+      "pids": [
+        13
+      ]
+    },
+    "py_block": {
+      "passed": false,
+      "reason": "rejected",
+      "tests_passed": 0,
+      "tests_total": 1,
+      "backend": "linux-seccomp",
+      "reaped": true,
+      "pids": [
+        14
+      ]
+    },
+    "math_ok": {
+      "strict_format": true,
+      "relaxed_extract": true,
+      "format_ok": true
+    }
+  },
+  "case_init": {
+    "label": "bf16_fresh_init_router_std_1e-3",
+    "precision": "bf16",
+    "allow_tf32": true,
+    "drafted": 96,
+    "accepted": 59,
+    "max_logp_err": 0.706486701965332,
+    "expert_changes": 881,
+    "total_route_slots": 7824,
+    "update_ok": false,
+    "error": "RuntimeError: Behavior replay mismatch, max logp error 0.706486701965332, expert IDs changed 881",
+    "wall_s": 16.47
+  },
+  "case_trained_scale": {
+    "label": "bf16_trained_router_std_5e-2",
+    "precision": "bf16",
+    "allow_tf32": true,
+    "drafted": 76,
+    "accepted": 45,
+    "max_logp_err": 0.628270149230957,
+    "expert_changes": 563,
+    "total_route_slots": 6912,
+    "update_ok": false,
+    "error": "RuntimeError: Behavior replay mismatch, max logp error 0.628270149230957, expert IDs changed 563",
+    "wall_s": 2.61
+  },
+  "case_fp32": {
+    "label": "fp32_ieee_trained_router",
+    "precision": "fp32",
+    "allow_tf32": false,
+    "drafted": 96,
+    "accepted": 61,
+    "max_logp_err": 5.245208740234375e-06,
+    "expert_changes": 0,
+    "total_route_slots": 7824,
+    "update_ok": true,
+    "error": null,
+    "metrics": {
+      "loss": 4.967053879312289e-08,
+      "grad_norm": 18.509666442871094,
+      "kl_div": -5.179834278515316e-09,
+      "clip_frac": 0.0,
+      "moe_router_drift": 0.3606770833333333,
+      "replay_max_diff": 5.245208740234375e-06
+    },
+    "peak_vram_gib": 13.46,
+    "wall_s": 39.66
+  }
+}

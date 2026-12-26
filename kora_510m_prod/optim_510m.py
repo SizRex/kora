@@ -459,8 +459,8 @@ def logical_layout(c, name, p):
             return ((c.kv, c.head, c.d), (1, c.kv*c.head, c.d))
     if name.startswith("semantic.") and name.endswith(".query.weight"):
         return ((2*c.sem_heads, c.sem_key, c.d),)
-    if v30 and name == "pointer.v.weight":
-        return ((2, 32, c.d),)
+    # E3 HeadMuon on pointer.v is intentionally disabled after the 1 GiB unique Chinchilla
+    # tournament (19.32 tok/active_param) showed pointer.v splitting hurts saturated quality.
     return ((1, *p.shape),)
 
 
@@ -501,9 +501,8 @@ def partition(model):
             if any(min(r, s) < 32 or min(r, s) % 32 for _, r, s in layout):
                 raise ValueError(f"Unaligned NorMuon matrix {name} {layout}")
             split = layout if p.ndim == 2 and (len(layout) > 1 or layout[0][0] != 1) else ()
-            is_e3_pv = v30 and name == "pointer.v.weight"
-            wd = 0.01 if is_e3_pv else 0.03
-            mult = ref.muon_multiplier(32, model.c.d) if is_e3_pv else ref.muon_multiplier(*p.shape[-2:])
+            wd = 0.03
+            mult = ref.muon_multiplier(*p.shape[-2:])
             muon[tuple(p.shape), split, wd, mult].append(p)
         else:
             groups[adam_group(name, p)].append(p)

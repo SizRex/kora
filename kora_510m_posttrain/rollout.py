@@ -8,7 +8,7 @@ from posttrain_common import BOS, END, EOS, autocast_ctx
 import torch
 import torch.nn.functional as F
 
-from model_510m import EPS, document_layout, rotate
+from model_510m import EPS, document_layout, ops, rotate
 from policy_math import (PointerRows, entropy, pointer_projections, policy_law, route_trace,
                          terminal, trace_tensor)
 
@@ -47,12 +47,12 @@ class KVCache:
             prefix = z.new_zeros(len(z), 3, z.size(-1))
         rows = torch.cat((prefix[:, -3:], z), 1)
         self.canon[site] = rows[:, -4:].clone()
-        w = block.canon[branch].weight
-        output = z * w[0]
+        w = block.canon[branch].weight.float()
+        output = z.float() * w[0]
         for lag in (1, 2, 3):
-            previous = rows[:, 3 - lag:3 - lag + z.size(1)]
+            previous = rows[:, 3 - lag:3 - lag + z.size(1)].float()
             output = output + torch.where(rel[..., None] >= lag, previous, 0.) * w[lag]
-        return output
+        return output.to(z.dtype)
 
     def _attention(self, block, index, z, rope, mask, value0, value_logits, end):
         c = self.model.c
@@ -122,13 +122,30 @@ class KVCache:
                     if i in c.readers:
                         h = model.semantic[str(i)](h, model.bank, valid, False)[0]
                     streams = streams + (h - before).unsqueeze(-2)
-                    h, controls = block.hc[0](streams)
-                    z = self._conv(block, i, 0, block.pre(h), rel)
+                    bf16_fast = (c.blackwell_triton and ids.is_cuda
+                                 and torch.is_autocast_enabled("cuda")
+                                 and torch.get_autocast_dtype("cuda") == torch.bfloat16)
+                    if c.blackwell_triton and ids.is_cuda and ops.HAS_TRITON:
+                        pre_h, controls = ops.triton_hc_read_rms(
+                            streams, block.hc[0].proj.weight, block.pre.weight, eps=EPS, out_bf16=bf16_fast
+                        )
+                    else:
+                        h, controls = block.hc[0](streams)
+                        pre_h = block.pre(h)
+                    z = self._conv(block, i, 0, pre_h, rel)
                     out, value0 = self._attention(block, i, z, rope, mask, value0, value_logits, end)
                     out = out * block.output_gate(z).sigmoid().unsqueeze(-1)
-                    streams = block.hc[0].write(streams, controls, block.out(out.flatten(2)))
-                    h, controls = block.hc[1](streams)
-                    z = self._conv(block, i, 1, block.post(h), rel)
+                    att_out = block.out(out.flatten(2))
+                    if c.blackwell_triton and ids.is_cuda and ops.HAS_TRITON:
+                        streams, post_h, controls = ops.triton_hc_write_read_rms(
+                            streams, controls, att_out, block.hc[1].proj.weight, block.post.weight,
+                            eps=EPS, out_bf16=bf16_fast,
+                        )
+                    else:
+                        streams = block.hc[0].write(streams, controls, att_out)
+                        h, controls = block.hc[1](streams)
+                        post_h = block.post(h)
+                    z = self._conv(block, i, 1, post_h, rel)
                     delta = block.mlp(z)
                     if block.experts is not None:
                         delta = delta.float() + block.experts(z, valid)[0]

@@ -376,7 +376,7 @@ class TrainingEngine:
         self._pinned_shape = None
         self._pinned_slots = []
         self._pinned_events = []
-        can_prefetch = isinstance(stream, PackedStream)
+        can_prefetch = type(stream) is PackedStream
         self.prefetch_enabled = bool((self.device.type == "cuda" and can_prefetch)
                                      if prefetch is None else (prefetch and can_prefetch))
         self._prefetcher = _BatchPrefetcher() if self.prefetch_enabled else None
@@ -480,7 +480,7 @@ class TrainingEngine:
         prepared = None
         if cached is not None:
             c_step, c_cursor, c_batch, c_after, c_new_shards, c_exc = cached
-            if (c_step == step and isinstance(self.stream, PackedStream)
+            if (c_step == step and type(self.stream) is PackedStream
                     and _stream_cursor(self.stream) == c_cursor):
                 if c_exc is not None:
                     raise c_exc
@@ -516,7 +516,7 @@ class TrainingEngine:
                     dst.add_(src)
         prefetch_meta = None
         if (self._prefetcher is not None and step < self.curriculum.steps
-                and isinstance(self.stream, PackedStream)):
+                and type(self.stream) is PackedStream):
             next_step = step + 1
             next_context = self.curriculum.context(next_step)
             next_batch = self.curriculum.batch_tokens // next_context

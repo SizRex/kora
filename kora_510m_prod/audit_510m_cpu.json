@@ -141,7 +141,7 @@
       "bijective": true,
       "optimizer_matrix_bytes": 2080171368,
       "normuon_row_elements": 537856,
-      "polar_flops_per_step": 9415230095360,
+      "polar_flops_per_step": 9415263518720,
       "v30_base_mini_tensors": 148,
       "v30_joint_mini_tensors": 161,
       "v30_frozen_mini_tensors": 13,
@@ -560,8 +560,8 @@
     "e3_headmuon_zclip4": {
       "status": "PASS",
       "active_ceil": 0.800002,
-      "pointer_v_parity": 7.450580596923828e-09,
-      "pointer_v_split_delta": 0.004507,
+      "pointer_v_parity": 1.4901161193847656e-08,
+      "pointer_v_split_delta": 0.0,
       "muon_nan_guarded": true
     },
     "e4_hashguard_d1": {
@@ -626,10 +626,10 @@
     },
     "resume_fp32": {
       "status": "PASS",
-      "full_step4_loss": 4.686036109924316,
-      "resumed_step4_loss": 4.686036109924316,
+      "full_step4_loss": 4.686178207397461,
+      "resumed_step4_loss": 4.686178207397461,
       "step4_loss_delta": 0.0,
-      "step4_loss_fp32_hex": "4095f402",
+      "step4_loss_fp32_hex": "4095f52c",
       "max_weight_diff": 0.0,
       "reader_gate_ema_diff": 0.0,
       "next_batch_max_diff": 0.0,
@@ -658,10 +658,10 @@
     },
     "resume_joint": {
       "status": "PASS",
-      "full_step4_loss": 6.160747528076172,
-      "resumed_step4_loss": 6.160747528076172,
+      "full_step4_loss": 6.160984039306641,
+      "resumed_step4_loss": 6.160984039306641,
       "step4_loss_delta": 0.0,
-      "step4_loss_fp32_hex": "40c524d8",
+      "step4_loss_fp32_hex": "40c526c8",
       "max_weight_diff": 0.0,
       "reader_gate_ema_diff": 0.0,
       "next_batch_max_diff": 0.0,
@@ -690,10 +690,10 @@
     },
     "resume_consolidated": {
       "status": "PASS",
-      "full_step4_loss": 6.160747528076172,
-      "resumed_step4_loss": 6.160747528076172,
+      "full_step4_loss": 6.160984039306641,
+      "resumed_step4_loss": 6.160984039306641,
       "step4_loss_delta": 0.0,
-      "step4_loss_fp32_hex": "40c524d8",
+      "step4_loss_fp32_hex": "40c526c8",
       "max_weight_diff": 0.0,
       "reader_gate_ema_diff": 0.0,
       "next_batch_max_diff": 0.0,
@@ -809,14 +809,14 @@
     "_optim_math.py": "4acf846a9e830d4a1a8f8544f8e6eaaff2f6c3d22b2af211b7bca88a08eb0b6d",
     "blackwell_flash_copydoc_ce.py": "90803700827276f51df6516befb176b113d61b89c3cd79142f5d5f20b3341240",
     "blackwell_triton_ops.py": "0afc074a1cc5e60f3b26f636fc1fca699ade96263f3802a2795a93c5dc2424c6",
-    "check_510m_cpu.py": "83f1f0044f090e0f5031549255915295393acc4cc0cea0e13b5995505a9fae1d",
+    "check_510m_cpu.py": "9b5f1d819ea54f101e7871e60d0800b6d55f453775cc56c94866edb7b3213c9f",
     "checkpoint_510m.py": "50629f5f4c7ca70452c4159a1340f8667498feed8bc6be65fb072f27e3047c32",
     "config_510m.py": "6b68c5cad5c167aae2690eed0de8343ead9103c03a55a8f8613b970300bb8702",
     "data_pack_510m.py": "998b0e0d241d2a47fb701e372d481f6e2b0878d61941d1c97fc722bff5b149b4",
     "eval_510m.py": "06bcfe660692f510f65091455ed9ecbba32ca69b9540f59d5963796c1930a8ee",
-    "model_510m.py": "2acb121734a3afa95d0119970a183cde1421760f84eb37aebf6f9909df6ed1eb",
-    "optim_510m.py": "fc801d260c379d47d7d34374a3ea30ef504d814d69d34ccbae82d627779bbce0",
+    "model_510m.py": "df21d667bc80294692bc9e235a8cf28f3957be395490c7cb4af3c435c4b5080e",
+    "optim_510m.py": "2409e41389c0e5b6a98d6a7694e4a3b379c7657286d410cef899d1692429d4c2",
     "sigreg_510m.py": "d1ccd7f2da2963a96b8e522b3c843972c488c82a6b8a260f0585b9aa954ee7be",
-    "train_510m_blackwell.py": "8670a3a747179a140da9eb1a777738362657361bd110acac5b53ff7a7c311126"
+    "train_510m_blackwell.py": "29a935198918d002dba7ee2a736c700f9bb7b340eb140908ed956211541bd674"
   }
 }

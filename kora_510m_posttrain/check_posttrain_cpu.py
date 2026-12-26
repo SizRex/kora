@@ -219,6 +219,11 @@ def check_production(root, codec):
         "--holdout", str(root / "heldout"), "--validation", str(root / "validation.jsonl"),
         "--device", "cuda"])
     require(resolve_runtime(cuda_ns) == ("bf16", True, True), "CUDA defaults must enable BF16, Triton, checkpointing")
+    s4_cuda_ns = rl.parser().parse_args([
+        "--init", str(root / "stage3"), "--out", str(root / "tmp_s4_cuda"),
+        "--tokenizer", str(root / "mini.json"), "--train", str(root / "stage4.jsonl"),
+        "--holdout", str(root / "heldout"), "--device", "cuda"])
+    require(resolve_runtime(s4_cuda_ns) == ("fp32", True, True), "Stage 4 CUDA auto default must use exact FP32 replay")
     cpu_ns = options(root, "stage2")
     require(resolve_runtime(cpu_ns) == ("fp32", False, False), "CPU defaults must stay deterministic FP32")
     bad_cpu = options(root, "stage2", extra=["--precision", "bf16"])

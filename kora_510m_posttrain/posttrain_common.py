@@ -79,7 +79,12 @@ def resolve_runtime(args, *, default_checkpoint=True):
     device = getattr(args, "device", "cpu")
     precision = getattr(args, "precision", "auto")
     if precision == "auto":
-        precision = "bf16" if device == "cuda" else "fp32"
+        # Stage 4 enforces exact discrete MoE/SemBank rollout-to-replay parity (0 route flips,
+        # <1e-4 logp diff); IEEE FP32 (allow_tf32=False) guarantees 0/7824 route flips at 13.5 GiB.
+        if getattr(args, "stage", None) == "stage4":
+            precision = "fp32"
+        else:
+            precision = "bf16" if device == "cuda" else "fp32"
     if device == "cpu" and precision != "fp32":
         raise ValueError("BF16 precision requires --device cuda")
     triton_flag = getattr(args, "blackwell_triton", None)

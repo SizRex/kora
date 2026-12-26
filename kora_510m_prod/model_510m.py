@@ -592,7 +592,7 @@ class SkipHashEngram(nn.Module):
         self.register_buffer("drop_buf", torch.tensor(c.dropout), persistent=False)
 
     def forward(self, a, b, x):
-        if x.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton:
+        if x.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton and self.training:
             id0, id1 = _compiled_ops()[10](a, b, x, self.c.bi, self.c.tri)
             features = [self.tables[0](id0).flatten(-2), self.tables[1](id1).flatten(-2)]
         else:
@@ -699,13 +699,15 @@ class Semantic(nn.Module):
                     self.gate.weight, self.gate.bias, self.b1, self.b2, self.offset,
                     bank.k1, bank.k2, bank.u, bank.values.weight,
                 )
+            bf16_shortlist = (torch.is_autocast_enabled("cuda")
+                              and torch.get_autocast_dtype("cuda") == torch.bfloat16)
             return _semantic_body_4key(
                 h, valid, self.pre.weight, self.query.weight, self.log_tau,
                 self.read.weight, self.out.weight, out_s,
                 self.gate.weight, self.gate.bias, self.b1, self.b2, self.offset,
                 bank.k1, bank.k2, bank.u, bank.values.weight,
                 self.c.sem_heads, self.c.sem_side, self.c.sem_key, self.c.sem_lambda,
-                bool(collect_sig), bool(use_shadow), True,
+                bool(collect_sig), bool(use_shadow), bf16_shortlist,
             )
         with torch.autocast(h.device.type, enabled=False):
             z = self.pre(h.float())
@@ -735,7 +737,11 @@ def routed_values(x, ids, up, down, fast, *, up_shadow=None, down_shadow=None, s
     e = up.size(0)
     flat = ids.flatten()
     use_shadow = up_shadow is not None and down_shadow is not None and _use_bf16_shadow(x, up_shadow)
-    if fast and x.is_cuda:
+    dtype = torch.get_autocast_dtype("cuda") if (x.is_cuda and torch.is_autocast_enabled("cuda")) else x.dtype
+    allow_fast_moe = fast and x.is_cuda and (
+        use_shadow or dtype == torch.bfloat16 or torch.backends.cuda.matmul.allow_tf32
+    )
+    if allow_fast_moe:
         counts = torch.zeros(e, device=x.device, dtype=torch.int32)
         counts.scatter_add_(0, flat, torch.ones_like(flat, dtype=torch.int32))
         order = flat.argsort(stable=True)
@@ -746,7 +752,6 @@ def routed_values(x, ids, up, down, fast, *, up_shadow=None, down_shadow=None, s
             r_bf = rows if rows.dtype == torch.bfloat16 else rows.to(torch.bfloat16)
             outputs = ops.grouped_relu2(r_bf, counts, up_w, down_w, pre_transposed=shadow_transposed)
         else:
-            dtype = torch.get_autocast_dtype("cuda") if torch.is_autocast_enabled("cuda") else x.dtype
             outputs = ops.grouped_relu2(rows.to(dtype), counts, up.to(dtype), down.to(dtype))
         unsorted = torch.empty_like(outputs).index_copy_(0, order, outputs)
         return unsorted.view(len(x), 2, -1)
@@ -808,7 +813,7 @@ class RoutedExperts(nn.Module):
     def forward(self, z, valid):
         rows = z.flatten(0, 1)
         with torch.autocast(z.device.type, enabled=False):
-            if self.fast and z.is_cuda and ops.HAS_TRITON:
+            if self.fast and z.is_cuda and ops.HAS_TRITON and self.training and not self.router._forward_hooks:
                 ids, probs, counts = _compiled_ops()[7](rows, self.router.weight, self.bias, valid)
             else:
                 logits = self.router(rows.float())
@@ -825,7 +830,7 @@ class RoutedExperts(nn.Module):
             down_shadow=getattr(self, "_shadow_down", None),
             shadow_transposed=bool(getattr(self, "_shadow_transposed", False)),
         )
-        if self.fast and z.is_cuda and ops.HAS_TRITON:
+        if self.fast and z.is_cuda and ops.HAS_TRITON and self.training:
             routed = _compiled_ops()[4](probs, values)
         else:
             routed = 2*(probs[..., None]*values.float()).sum(1)
@@ -850,7 +855,7 @@ class Transformer(nn.Module):
         c = self.c
         q = _shadow_linear(z, self.q.weight, getattr(self.q, "_shadow_w", None)).unflatten(-1, (c.heads, c.head))
         k, v = _shadow_linear(z, self.kv.weight, getattr(self.kv, "_shadow_w", None)).unflatten(-1, (2, c.kv, c.head)).unbind(2)
-        if c.blackwell_triton and z.is_cuda and ops.HAS_TRITON:
+        if c.blackwell_triton and z.is_cuda and ops.HAS_TRITON and self.training and z.numel() >= 1024 * c.d:
             q, k, v, value0 = _compiled_ops()[0](
                 q, k, v, self.qn.weight, self.kn.weight, rope, value0, value_logits
             )
@@ -876,7 +881,10 @@ class Transformer(nn.Module):
 
     def mlp(self, z):
         u = _shadow_linear(z, self.up.weight, getattr(self.up, "_shadow_w", None))
-        act = _compiled_ops()[1](u) if (self.c.blackwell_triton and z.is_cuda and ops.HAS_TRITON) else F.relu(u).square()
+        act = (_compiled_ops()[1](u)
+               if (self.c.blackwell_triton and z.is_cuda and ops.HAS_TRITON
+                   and self.training and z.numel() >= 1024 * self.c.d)
+               else F.relu(u).square())
         return _shadow_linear(act, self.down.weight, getattr(self.down, "_shadow_w", None))
 
     def forward(self, h, rope, layout):
@@ -899,7 +907,8 @@ class Block(Transformer):
                      and torch.is_autocast_enabled("cuda")
                      and torch.get_autocast_dtype("cuda") == torch.bfloat16)
         if (self.c.blackwell_triton and x.is_cuda and ops.HAS_TRITON
-                and self.training and run is not None and run != "causal"):
+                and self.training and run is not None and run != "causal"
+                and not (self.experts is not None and self.experts.router._forward_hooks)):
             q_s = getattr(self.q, "_shadow_w", None)
             kv_s = getattr(self.kv, "_shadow_w", None)
             og_s = getattr(self.output_gate, "_shadow_w", None)
@@ -942,7 +951,7 @@ class Block(Transformer):
         z = self.canon[0](pre_h, rel)
         a, value0 = self.attention(z, rope, layout, value0, value_logits)
         g = _shadow_linear(z, self.output_gate.weight, getattr(self.output_gate, "_shadow_w", None))
-        a = _compiled_ops()[2](a, g) if (bf16_fast and ops.HAS_TRITON) else a * g.sigmoid().unsqueeze(-1)
+        a = _compiled_ops()[2](a, g) if (bf16_fast and ops.HAS_TRITON and self.training) else a * g.sigmoid().unsqueeze(-1)
         att_out = _shadow_linear(a.flatten(2), self.out.weight, getattr(self.out, "_shadow_w", None))
         if self.c.blackwell_triton and x.is_cuda and ops.HAS_TRITON:
             x, post_h, controls = ops.triton_hc_write_read_rms(
@@ -1220,14 +1229,15 @@ class Kora510M(nn.Module):
         collect_sem = (self.training and not self.mtp_only
                        and c.sigreg in ("sem", "both", "e2", "e2_depth"))
         fast_stream = c.blackwell_triton and x.is_cuda and ops.HAS_TRITON
+        compile_stream = fast_stream and self.training
         for i, block in enumerate(self.layers):
-            if fast_stream:
+            if compile_stream:
                 before = h = _compiled_ops()[8](streams)
             else:
                 x0, x1 = streams.unbind(-2)
                 before = h = 0.6*x0 + 0.4*x1
             if i % c.depth_stride == 0:
-                anchors.append(_compiled_ops()[11](h) if fast_stream else F.rms_norm(h.float(), (c.d,), eps=EPS))
+                anchors.append(_compiled_ops()[11](h) if compile_stream else F.rms_norm(h.float(), (c.d,), eps=EPS))
                 if not fast_stream:
                     anchor_bank = torch.stack(anchors, -2)
             value_logits = None
@@ -1246,7 +1256,7 @@ class Kora510M(nn.Module):
                 if collect_sem:
                     sig_queries.append(sq)
             if h is not before:
-                streams = _compiled_ops()[9](streams, h, before) if fast_stream else streams + (h-before).unsqueeze(-2)
+                streams = _compiled_ops()[9](streams, h, before) if compile_stream else streams + (h-before).unsqueeze(-2)
             args = streams, rope, layout, rel, valid, value0, value_logits
             if (c.checkpoint_blocks and torch.is_grad_enabled() and not self.mtp_only
                     and self.emb.weight.requires_grad):
@@ -1256,9 +1266,9 @@ class Kora510M(nn.Module):
                 streams, value0, counts = block(*args)
             if counts is not None:
                 routes.append(counts)
-        if fast_stream:
-            if taps or c.sigreg in ("depth", "both", "e2_depth"):
-                anchor_bank = torch.stack(anchors, -2)
+        if fast_stream and (taps or c.sigreg in ("depth", "both", "e2_depth")):
+            anchor_bank = torch.stack(anchors, -2)
+        if compile_stream:
             h = _compiled_ops()[13](
                 streams, anchors[1], anchors[2], anchors[3],
                 self.backout_beta, self.backout_lam, self.final.weight,
@@ -1267,7 +1277,12 @@ class Kora510M(nn.Module):
             x0, x1 = streams.unbind(-2)
             h = self.backout_beta*x0 + (1-self.backout_beta)*x1
             rho = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
-            h = self.final(h - rho*(self.backout_lam[:, None]*anchor_bank[..., 1:4, :]).sum(-2))
+            if fast_stream:
+                h = self.final(h - rho*(self.backout_lam[0]*anchors[1]
+                                        + self.backout_lam[1]*anchors[2]
+                                        + self.backout_lam[2]*anchors[3]))
+            else:
+                h = self.final(h - rho*(self.backout_lam[:, None]*anchor_bank[..., 1:4, :]).sum(-2))
         valid_f = valid.float()
         info = dict(rel=rel, docs=docs, prev2=a, prev=b, moe_counts=torch.stack(routes),
                     sem_counts=torch.stack(semantic), gates=torch.stack([g.mean() for g in gates]),

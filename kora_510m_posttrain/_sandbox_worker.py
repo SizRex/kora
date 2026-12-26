@@ -124,14 +124,8 @@ def environment():
 
 def linux_limits():
     import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
-    resource.setrlimit(resource.RLIMIT_AS, (384 << 20, 384 << 20))
-    resource.setrlimit(resource.RLIMIT_CPU, (4, 4))
-    resource.setrlimit(resource.RLIMIT_NOFILE, (16, 16))
+    # Load shared libraries and build the seccomp filter before tightening FD/AS limits.
     libc = ctypes.CDLL(None, use_errno=True)
-    if libc.prctl(1, 9, 0, 0, 0) or libc.prctl(38, 1, 0, 0, 0):
-        raise OSError("prctl")
     lib = ctypes.CDLL("libseccomp.so.2", use_errno=True)
     lib.seccomp_init.argtypes = [ctypes.c_uint32]
     lib.seccomp_init.restype = ctypes.c_void_p
@@ -139,17 +133,26 @@ def linux_limits():
     lib.seccomp_syscall_resolve_name.restype = ctypes.c_int
     lib.seccomp_rule_add.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint]
     lib.seccomp_load.argtypes = [ctypes.c_void_p]
-    ctx = lib.seccomp_init(0x80000000)  # SCMP_ACT_KILL_PROCESS
+    # Prefer SCMP_ACT_KILL_PROCESS (0x80000000); fall back to SCMP_ACT_KILL_THREAD (0x00000000)
+    # on container kernels (e.g., gVisor) where KILL_PROCESS is unavailable (worker is single-threaded).
+    ctx = lib.seccomp_init(0x80000000) or lib.seccomp_init(0x00000000)
     if not ctx:
-        raise OSError("seccomp_init")
+        raise OSError(ctypes.get_errno(), "seccomp_init")
     for name in ("read write close exit exit_group brk mmap mremap munmap mprotect madvise futex "
                  "rt_sigreturn rt_sigaction rt_sigprocmask sigaltstack clock_gettime gettimeofday "
                  "getpid gettid getrandom sched_yield fstat lseek").split():
         number = lib.seccomp_syscall_resolve_name(name.encode())
         if number >= 0 and lib.seccomp_rule_add(ctx, 0x7fff0000, number, 0) != 0:
-            raise OSError("seccomp_rule_add")
+            raise OSError(ctypes.get_errno(), "seccomp_rule_add")
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_AS, (384 << 20, 384 << 20))
+    resource.setrlimit(resource.RLIMIT_CPU, (4, 4))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (16, 16))
+    if libc.prctl(1, 9, 0, 0, 0) or libc.prctl(38, 1, 0, 0, 0):
+        raise OSError(ctypes.get_errno(), "prctl")
     if lib.seccomp_load(ctx) != 0:
-        raise OSError("seccomp_load")
+        raise OSError(ctypes.get_errno(), "seccomp_load")
 
 
 DENY_NAMES = frozenset((
