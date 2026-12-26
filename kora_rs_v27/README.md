@@ -9,6 +9,12 @@ A CPU-only Rust engine for Kora v2.7 sparse mixture-of-experts checkpoints. It i
 
 Counts follow the training convention of subtracting inactive experts only and exclude optional draft heads. All 510M performance measurements use deterministic synthetic weights. They do not measure language quality.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/kora_rs_decoder_speculative_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../docs/diagrams/kora_rs_decoder_speculative_light.svg">
+  <img alt="Native Rust CPU decoder kora-rs-v27 zero-allocation AVX-512 sparse MoE decode pipeline and KoraFlash lossless 2-slot masked verification with 4th temporary Canon lag slot rollback" src="../docs/diagrams/kora_rs_decoder_speculative_light.svg">
+</picture>
+
 ## Quick start
 
 Use a little-endian 64-bit machine and Rust 1.89 or later. The Windows build links the MSVC runtime statically. The audit remaps source paths before compiling the distributable binary. Commands below use the Windows executable. Omit the `.exe` extension on Linux.

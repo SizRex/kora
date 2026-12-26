@@ -150,6 +150,36 @@ The design combines five components. The architecture changes were evaluated at 
   - *Disjoint ZClip* treats route and trunk gradients separately. D4 clipping adds no explicit host readback. The B6×A2 training loop retains nine explicit synchronizations per update and reads metrics.
 - **Planned KoraFlash drafter.** The G4 proxy measured 11.7–12.8% higher throughput without joint MTP. A proposed 6.89M-parameter drafter would propose 2–8 tokens for parallel verification with rollback ([specification](docs/kora_v2_koraflash_spec.md)).
 
+### Inside a Kora v3.0 sparse decoder block
+
+Every routed layer processes two parallel residual streams (`Stream 0` local/syntax and `Stream 1` deep/semantic) through Sinkhorn-exact `mHC2` mixing, 4-tap BOS-reset `CanonConv`, gated GQA with `QK-Norm`, 50% `Partial RoPE` and `V0` value residuals, a parallel shared + Top-2 sparse `ReLU²` MoE branch, and a stride-3 `DepthRoute` / `DepthBackout` bus:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v30_decoder_block_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v30_decoder_block_light.svg">
+  <img alt="Inside one Kora v3.0 sparse decoder block: two-stream mHC2 residual rails, 4-tap BOS-reset CanonConv, GQA with QK-Norm, 50% Partial RoPE, V0 value residual and OutputGate, parallel shared ReLU-squared FFN plus Top-2 sparse MoE, and stride-3 DepthRoute with DepthBackout" src="docs/diagrams/kora_v30_decoder_block_light.svg">
+</picture>
+
+### How Tri-Memory works across three timescales
+
+Kora splits memory into three orthogonal mechanisms so sparse MoE capacity focuses on reasoning rather than rote memorization: `O(1)` hashed n-grams (`SkipHashEngram`), shared Cartesian product-key memory (`SharedSemBank`, cured to `64/64` active keys in v3.0), and document-scoped pointer copying (`DualCopyDoc` with detached `ConfidenceGuard`):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_tri_memory_mechanics_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_tri_memory_mechanics_light.svg">
+  <img alt="How Kora Tri-Memory works across three orthogonal timescales: O(1) SkipHashEngram n-gram hashing, SharedSemBank LatinXOR product-key semantic memory cured to 64 of 64 active keys, and DualCopyDoc pointer-generator copying with detached ConfidenceGuard merged via P(y) = (1 - lambda) P_vocab + lambda P_copy" src="docs/diagrams/kora_tri_memory_mechanics_light.svg">
+</picture>
+
+### How Kora v3.0-E trains at zero inference cost
+
+The four interacting Kora v3.0-E training controllers cure semantic key collapse, remove `mHC2` ceiling saturation, and eliminate late-tail erosion during optimization — then disappear cleanly at export, leaving an identical `KORA2` binary with zero inference overhead:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v30_training_dynamics_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v30_training_dynamics_light.svg">
+  <img alt="How Kora v3.0-E achieves multi-seed quality gains at zero inference cost: four interacting training-time controllers form a super-additive optimization loop (-0.00344 BPB synergy) and drop away cleanly across the export boundary into an identical KORA2 inference binary" src="docs/diagrams/kora_v30_training_dynamics_light.svg">
+</picture>
+
 See the [architecture freeze and proxy budgets](docs/kora_v2_architecture_freeze.md), [Blackwell 510M pretrainer (`28/28` CPU PASS)](kora_510m_prod/README_510M.md), [510M post-training pipeline (`9/9` CPU PASS)](kora_510m_posttrain/README_POSTTRAIN.md), [Kora v3.0 arena (`15/15` CPU PASS)](kora_v30/README.md), and [ROCm reproduction guide](kora_v27/README.md).
 
 ## Kora-150M: shipped weights (Kora v1)
@@ -253,6 +283,12 @@ The [kora-rs README](kora_rs/README.md) documents the CLI and HTTP API; the [nat
 ### `kora-rs-v27`: sparse-MoE CPU engine (Phase 2)
 
 [`kora-rs-v27`](kora_rs_v27/README.md) is a standalone `1.51 MB` (`1,515,008`-byte) pure-Rust CPU engine for Kora v2.5–v3.0 sparse-MoE `KORA2` images with AVX-512F/BW, AVX2/FMA and scalar kernels, zero heap allocations inside decode loops, a native ByteLevel BPE tokenizer (`510/510` exact Hugging Face match), an OpenAI-compatible HTTP/SSE server, and one-proposal `KoraFlash --spec` verification.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_rs_decoder_speculative_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_rs_decoder_speculative_light.svg">
+  <img alt="Native Rust CPU decoder kora-rs-v27 zero-allocation AVX-512 sparse MoE decode pipeline (B1 fused Shared plus Top-2 MoE and B8-B32 expert-grouped dispatch) and KoraFlash lossless 2-slot masked verification island with 4th temporary Canon lag slot rollback" src="docs/diagrams/kora_rs_decoder_speculative_light.svg">
+</picture>
 
 | Model (Ryzen 7 9800X3D, AVX-512, 6 threads) | Storage | Greedy B1 (tok/s) | Prefill B1 (tok/s) | B8 / B16 / B32 (tok/s) | Peak RSS (B1) |
 |---|---|---:|---:|---:|---:|

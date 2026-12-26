@@ -10,8 +10,12 @@ Figures written next to this script:
     kora_v27_architecture_{light,dark}.svg Kora v2.7 flagship Sparse MoE architecture & Wave 11 stack
     kora_v27_benchmarks_{light,dark}.svg   Kora v2.7 256 MiB ladder, curves, lifts & GPU engines
     kora_v27_wave11_bridge_{light,dark}.svg Wave 11 contrasts, bank replacement and 16 comparisons
-    kora_v30_benchmarks_{light,dark}.svg   Kora v3.0 two-seed replication, synergy, domain wins & engines
-    kora_block_anatomy_{light,dark}.svg    One decoder layer: Standard Transformer vs Kora v2 sparse MoE
+    kora_v30_benchmarks_{light,dark}.svg           Kora v3.0 two-seed replication, synergy, domain wins & engines
+    kora_v30_decoder_block_{light,dark}.svg        Inside one Kora v3.0 sparse decoder block (mHC2, CanonConv, GQA, MoE, DepthRoute)
+    kora_tri_memory_mechanics_{light,dark}.svg     Tri-Memory mechanics (SkipHashEngram, LatinXOR SemBank, DualCopyDoc)
+    kora_v30_training_dynamics_{light,dark}.svg    Kora v3.0-E zero-inference-cost training loop and export boundary
+    kora_rs_decoder_speculative_{light,dark}.svg   Native Rust CPU decoder (kora-rs-v27) & KoraFlash lossless speculation
+    kora_block_anatomy_{light,dark}.svg            One decoder layer: Standard Transformer vs Kora v2 sparse MoE
     kora_vs_transformer_{light,dark}.svg   60.31M-active head-to-head at 131.8M tokens
     kora_learning_curves_{light,dark}.svg  Validation BPB vs tokens and vs GPU wall-clock time
 
@@ -34,7 +38,7 @@ the two themes and their published bytes. The write mode validates data and
 layout before publishing regenerated figures.
 
 Usage:
-    python render_diagrams.py --write    explicitly regenerate the 22 SVGs
+    python render_diagrams.py --write    explicitly regenerate the 30 SVGs
     python render_diagrams.py --verify   check data and published SVGs without writing
 """
 
@@ -3444,6 +3448,32 @@ def build_v30_benchmarks(theme: str) -> str:
     return s.render()
 
 
+def _build_arch_core(fn_name):
+    def _builder(theme):
+        if str(OUT) not in sys.path:
+            sys.path.insert(0, str(OUT))
+        import _arch_core_svgs
+        return getattr(_arch_core_svgs, fn_name)(theme, Svg)
+    return _builder
+
+
+def _build_arch_systems(fn_name):
+    def _builder(theme):
+        if str(OUT) not in sys.path:
+            sys.path.insert(0, str(OUT))
+        import _arch_systems_svgs
+        return getattr(_arch_systems_svgs, fn_name)(theme, Svg)
+    return _builder
+
+
+FIGURES_V30_MECHANICS = (
+    "kora_v30_decoder_block",
+    "kora_tri_memory_mechanics",
+    "kora_v30_training_dynamics",
+    "kora_rs_decoder_speculative",
+)
+
+
 FIGURES = {
     "kora_architecture": build_architecture,
     "kora_v1_architecture": build_v1_architecture,
@@ -3453,6 +3483,10 @@ FIGURES = {
     "kora_v27_benchmarks": build_v27_benchmarks,
     "kora_v27_wave11_bridge": build_v27_wave11_bridge,
     "kora_v30_benchmarks": build_v30_benchmarks,
+    "kora_v30_decoder_block": _build_arch_core("build_v30_decoder_block"),
+    "kora_tri_memory_mechanics": _build_arch_core("build_tri_memory_mechanics"),
+    "kora_v30_training_dynamics": _build_arch_systems("build_v30_training_dynamics"),
+    "kora_rs_decoder_speculative": _build_arch_systems("build_kora_rs_decoder_speculative"),
     "kora_block_anatomy": build_block_anatomy,
     "kora_vs_transformer": build_vs_transformer,
     "kora_learning_curves": build_learning_curves,
@@ -3516,7 +3550,7 @@ def inspect_svg(name, theme, source):
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):
             raise LayoutError(f"{name}: missing or mismatched label {needle!r}")
-    if name == "kora_v30_benchmarks":
+    if name in ("kora_v30_benchmarks", *FIGURES_V30_MECHANICS):
         text_blobs = ["".join(e.itertext()) for e in root.iter()
                       if e.tag.rsplit("}", 1)[-1] in ("title", "desc", "text")]
         for blob in text_blobs:
@@ -3526,23 +3560,24 @@ def inspect_svg(name, theme, source):
                 raise LayoutError(f"{name}: local drive path disallowed in {blob!r}")
             if re.search(r"(?<![A-Za-z0-9_.])(?:[edv][1-5]|j3)(?![A-Za-z0-9_.])", blob, re.I):
                 raise LayoutError(f"{name}: internal flag code disallowed in {blob!r}")
-        boxes = []
-        for el in root.iter():
-            if el.tag.rsplit("}", 1)[-1] != "text":
-                continue
-            txt = "".join(el.itertext())
-            sz = float(el.get("font-size"))
-            wt = int(el.get("font-weight", 400))
-            w = text_width(txt, sz, wt)
-            x = float(el.get("x"))
-            y = float(el.get("y"))
-            anc = el.get("text-anchor", "start")
-            x0 = x - w if anc == "end" else (x - w / 2 if anc == "middle" else x)
-            boxes.append((x0, y - 0.78 * sz, x0 + w, y + 0.22 * sz, txt))
-        for idx, (ax0, ay0, ax1, ay1, atxt) in enumerate(boxes):
-            for bx0, by0, bx1, by1, btxt in boxes[idx + 1:]:
-                if ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1:
-                    raise LayoutError(f"{name}_{theme}: text overlap {atxt!r} vs {btxt!r}")
+        if name == "kora_v30_benchmarks":
+            boxes = []
+            for el in root.iter():
+                if el.tag.rsplit("}", 1)[-1] != "text":
+                    continue
+                txt = "".join(el.itertext())
+                sz = float(el.get("font-size"))
+                wt = int(el.get("font-weight", 400))
+                w = text_width(txt, sz, wt)
+                x = float(el.get("x"))
+                y = float(el.get("y"))
+                anc = el.get("text-anchor", "start")
+                x0 = x - w if anc == "end" else (x - w / 2 if anc == "middle" else x)
+                boxes.append((x0, y - 0.78 * sz, x0 + w, y + 0.22 * sz, txt))
+            for idx, (ax0, ay0, ax1, ay1, atxt) in enumerate(boxes):
+                for bx0, by0, bx1, by1, btxt in boxes[idx + 1:]:
+                    if ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1:
+                        raise LayoutError(f"{name}_{theme}: text overlap {atxt!r} vs {btxt!r}")
     if name == "kora_v27_wave11_bridge":
         for key, label, category in WAVE11_TORNADO:
             i = labels.index(label)
