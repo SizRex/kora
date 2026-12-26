@@ -33,7 +33,7 @@ Resource controls are pair-specific. Check stored and active parameters, the mai
 | Kora v2.6 (wave 10) | [Architecture ideas](kora_v26_architecture_ideas.md) | P1–P5 on top of the Kora v2.5 champion | None |
 | Kora v2.6 (wave 10) | [Iso-cost architecture ideas](kora_v26_neon_ideas.md) | Q1–Q5, architecture changes with matched parameter counts and nonincreasing counted matrix FLOPs | None |
 | Kora v2.6 (wave 10) | [Training-dynamics ideas](kora_v26_dynamics_ideas.md) | J1–J5, zero-inference-cost schedule and optimizer changes | Tail polish (J3) |
-| Kora v2.7 (wave 11) | [Training-dynamics blueprint](kora_v27_wave11_hydrogen_ideas.md) | D1–D5, fixes for failures found in a checkpoint autopsy | Soft-centered Sinkhorn, bounded control taper, monotonic tail polish with capped SWA, zero-sync ZClip (D1–D4) |
+| Kora v2.7 (wave 11) | [Training-dynamics blueprint](kora_v27_wave11_hydrogen_ideas.md) | D1–D5, fixes for failures found in a checkpoint autopsy | Soft-centered Sinkhorn, bounded control taper, monotonic tail polish with capped SWA, device-resident ZClip (D1–D4) |
 | Kora v2.7 (wave 11) | [Architecture challengers](kora_v27_wave11_neon_ideas.md) | Z1–Z5, iso-cost architecture changes | None |
 | Kora v2.7 (wave 11) | [Checkpoint-probe challengers](kora_v27_wave11_opus_ideas.md) | W1–W5, from a CPU probe of the 256 MiB checkpoints | None; W1 became the SharedSemBank swap test |
 

@@ -293,7 +293,12 @@ def engine_hash():
     dream = ROOT.parents[1] / "kora_v25"
     paths.extend(sorted(dream.glob("v11_*.py")))
     paths.extend((dream / "v25_arms.py", dream / "v25_optim.py"))
-    return sha(json.dumps({p.name: sha(p.read_bytes()) for p in paths}, sort_keys=True).encode())
+    return sha(
+        json.dumps(
+            {p.name: sha(p.read_bytes().replace(b"\r\n", b"\n")) for p in paths},
+            sort_keys=True,
+        ).encode()
+    )
 
 
 def build_id():

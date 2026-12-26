@@ -146,7 +146,7 @@ def qualify(exe, models, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--models", type=Path, default=TARGET/"step10")
-    parser.add_argument("--exe", type=Path, default=ROOT/"bin/windows-x86_64/kora-rs-vulkan.exe")
+    parser.add_argument("--exe", type=Path, default=ROOT/"target/release/kora-rs.exe")
     parser.add_argument("--before", type=Path)
     parser.add_argument("--formats", nargs="+", default=audit.MODES)
     parser.add_argument("--cases", nargs="+", default=[c[0] for c in WORK])

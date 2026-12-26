@@ -2355,7 +2355,7 @@ def build_v27_architecture(theme: str) -> str:
     s = Svg("v27arch", W, H, theme, title,
             "Proposed Kora v2.7 sparse architecture. The headline metrics are from the smaller RX arena. Tri-Memory "
             "includes SkipHash Engram, SharedSemBank XOR and Dual CopyDoc with "
-            "Flash), Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, "
+            "Flash, Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, "
             "DepthBackout), Right Output & Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, "
             "plus small-arena training changes and separate engine microbenchmarks.")
     c = s.c

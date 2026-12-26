@@ -50,7 +50,7 @@ class ResumeTests(unittest.TestCase):
         cls.ids = {k: [f"{k}-{i}" for i in range(len(x))] for k, x in cls.counts.items()}
 
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(dir=ROOT)
+        directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name)
         self.args = SimpleNamespace(arms=[BASE, WINNER], base_key=None, paired=True, import_base_from=None,

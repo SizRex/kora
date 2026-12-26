@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="740" viewBox="0 0 1000 740" role="img" aria-labelledby="v27arch-t v27arch-d">
 <title id="v27arch-t">Kora v2.7 Architecture</title>
-<desc id="v27arch-d">Proposed Kora v2.7 sparse architecture. The headline metrics are from the smaller RX arena. Tri-Memory includes SkipHash Engram, SharedSemBank XOR and Dual CopyDoc with Flash), Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, DepthBackout), Right Output &amp; Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, plus small-arena training changes and separate engine microbenchmarks.</desc>
+<desc id="v27arch-d">Proposed Kora v2.7 sparse architecture. The headline metrics are from the smaller RX arena. Tri-Memory includes SkipHash Engram, SharedSemBank XOR and Dual CopyDoc with Flash, Center 14L Sparse MoE Trunk (Dense Prelude L0-L1, 12x Sparse ReLU-squared MoE L2-L13, DepthBackout), Right Output &amp; Calibrated Mix, DepthRoute checkpoints and dashed KoraFlash sidecar, plus small-arena training changes and separate engine microbenchmarks.</desc>
 <defs>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
 <marker id="v27arch-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>

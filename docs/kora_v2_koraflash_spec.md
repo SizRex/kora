@@ -61,7 +61,7 @@ The primary [Vulkan audit](../kora_rs/audit_vulkan.json) uses the `benchmarks` s
 | Q8 | 430.07 | 1,249.42 | 1,079.03 | 14,433.05 | 183.64 | 189.81 | 219.49 |
 | Q4_0 | 537.03 | 1,447.23 | 1,195.92 | 14,363.99 | 102.36 | 108.53 | 138.24 |
 
-The synthetic MTP accepted **0/567** offered tokens across formats. Its slowdown is a real warning about unproductive proposals. The B32 numbers describe 32 independent lanes. They cannot be applied to a single sequence. The earlier CPU audit (`../kora_rs/audit_step10.json`) gives B32 aggregate 946.58 Q8 and 1,113.92 Q4_0 tok/s with AVX-512, useful for bounding sustained small-matrix work.
+The synthetic MTP accepted **0/567** offered tokens across formats. Its slowdown is a real warning about unproductive proposals. The B32 numbers describe 32 independent lanes. They cannot be applied to a single sequence. The earlier CPU audit (`../benchmarks/kora_rs_step10_cpu.json`) gives B32 aggregate 946.58 Q8 and 1,113.92 Q4_0 tok/s with AVX-512, useful for bounding sustained small-matrix work.
 
 ## 2. DepthRoute decision and the feature interface
 
@@ -407,7 +407,7 @@ cycle_ms      = verify_ms + draft_ms
 output_tok_s  = 1000*m/cycle_ms
 ```
 
-For CPU and Vulkan anchor H1 to the measured same-format KORA1 B1 median v. From its shape (`../kora_rs/audit_step10.json`), remove the draft and lookup tables, leaving 146,899,236 working weights. The corresponding proxy is `B_old=P(146817024,164544)+4*82212+40*(16*2048+512)+0.75 MiB`, using about 40 prefix tokens and FP32 KV. This gives 149.922 MB Q8 and 85.031 MB Q4_0. Effective end-to-end traffic rates are 187.3/123.1 GB/s on Vulkan and 64.5/45.7 GB/s on CPU. Fit `H1=1000/v-B_old/(1e6*BW)+delta`. Delta is the assumed extra MoE and state handling time. One observed point cannot identify bandwidth and overhead independently. The Vulkan B32 dense rate times roughly 0.30 GFLOP/token implies about 4.3 TFLOP/s useful work. The CPU B32 equivalent is about 0.28/0.33 TFLOP/s. These motivate the assumed ceilings below. For CUDA set H1=delta directly.
+For CPU and Vulkan anchor H1 to the measured same-format KORA1 B1 median v. From its shape (`../benchmarks/kora_rs_step10_cpu.json`), remove the draft and lookup tables, leaving 146,899,236 working weights. The corresponding proxy is `B_old=P(146817024,164544)+4*82212+40*(16*2048+512)+0.75 MiB`, using about 40 prefix tokens and FP32 KV. This gives 149.922 MB Q8 and 85.031 MB Q4_0. Effective end-to-end traffic rates are 187.3/123.1 GB/s on Vulkan and 64.5/45.7 GB/s on CPU. Fit `H1=1000/v-B_old/(1e6*BW)+delta`. Delta is the assumed extra MoE and state handling time. One observed point cannot identify bandwidth and overhead independently. The Vulkan B32 dense rate times roughly 0.30 GFLOP/token implies about 4.3 TFLOP/s useful work. The CPU B32 equivalent is about 0.28/0.33 TFLOP/s. These motivate the assumed ceilings below. For CUDA set H1=delta directly.
 
 | Path | Effective GB/s | Effective TFLOP/s | H1 ms | Delta ms | h_row ms | h_draft ms | rho_mem |
 |---|---:|---:|---:|---:|---:|---:|---:|

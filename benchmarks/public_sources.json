@@ -51,7 +51,7 @@
     "historical_engine_sha256": "a10515e23ffbaede6237e9db7241e6ef077600b059fd0f7665ebf11f38247702",
     "portable_object_sha256": "ed9c221aef0193fc2765b9433e3c8ad522066c8539f934313dd6489d7eeff778",
     "public_build_id": "c96c7704440e9fea23eebb04bb0639dcb5a070942745d59cb437b400a038c8b5",
-    "public_engine_sha256": "c64b821d432894d4a8729e6125751611f093c010f6cfa55ca4345302b68fad0a",
+    "public_engine_sha256": "5772a0e70e7681b50426d5fb551aee396738707b5cc1162be54a448fe4da2098",
     "public_sources": {
       "attention_pass3.py": "0bb2e46cd7d1753e1927d2ea4c4a09ac4fd419509f817fa1e84437574398ee58",
       "audit_pass3.py": "a8388837558324b1d75e25fa2e843eec708def00aaf9facfa84c22b6377cea95",
@@ -66,7 +66,7 @@
       "replay_pass3.py": "dd00e3e8549fe02c77d4a9c11c5b1727d14f54f00ee330c714d5c7f986602d32",
       "rocm_copy_pass3.py": "7682ad3c70ed867a6c8e0b1db99b02e99dd9dba91b311f910d80200d425eeade",
       "rocm_fast_pass3.py": "08441e6630ab3595d0f3c361331bac56dad3d19d3355198520bdecdc634cce65",
-      "rocm_kernels_pass3.py": "cd55f9ab184808accce5a6fc7798ac9ee5b9efa08930a51e57885deefbe15cd9",
+      "rocm_kernels_pass3.py": "b1086cc58f9f03351bee11b7cdfc3762914efbd1432a394b992370f80b698c43",
       "rocm_ops_pass3.hip": "49558377faab3f36992a7c9f1512636c8363a8197ceccfb645f4e0bfaf54d365",
       "rocm_optim_pass3.py": "14bde0d534ac652f72e9a50cd97adda0494c4ab68dcf4085bf9bc6d405ac963c",
       "rocm_trunk_pass3.py": "cac9a97860df8cbe4584516ee3639a6cabd2df4bb248189aa0fc0d00502fb87e",
@@ -205,5 +205,5 @@
     },
     "public_sha256": "261677ce8a0c43a36dd1975bec87aa0cf0c2be170f7dfe422cf7a912a555a63b"
   },
-  "wave_runner_sha256": "ce27497f6ae62e6fdd3b34993be8453e8a90da12ac37da43e578c08f272e34b7"
+  "wave_runner_sha256": "fb95c218acc13ab7b6af1ab18d70bf8b307f29734dd1df5af017d9da48a5a01e"
 }

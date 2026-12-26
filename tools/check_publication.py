@@ -13,8 +13,14 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from github_slugger import GithubSlugger
-from markdown_it import MarkdownIt
+try:
+    from github_slugger import GithubSlugger
+    from markdown_it import MarkdownIt
+except ModuleNotFoundError as exc:
+    raise SystemExit(
+        f"Missing optional dependency ({exc.name}) required for Markdown anchor verification. "
+        "Install with: pip install markdown-it-py==4.4.0 github-slugger==0.0.3"
+    ) from exc
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = {

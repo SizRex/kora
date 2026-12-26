@@ -42,8 +42,12 @@ def result_key(name, seed):
 def fingerprint():
     names = ("arena_run.py", "run_v26_rocm.py", "run_v27_rocm.py", "v26_arms.py",
              "v27_arms.py", "v26_optim.py", "v27_optim.py")
-    return hip.sha(json.dumps({name: hip.sha((HERE / name).read_bytes()) for name in names},
-                               sort_keys=True).encode())
+    return hip.sha(
+        json.dumps(
+            {name: hip.sha((HERE / name).read_bytes().replace(b"\r\n", b"\n")) for name in names},
+            sort_keys=True,
+        ).encode()
+    )
 
 
 def make_contract(args, bundle, version, base_key):

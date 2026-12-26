@@ -98,7 +98,7 @@ Measured on an idle GPU with alternating Pass 1 / Pass 2 order and 3 timed repet
 
 ### Controls before desktop contention
 
-These synthetic measurements came from development builds. The B1 and MTP columns use seven repetitions of the fused injection build. B32 uses three repetitions of the ordered projection build. The separate routed Q4_0 trial reached 3,608.8 tokens/s at B1. The final executable still needs an uncontended run.
+These synthetic measurements came from development builds. The B1 and MTP columns use seven repetitions of the fused injection build. B32 uses three repetitions of the ordered projection build. The separate routed Q4_0 trial reached 3,608.8 tokens/s at B1. The uncontended table above reports the final executable.
 
 | Format | B1 median | B1 + MTP median | B32 median |
 |---|---:|---:|---:|
