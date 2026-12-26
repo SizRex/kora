@@ -15,48 +15,48 @@ MONO = "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monosp
 
 THEMES = {
     "dark": {
-        "bg": "#0D0E10",
-        "card": "#14161A",
-        "card_back1": "#111317",
-        "card_back2": "#0F1013",
-        "pill": "#16181D",
-        "stroke": "#D0D4DC",
-        "stroke_mid": "#727986",
-        "stroke_back1": "#585E6A",
-        "stroke_back2": "#343840",
-        "text": "#F0F2F5",
-        "muted": "#9AA2B1",
-        "arrow": "#9DA4B2",
-        "amber": "#EE8B42",
-        "amber_fill": "#2A1B10",
-        "blue": "#66A3FA",
-        "blue_fill": "#121E30",
-        "green": "#47D193",
-        "green_fill": "#10261D",
-        "violet": "#AE91FC",
-        "violet_fill": "#1C172B",
+        "bg": "#0D1117",
+        "card": "#131922",
+        "card_back1": "#10151D",
+        "card_back2": "#0E131A",
+        "pill": "#161B22",
+        "stroke": "#C9D1D9",
+        "stroke_mid": "#6E7681",
+        "stroke_back1": "#484F58",
+        "stroke_back2": "#30363D",
+        "text": "#E6EDF3",
+        "muted": "#8B949E",
+        "arrow": "#8B949E",
+        "amber": "#D98C52",
+        "amber_fill": "#1E1713",
+        "blue": "#79A8E8",
+        "blue_fill": "#131C28",
+        "green": "#5BB88A",
+        "green_fill": "#111E1A",
+        "violet": "#9E97D9",
+        "violet_fill": "#171724",
     },
     "light": {
-        "bg": "#FAFAFB",
-        "card": "#FFFFFF",
-        "card_back1": "#F4F5F8",
-        "card_back2": "#ECEEF3",
+        "bg": "#FFFFFF",
+        "card": "#F6F8FA",
+        "card_back1": "#F0F3F6",
+        "card_back2": "#EAEFF3",
         "pill": "#FFFFFF",
-        "stroke": "#1E232B",
-        "stroke_mid": "#626C7D",
-        "stroke_back1": "#8C95A4",
-        "stroke_back2": "#C4CBD6",
-        "text": "#14181F",
-        "muted": "#505968",
-        "arrow": "#5B6472",
-        "amber": "#B94E0E",
-        "amber_fill": "#FDF1E8",
-        "blue": "#195AC7",
-        "blue_fill": "#ECF3FE",
-        "green": "#0C7A4B",
-        "green_fill": "#EAF7F1",
-        "violet": "#6239CC",
-        "violet_fill": "#F3EEFE",
+        "stroke": "#24292F",
+        "stroke_mid": "#6E7781",
+        "stroke_back1": "#8C959F",
+        "stroke_back2": "#D0D7DE",
+        "text": "#1F2328",
+        "muted": "#57606A",
+        "arrow": "#57606A",
+        "amber": "#954713",
+        "amber_fill": "#FBF4EE",
+        "blue": "#2563A8",
+        "blue_fill": "#F2F6FC",
+        "green": "#1A754E",
+        "green_fill": "#EFF7F3",
+        "violet": "#5E52A8",
+        "violet_fill": "#F4F3FA",
     },
 }
 
@@ -228,20 +228,20 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
     # Entry arrow into block
     parts.append(f'<line x1="{cx}" y1="512" x2="{cx}" y2="452" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>')
 
-    # Attention Sub-block
-    _pill(parts, c, cx - 145, 406, 290, 40, "CanonConv -> GQA + V0", stroke=c["blue"], fill=c["blue_fill"], rx=11, fs=13.5)
+    # Attention Sub-block (calm monochrome pill, subtle blue accent only on focus!)
+    _pill(parts, c, cx - 145, 406, 290, 40, "CanonConv -> GQA + V0", stroke=c["stroke"], fill=c["pill"], rx=11, fs=13.5)
     parts.append(f'<line x1="{cx}" y1="406" x2="{cx}" y2="386" stroke="{c["arrow"]}" stroke-width="1.35" marker-end="url(#arr)"/>')
     _pill(parts, c, cx - 145, 346, 290, 34, "mHC2 mix & RMSNorm", stroke=c["stroke_mid"], rx=10, fs=13)
 
-    # Two-stream residual skips around Attention
+    # Two-stream residual skips around Attention (neutral + muted blue)
     rx1, rx2 = cx + 172, cx + 182
     parts.append(
         f'<path d="M {cx} 462 L {rx1} 462 L {rx1} 363 L {cx + 151} 363" '
-        f'fill="none" stroke="{c["blue"]}" stroke-width="1.3" marker-end="url(#arr-blue)"/>'
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
     )
     parts.append(
         f'<path d="M {cx} 469 L {rx2} 469 L {rx2} 356 L {cx + 151} 356" '
-        f'fill="none" stroke="{c["violet"]}" stroke-width="1.3" stroke-dasharray="4 3"/>'
+        f'fill="none" stroke="{c["blue"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
     )
 
     # Split from Attn norm into Parallel Shared FFN + Top-2 MoE
@@ -271,39 +271,39 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
     _pill(parts, c, cx - 145, 195, 290, 34, "mHC2 mix & RMSNorm", stroke=c["stroke_mid"], rx=10, fs=13)
     parts.append(
         f'<path d="M {cx} 334 L {rx1} 334 L {rx1} 212 L {cx + 151} 212" '
-        f'fill="none" stroke="{c["blue"]}" stroke-width="1.3" marker-end="url(#arr-blue)"/>'
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
     )
     parts.append(
         f'<path d="M {cx} 340 L {rx2} 340 L {rx2} 205 L {cx + 151} 205" '
-        f'fill="none" stroke="{c["violet"]}" stroke-width="1.3" stroke-dasharray="4 3"/>'
+        f'fill="none" stroke="{c["blue"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
     )
 
     # Clean fork into SharedSemBank & DepthRoute, then merge cleanly into top exit
     parts.append(f'<line x1="{cx}" y1="195" x2="{cx}" y2="184" stroke="{c["arrow"]}" stroke-width="1.25"/>')
     parts.append(
         f'<path d="M {cx} 184 L {cx - 76} 184 L {cx - 76} 176" '
-        f'fill="none" stroke="{c["green"]}" stroke-width="1.2" marker-end="url(#arr-green)"/>'
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.2" marker-end="url(#arr)"/>'
     )
     parts.append(
         f'<path d="M {cx} 184 L {cx + 76} 184 L {cx + 76} 176" '
-        f'fill="none" stroke="{c["violet"]}" stroke-width="1.2" marker-end="url(#arr-violet)"/>'
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.2" marker-end="url(#arr)"/>'
     )
     _pill(parts, c, cx - 145, 144, 138, 28, "SharedSemBank", stroke=c["green"], fill=c["green_fill"], rx=9, fs=11.5)
-    _pill(parts, c, cx + 7, 144, 138, 28, "DepthRoute", stroke=c["violet"], fill=c["violet_fill"], rx=9, fs=11.5)
-    parts.append(f'<path d="M {cx - 76} 144 L {cx - 76} 135 L {cx} 135" fill="none" stroke="{c["green"]}" stroke-width="1.2"/>')
-    parts.append(f'<path d="M {cx + 76} 144 L {cx + 76} 135 L {cx} 135" fill="none" stroke="{c["violet"]}" stroke-width="1.2"/>')
+    _pill(parts, c, cx + 7, 144, 138, 28, "DepthRoute", stroke=c["stroke_mid"], fill=c["pill"], rx=9, fs=11.5)
+    parts.append(f'<path d="M {cx - 76} 144 L {cx - 76} 135 L {cx} 135" fill="none" stroke="{c["arrow"]}" stroke-width="1.2"/>')
+    parts.append(f'<path d="M {cx + 76} 144 L {cx + 76} 135 L {cx} 135" fill="none" stroke="{c["arrow"]}" stroke-width="1.2"/>')
 
-    # Left & Right Callouts (wide negative space)
-    _leader(parts, c, bx, 158, bx - 48, 146, "Memory hooks", c["green"], sub="SemBank + DepthRoute", align="end")
+    # Left & Right Callouts (neutral-first, calm GitHub Primer accents)
+    _leader(parts, c, bx, 158, bx - 48, 146, "Memory hooks", c["text"], sub="SemBank + DepthRoute", align="end", dot_color=c["green"])
     _leader(parts, c, bx, 283, bx - 48, 283, "Sparse compute", c["amber"], sub="160M active / 510M", align="end")
-    _leader(parts, c, bx, 426, bx - 48, 432, "Local + global", c["blue"], sub="4-tap Canon · QK-Norm", align="end")
+    _leader(parts, c, bx, 426, bx - 48, 432, "Local + global", c["text"], sub="4-tap Canon · QK-Norm", align="end", dot_color=c["stroke"])
 
-    _leader(parts, c, bx + bw, 212, bx + bw + 56, 212, "2-stream mHC2", c["violet"], sub="x₀ syntax · x₁ semantic", align="start")
+    _leader(parts, c, bx + bw, 212, bx + bw + 56, 212, "2-stream mHC2", c["blue"], sub="x₀ syntax · x₁ semantic", align="start")
     _leader(parts, c, bx + bw + 10, 334, bx + bw + 56, 350, "Kora v3.0 block", c["text"], sub="0-cost training loop", align="start")
 
     # Embedding + SkipHashEngram
-    _pill(parts, c, cx - 155, 512, 310, 38, "Embedding + SkipHashEngram", stroke=c["green"], fill=c["green_fill"], rx=12, fs=13.5)
-    _leader(parts, c, cx + 155, 531, cx + 258, 531, "O(1) n-gram hash", c["green"], sub="8 tables · L1 & L10")
+    _pill(parts, c, cx - 155, 512, 310, 38, "Embedding + SkipHashEngram", stroke=c["stroke"], fill=c["pill"], rx=12, fs=13.5)
+    _leader(parts, c, cx + 155, 531, cx + 258, 531, "O(1) n-gram hash", c["text"], sub="8 tables · L1 & L10", dot_color=c["green"])
 
     # Concrete tokens at bottom
     toks = [("def", False), ("_fib", True), ("(n):", True), ("...", False)]
@@ -357,50 +357,49 @@ def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
     c1, c2, c3 = 220, 520, 820
 
     # Outer minimalist rounded frames for the 3 memory mechanisms (y=170..410)
-    # Column 1: Static Lexical (SkipHashEngram)
+    # Column 1: Static Lexical (SkipHashEngram — neutral card, subtle sage pill)
     parts.append(
         f'<rect x="{c1 - 125}" y="180" width="250" height="220" rx="18" '
-        f'fill="{c["card"]}" stroke="{c["green"]}" stroke-width="1.35"/>'
+        f'fill="{c["card"]}" stroke="{c["stroke_mid"]}" stroke-width="1.35"/>'
     )
     parts.append(
         f'<text x="{c1}" y="210" text-anchor="middle" font-family="{MONO}" '
-        f'font-size="14" font-weight="600" fill="{c["green"]}">SkipHashEngram</text>'
+        f'font-size="14" font-weight="600" fill="{c["text"]}">SkipHashEngram</text>'
     )
     parts.append(
         f'<text x="{c1}" y="229" text-anchor="middle" font-family="{MONO}" '
         f'font-size="11.5" fill="{c["muted"]}">Static lexical · O(1)</text>'
     )
     _pill(parts, c, c1 - 98, 250, 196, 42, "8 hash heads", stroke=c["green"], fill=c["green_fill"], rx=10, fs=12.5, sub="3 bi · 3 tri · 2 skip")
-    parts.append(f'<line x1="{c1}" y1="322" x2="{c1}" y2="298" stroke="{c["green"]}" stroke-width="1.25" marker-end="url(#arr-green)"/>')
+    parts.append(f'<line x1="{c1}" y1="322" x2="{c1}" y2="298" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>')
     _pill(parts, c, c1 - 98, 322, 196, 42, "Table lookup", stroke=c["stroke_mid"], rx=10, fs=12.5, sub="L1 & L10 · zero attn")
     parts.append(
         f'<text x="{c1}" y="387" text-anchor="middle" font-family="{MONO}" '
         f'font-size="11" fill="{c["muted"]}">{escape("idioms & local syntax")}</text>'
     )
 
-    # Column 2: Parametric Semantic (SharedSemBank)
+    # Column 2: Parametric Semantic (SharedSemBank — neutral card, calm blue pill)
     parts.append(
         f'<rect x="{c2 - 130}" y="180" width="260" height="220" rx="18" '
-        f'fill="{c["card"]}" stroke="{c["blue"]}" stroke-width="1.35"/>'
+        f'fill="{c["card"]}" stroke="{c["stroke_mid"]}" stroke-width="1.35"/>'
     )
     parts.append(
         f'<text x="{c2}" y="210" text-anchor="middle" font-family="{MONO}" '
-        f'font-size="14" font-weight="600" fill="{c["blue"]}">SharedSemBank</text>'
+        f'font-size="14" font-weight="600" fill="{c["text"]}">SharedSemBank</text>'
     )
     parts.append(
         f'<text x="{c2}" y="229" text-anchor="middle" font-family="{MONO}" '
         f'font-size="11.5" fill="{c["muted"]}">Parametric · LatinXOR</text>'
     )
-    # Mini 4x4 product-key lattice + pill
     _pill(parts, c, c2 - 102, 250, 204, 42, "Top-4 weighted read", stroke=c["blue"], fill=c["blue_fill"], rx=10, fs=12.5, sub="shared L3 · L7 · L10")
-    parts.append(f'<line x1="{c2}" y1="322" x2="{c2}" y2="298" stroke="{c["blue"]}" stroke-width="1.25" marker-end="url(#arr-blue)"/>')
+    parts.append(f'<line x1="{c2}" y1="322" x2="{c2}" y2="298" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>')
     _pill(parts, c, c2 - 102, 322, 204, 42, "64 × 64 product keys", stroke=c["stroke_mid"], rx=10, fs=12.5, sub="4,096 slots · 2×64 cost")
     parts.append(
         f'<text x="{c2}" y="387" text-anchor="middle" font-family="{MONO}" '
         f'font-size="11" fill="{c["green"]}">v3.0 cured: 64/64 keys</text>'
     )
 
-    # Column 3: Dynamic Context Copy (DualCopyDoc)
+    # Column 3: Dynamic Context Copy (DualCopyDoc — amber focal accent)
     parts.append(
         f'<rect x="{c3 - 125}" y="180" width="250" height="220" rx="18" '
         f'fill="{c["card"]}" stroke="{c["amber"]}" stroke-width="1.35"/>'
@@ -414,7 +413,7 @@ def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
         f'font-size="11.5" fill="{c["muted"]}">Dynamic copy · O(T)</text>'
     )
     _pill(parts, c, c3 - 98, 250, 196, 42, "P_copy + gate λ", stroke=c["amber"], fill=c["amber_fill"], rx=10, fs=12.5, sub="detached ConfidenceGuard")
-    parts.append(f'<line x1="{c3}" y1="322" x2="{c3}" y2="298" stroke="{c["amber"]}" stroke-width="1.25" marker-end="url(#arr-amber)"/>')
+    parts.append(f'<line x1="{c3}" y1="322" x2="{c3}" y2="298" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>')
     _pill(parts, c, c3 - 98, 322, 196, 42, "2 Witness heads", stroke=c["stroke_mid"], rx=10, fs=12.5, sub="BOS-isolated · 0.0 leak")
     parts.append(
         f'<text x="{c3}" y="387" text-anchor="middle" font-family="{MONO}" '

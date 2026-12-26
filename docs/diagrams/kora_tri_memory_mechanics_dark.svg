@@ -3,93 +3,93 @@
 <desc id="kora-tri-memory-desc-dark">Minimalist monograph schematic showing Kora Tri-Memory operating on a concrete code sequence (def _kora ... _return _kora). Three orthogonal memory timescales rise into the output head: left, SkipHashEngram hashes local n-grams (_return, _kora) via 8 static O(1) tables at L1 and L10; center, SharedSemBank addresses 64x64 LatinXOR product keys (cured to 64/64 active keys in Kora v3.0) for parametric concepts across L3, L7 and L10; right, DualCopyDoc uses two BOS-reset Witness heads to point directly back to the earlier _kora token for verbatim in-context copying, merged with P_vocab through detached ConfidenceGuard via (1 - lambda) P_vocab + lambda P_copy.</desc>
 <defs>
   <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9DA4B2"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8B949E"/>
   </marker>
   <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#66A3FA"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#79A8E8"/>
   </marker>
   <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#EE8B42"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D98C52"/>
   </marker>
   <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#47D193"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5BB88A"/>
   </marker>
   <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#AE91FC"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9E97D9"/>
   </marker>
 </defs>
-<rect x="0" y="0" width="1040" height="680" fill="#0D0E10"/>
-<rect x="315.0" y="42.0" width="410.0" height="44.0" rx="13" fill="#16181D" stroke="#D0D4DC" stroke-width="1.35"/>
-<text x="520.0" y="69.2" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#F0F2F5">(1 - λ) · P_vocab  +  λ · P_copy</text>
-<line x1="725.0" y1="64.0" x2="798.0" y2="52.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="725.0" cy="64.0" r="3.3" fill="#EE8B42"/>
-<text x="810.0" y="57.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#EE8B42">ConfidenceGuard</text>
-<text x="810.0" y="75.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">gates λ by LM certainty</text>
-<line x1="315.0" y1="64.0" x2="242.0" y2="52.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="315.0" cy="64.0" r="3.3" fill="#F0F2F5"/>
-<text x="230.0" y="57.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">Next-token mix</text>
-<text x="230.0" y="75.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">tied LM + pointer copy</text>
-<rect x="95" y="180" width="250" height="220" rx="18" fill="#14161A" stroke="#47D193" stroke-width="1.35"/>
-<text x="220" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#47D193">SkipHashEngram</text>
-<text x="220" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">Static lexical · O(1)</text>
-<rect x="122.0" y="250.0" width="196.0" height="42.0" rx="10" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
-<text x="220.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">8 hash heads</text>
-<text x="220.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">3 bi · 3 tri · 2 skip</text>
-<line x1="220" y1="322" x2="220" y2="298" stroke="#47D193" stroke-width="1.25" marker-end="url(#arr-green)"/>
-<rect x="122.0" y="322.0" width="196.0" height="42.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="220.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">Table lookup</text>
-<text x="220.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">L1 &amp; L10 · zero attn</text>
-<text x="220" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#9AA2B1">idioms &amp; local syntax</text>
-<rect x="390" y="180" width="260" height="220" rx="18" fill="#14161A" stroke="#66A3FA" stroke-width="1.35"/>
-<text x="520" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#66A3FA">SharedSemBank</text>
-<text x="520" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">Parametric · LatinXOR</text>
-<rect x="418.0" y="250.0" width="204.0" height="42.0" rx="10" fill="#121E30" stroke="#66A3FA" stroke-width="1.35"/>
-<text x="520.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">Top-4 weighted read</text>
-<text x="520.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">shared L3 · L7 · L10</text>
-<line x1="520" y1="322" x2="520" y2="298" stroke="#66A3FA" stroke-width="1.25" marker-end="url(#arr-blue)"/>
-<rect x="418.0" y="322.0" width="204.0" height="42.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="520.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">64 × 64 product keys</text>
-<text x="520.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">4,096 slots · 2×64 cost</text>
-<text x="520" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#47D193">v3.0 cured: 64/64 keys</text>
-<rect x="695" y="180" width="250" height="220" rx="18" fill="#14161A" stroke="#EE8B42" stroke-width="1.35"/>
-<text x="820" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#EE8B42">DualCopyDoc</text>
-<text x="820" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">Dynamic copy · O(T)</text>
-<rect x="722.0" y="250.0" width="196.0" height="42.0" rx="10" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
-<text x="820.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">P_copy + gate λ</text>
-<text x="820.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">detached ConfidenceGuard</text>
-<line x1="820" y1="322" x2="820" y2="298" stroke="#EE8B42" stroke-width="1.25" marker-end="url(#arr-amber)"/>
-<rect x="722.0" y="322.0" width="196.0" height="42.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="820.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">2 Witness heads</text>
-<text x="820.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">BOS-isolated · 0.0 leak</text>
-<text x="820" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#9AA2B1">verbatim names &amp; code</text>
-<path d="M 220 180 L 220 130 L 430 130 L 430 92" fill="none" stroke="#47D193" stroke-width="1.35" marker-end="url(#arr-green)"/>
-<path d="M 520 180 L 520 130 L 430 130" fill="none" stroke="#66A3FA" stroke-width="1.35"/>
-<text x="325.0" y="118" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">enrich trunk -&gt; P_vocab</text>
-<path d="M 820 180 L 820 130 L 630 130 L 630 92" fill="none" stroke="#EE8B42" stroke-width="1.4" marker-end="url(#arr-amber)"/>
-<text x="725.0" y="121" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#EE8B42">direct P_copy</text>
-<rect x="301.0" y="520.0" width="66.0" height="42.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="334.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#9AA2B1">def</text>
-<rect x="379.0" y="520.0" width="84.0" height="42.0" rx="10" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
-<text x="421.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">_kora</text>
-<rect x="475.0" y="520.0" width="58.0" height="42.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="504.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#9AA2B1">...</text>
-<rect x="545.0" y="520.0" width="98.0" height="42.0" rx="10" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
-<text x="594.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">_return</text>
-<rect x="655.0" y="520.0" width="84.0" height="42.0" rx="10" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35" stroke-dasharray="5 3"/>
-<text x="697.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">_kora</text>
-<path d="M 594.0 520 L 594.0 468 L 220 468 L 220 406" fill="none" stroke="#47D193" stroke-width="1.35" marker-end="url(#arr-green)"/>
-<path d="M 612.0 520 L 612.0 490 L 520 490 L 520 406" fill="none" stroke="#66A3FA" stroke-width="1.35" marker-end="url(#arr-blue)"/>
-<path d="M 421.0 520 C 421.0 430, 780 445, 820 406" fill="none" stroke="#EE8B42" stroke-width="1.45" stroke-dasharray="6 4" marker-end="url(#arr-amber)"/>
-<line x1="421.0" y1="562.0" x2="343.0" y2="608.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="421.0" cy="562.0" r="3.3" fill="#EE8B42"/>
-<text x="331.0" y="613.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#EE8B42">earlier identifier</text>
-<text x="331.0" y="631.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">copied verbatim by DualCopyDoc</text>
-<line x1="594.0" y1="562.0" x2="594.0" y2="616.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="594.0" cy="562.0" r="3.3" fill="#47D193"/>
-<text x="606.0" y="621.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#47D193">local context</text>
-<text x="606.0" y="639.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">hashed + queried</text>
-<line x1="697.0" y1="562.0" x2="781.0" y2="608.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="697.0" cy="562.0" r="3.3" fill="#F0F2F5"/>
-<text x="793.0" y="613.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">predicted next token</text>
-<text x="793.0" y="631.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">high λ copy hit</text>
+<rect x="0" y="0" width="1040" height="680" fill="#0D1117"/>
+<rect x="315.0" y="42.0" width="410.0" height="44.0" rx="13" fill="#161B22" stroke="#C9D1D9" stroke-width="1.35"/>
+<text x="520.0" y="69.2" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#E6EDF3">(1 - λ) · P_vocab  +  λ · P_copy</text>
+<line x1="725.0" y1="64.0" x2="798.0" y2="52.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="725.0" cy="64.0" r="3.3" fill="#D98C52"/>
+<text x="810.0" y="57.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#D98C52">ConfidenceGuard</text>
+<text x="810.0" y="75.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">gates λ by LM certainty</text>
+<line x1="315.0" y1="64.0" x2="242.0" y2="52.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="315.0" cy="64.0" r="3.3" fill="#E6EDF3"/>
+<text x="230.0" y="57.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">Next-token mix</text>
+<text x="230.0" y="75.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">tied LM + pointer copy</text>
+<rect x="95" y="180" width="250" height="220" rx="18" fill="#131922" stroke="#6E7681" stroke-width="1.35"/>
+<text x="220" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#E6EDF3">SkipHashEngram</text>
+<text x="220" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">Static lexical · O(1)</text>
+<rect x="122.0" y="250.0" width="196.0" height="42.0" rx="10" fill="#111E1A" stroke="#5BB88A" stroke-width="1.35"/>
+<text x="220.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">8 hash heads</text>
+<text x="220.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">3 bi · 3 tri · 2 skip</text>
+<line x1="220" y1="322" x2="220" y2="298" stroke="#8B949E" stroke-width="1.25" marker-end="url(#arr)"/>
+<rect x="122.0" y="322.0" width="196.0" height="42.0" rx="10" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="220.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">Table lookup</text>
+<text x="220.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">L1 &amp; L10 · zero attn</text>
+<text x="220" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#8B949E">idioms &amp; local syntax</text>
+<rect x="390" y="180" width="260" height="220" rx="18" fill="#131922" stroke="#6E7681" stroke-width="1.35"/>
+<text x="520" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#E6EDF3">SharedSemBank</text>
+<text x="520" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">Parametric · LatinXOR</text>
+<rect x="418.0" y="250.0" width="204.0" height="42.0" rx="10" fill="#131C28" stroke="#79A8E8" stroke-width="1.35"/>
+<text x="520.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">Top-4 weighted read</text>
+<text x="520.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">shared L3 · L7 · L10</text>
+<line x1="520" y1="322" x2="520" y2="298" stroke="#8B949E" stroke-width="1.25" marker-end="url(#arr)"/>
+<rect x="418.0" y="322.0" width="204.0" height="42.0" rx="10" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="520.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">64 × 64 product keys</text>
+<text x="520.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">4,096 slots · 2×64 cost</text>
+<text x="520" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#5BB88A">v3.0 cured: 64/64 keys</text>
+<rect x="695" y="180" width="250" height="220" rx="18" fill="#131922" stroke="#D98C52" stroke-width="1.35"/>
+<text x="820" y="210" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="600" fill="#D98C52">DualCopyDoc</text>
+<text x="820" y="229" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">Dynamic copy · O(T)</text>
+<rect x="722.0" y="250.0" width="196.0" height="42.0" rx="10" fill="#1E1713" stroke="#D98C52" stroke-width="1.35"/>
+<text x="820.0" y="268.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">P_copy + gate λ</text>
+<text x="820.0" y="285.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">detached ConfidenceGuard</text>
+<line x1="820" y1="322" x2="820" y2="298" stroke="#8B949E" stroke-width="1.25" marker-end="url(#arr)"/>
+<rect x="722.0" y="322.0" width="196.0" height="42.0" rx="10" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="820.0" y="340.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">2 Witness heads</text>
+<text x="820.0" y="357.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">BOS-isolated · 0.0 leak</text>
+<text x="820" y="387" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" fill="#8B949E">verbatim names &amp; code</text>
+<path d="M 220 180 L 220 130 L 430 130 L 430 92" fill="none" stroke="#5BB88A" stroke-width="1.35" marker-end="url(#arr-green)"/>
+<path d="M 520 180 L 520 130 L 430 130" fill="none" stroke="#79A8E8" stroke-width="1.35"/>
+<text x="325.0" y="118" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">enrich trunk -&gt; P_vocab</text>
+<path d="M 820 180 L 820 130 L 630 130 L 630 92" fill="none" stroke="#D98C52" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+<text x="725.0" y="121" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#D98C52">direct P_copy</text>
+<rect x="301.0" y="520.0" width="66.0" height="42.0" rx="10" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="334.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#8B949E">def</text>
+<rect x="379.0" y="520.0" width="84.0" height="42.0" rx="10" fill="#1E1713" stroke="#D98C52" stroke-width="1.35"/>
+<text x="421.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">_kora</text>
+<rect x="475.0" y="520.0" width="58.0" height="42.0" rx="10" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="504.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#8B949E">...</text>
+<rect x="545.0" y="520.0" width="98.0" height="42.0" rx="10" fill="#111E1A" stroke="#5BB88A" stroke-width="1.35"/>
+<text x="594.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">_return</text>
+<rect x="655.0" y="520.0" width="84.0" height="42.0" rx="10" fill="#1E1713" stroke="#D98C52" stroke-width="1.35" stroke-dasharray="5 3"/>
+<text x="697.0" y="546.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">_kora</text>
+<path d="M 594.0 520 L 594.0 468 L 220 468 L 220 406" fill="none" stroke="#5BB88A" stroke-width="1.35" marker-end="url(#arr-green)"/>
+<path d="M 612.0 520 L 612.0 490 L 520 490 L 520 406" fill="none" stroke="#79A8E8" stroke-width="1.35" marker-end="url(#arr-blue)"/>
+<path d="M 421.0 520 C 421.0 430, 780 445, 820 406" fill="none" stroke="#D98C52" stroke-width="1.45" stroke-dasharray="6 4" marker-end="url(#arr-amber)"/>
+<line x1="421.0" y1="562.0" x2="343.0" y2="608.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="421.0" cy="562.0" r="3.3" fill="#D98C52"/>
+<text x="331.0" y="613.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#D98C52">earlier identifier</text>
+<text x="331.0" y="631.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">copied verbatim by DualCopyDoc</text>
+<line x1="594.0" y1="562.0" x2="594.0" y2="616.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="594.0" cy="562.0" r="3.3" fill="#5BB88A"/>
+<text x="606.0" y="621.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#5BB88A">local context</text>
+<text x="606.0" y="639.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">hashed + queried</text>
+<line x1="697.0" y1="562.0" x2="781.0" y2="608.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="697.0" cy="562.0" r="3.3" fill="#E6EDF3"/>
+<text x="793.0" y="613.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">predicted next token</text>
+<text x="793.0" y="631.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">high λ copy hit</text>
 </svg>

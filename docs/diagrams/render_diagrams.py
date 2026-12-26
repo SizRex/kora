@@ -3466,6 +3466,20 @@ def _build_arch_systems(fn_name):
     return _builder
 
 
+def _build_arch_legacy(fn_name, *, pass_v1_arch=False, pass_arch=False):
+    def _builder(theme):
+        if str(OUT) not in sys.path:
+            sys.path.insert(0, str(OUT))
+        import _arch_legacy_minimal_svgs
+        fn = getattr(_arch_legacy_minimal_svgs, fn_name)
+        if pass_v1_arch:
+            return fn(theme, V1_ARCH, Svg)
+        if pass_arch:
+            return fn(theme, ARCH, Svg)
+        return fn(theme, Svg)
+    return _builder
+
+
 FIGURES_V30_MECHANICS = (
     "kora_v30_decoder_block",
     "kora_tri_memory_mechanics",
@@ -3475,11 +3489,11 @@ FIGURES_V30_MECHANICS = (
 
 
 FIGURES = {
-    "kora_architecture": build_architecture,
-    "kora_v1_architecture": build_v1_architecture,
-    "kora_v25_architecture": build_v25_architecture,
+    "kora_architecture": _build_arch_legacy("build_architecture", pass_arch=True),
+    "kora_v1_architecture": _build_arch_legacy("build_v1_architecture", pass_v1_arch=True),
+    "kora_v25_architecture": _build_arch_legacy("build_v25_architecture"),
     "kora_v25_benchmarks": build_v25_benchmarks,
-    "kora_v27_architecture": build_v27_architecture,
+    "kora_v27_architecture": _build_arch_legacy("build_v27_architecture"),
     "kora_v27_benchmarks": build_v27_benchmarks,
     "kora_v27_wave11_bridge": build_v27_wave11_bridge,
     "kora_v30_benchmarks": build_v30_benchmarks,
@@ -3487,7 +3501,7 @@ FIGURES = {
     "kora_tri_memory_mechanics": _build_arch_core("build_tri_memory_mechanics"),
     "kora_v30_training_dynamics": _build_arch_systems("build_v30_training_dynamics"),
     "kora_rs_decoder_speculative": _build_arch_systems("build_kora_rs_decoder_speculative"),
-    "kora_block_anatomy": build_block_anatomy,
+    "kora_block_anatomy": _build_arch_legacy("build_block_anatomy"),
     "kora_vs_transformer": build_vs_transformer,
     "kora_learning_curves": build_learning_curves,
 }

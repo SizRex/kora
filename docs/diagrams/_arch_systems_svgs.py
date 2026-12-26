@@ -14,48 +14,48 @@ MONO = "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monosp
 
 THEMES = {
     "dark": {
-        "bg": "#0D0E10",
-        "card": "#14161A",
-        "card_back1": "#111317",
-        "card_back2": "#0F1013",
-        "pill": "#16181D",
-        "stroke": "#D0D4DC",
-        "stroke_mid": "#727986",
-        "stroke_back1": "#585E6A",
-        "stroke_back2": "#343840",
-        "text": "#F0F2F5",
-        "muted": "#9AA2B1",
-        "arrow": "#9DA4B2",
-        "amber": "#EE8B42",
-        "amber_fill": "#2A1B10",
-        "blue": "#66A3FA",
-        "blue_fill": "#121E30",
-        "green": "#47D193",
-        "green_fill": "#10261D",
-        "violet": "#AE91FC",
-        "violet_fill": "#1C172B",
+        "bg": "#0D1117",
+        "card": "#131922",
+        "card_back1": "#10151D",
+        "card_back2": "#0E131A",
+        "pill": "#161B22",
+        "stroke": "#C9D1D9",
+        "stroke_mid": "#6E7681",
+        "stroke_back1": "#484F58",
+        "stroke_back2": "#30363D",
+        "text": "#E6EDF3",
+        "muted": "#8B949E",
+        "arrow": "#8B949E",
+        "amber": "#D98C52",
+        "amber_fill": "#1E1713",
+        "blue": "#79A8E8",
+        "blue_fill": "#131C28",
+        "green": "#5BB88A",
+        "green_fill": "#111E1A",
+        "violet": "#9E97D9",
+        "violet_fill": "#171724",
     },
     "light": {
-        "bg": "#FAFAFB",
-        "card": "#FFFFFF",
-        "card_back1": "#F4F5F8",
-        "card_back2": "#ECEEF3",
+        "bg": "#FFFFFF",
+        "card": "#F6F8FA",
+        "card_back1": "#F0F3F6",
+        "card_back2": "#EAEFF3",
         "pill": "#FFFFFF",
-        "stroke": "#1E232B",
-        "stroke_mid": "#626C7D",
-        "stroke_back1": "#8C95A4",
-        "stroke_back2": "#C4CBD6",
-        "text": "#14181F",
-        "muted": "#505968",
-        "arrow": "#5B6472",
-        "amber": "#B94E0E",
-        "amber_fill": "#FDF1E8",
-        "blue": "#195AC7",
-        "blue_fill": "#ECF3FE",
-        "green": "#0C7A4B",
-        "green_fill": "#EAF7F1",
-        "violet": "#6239CC",
-        "violet_fill": "#F3EEFE",
+        "stroke": "#24292F",
+        "stroke_mid": "#6E7781",
+        "stroke_back1": "#8C959F",
+        "stroke_back2": "#D0D7DE",
+        "text": "#1F2328",
+        "muted": "#57606A",
+        "arrow": "#57606A",
+        "amber": "#954713",
+        "amber_fill": "#FBF4EE",
+        "blue": "#2563A8",
+        "blue_fill": "#F2F6FC",
+        "green": "#1A754E",
+        "green_fill": "#EFF7F3",
+        "violet": "#5E52A8",
+        "violet_fill": "#F4F3FA",
     },
 }
 
@@ -207,13 +207,13 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
         f'fill="{c["green"]}">INFERENCE · ZERO OVERHEAD</text>'
     )
 
-    # --- Left Column: 4 Minimalist Controller Pills ---
+    # --- Left Column: 4 Calm Neutral-First Controller Pills ---
     px, pw, ph = 58, 286, 62
     controllers = [
-        (104, "Adaptive SemReg", "keys 22.4 -> 63.8/64 · 64 peak", c["green"], c["green_fill"], "arr-green"),
-        (194, "4-Bucket ZClip + HeadMuon", "decoupled clip · L9 gate 3.4×", c["blue"], c["blue_fill"], "arr-blue"),
-        (284, "HashGuard + BOS-Safe", "SNR decay · zero BOS drift", c["amber"], c["amber_fill"], "arr-amber"),
-        (374, "HeadKV + Cap + Tri-SWA", "L10 cap 100% -> 0% · 0 erosion", c["violet"], c["violet_fill"], "arr-violet"),
+        (104, "Adaptive SemReg", "keys 22.4 -> 63.8/64 · 64 peak", c["stroke_mid"], c["pill"], "arr"),
+        (194, "4-Bucket ZClip + HeadMuon", "decoupled clip · L9 gate 3.4×", c["stroke_mid"], c["pill"], "arr"),
+        (284, "HashGuard + BOS-Safe", "SNR decay · zero BOS drift", c["stroke_mid"], c["pill"], "arr"),
+        (374, "HeadKV + Cap + Tri-SWA", "L10 cap 100% -> 0% · 0 erosion", c["amber"], c["amber_fill"], "arr-amber"),
     ]
 
     # Center Stacked Kora Model Card (in training zone)
@@ -327,9 +327,9 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
     _leader(
         parts,
         c,
-        ix + iw / 2,
+        ix + 68,
         iy + ih,
-        ix + 20,
+        ix + 14,
         496,
         "−0.00352 BPB Mix",
         c["green"],
@@ -425,14 +425,14 @@ def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
     _pill(parts, c, cx - 165, 316, 330, 50, "Fused Shared + Top-2 MoE", stroke=c["blue"], fill=c["blue_fill"], rx=11, fs=13.5, sub="B1 4,248 tok/s · B16 5,482 tok/s")
     parts.append(f'<line x1="{cx}" y1="316" x2="{cx}" y2="292" stroke="{c["arrow"]}" stroke-width="1.35" marker-end="url(#arr)"/>')
 
-    # 3. Masked 2-Slot Verify Island + 4-Slot Canon Ring
+    # 3. Masked 2-Slot Verify Island + 4-Slot Canon Ring (calm neutral frame, amber focus on [tmp])
     parts.append(
         f'<rect x="{cx - 165}" y="168" width="330" height="118" rx="14" '
-        f'fill="{c["pill"]}" stroke="{c["violet"]}" stroke-width="1.35"/>'
+        f'fill="{c["pill"]}" stroke="{c["stroke"]}" stroke-width="1.35"/>'
     )
     parts.append(
         f'<text x="{cx}" y="194" text-anchor="middle" font-family="{MONO}" '
-        f'font-size="13.5" font-weight="600" fill="{c["violet"]}">2-slot masked verify pass</text>'
+        f'font-size="13.5" font-weight="600" fill="{c["text"]}">2-slot masked verify pass</text>'
     )
     parts.append(
         f'<text x="{cx}" y="213" text-anchor="middle" font-family="{MONO}" '
@@ -467,12 +467,12 @@ def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
         )
         sx0 += sw + sgap
 
-    # --- Left & Right Minimalist Leader Callouts ---
+    # --- Left & Right Minimalist Leader Callouts (neutral-first) ---
     _leader(parts, c, bx, 248, bx - 46, 240, "4-slot Canon ring", c["amber"], sub="4th slot guards lags", align="end")
-    _leader(parts, c, bx, 341, bx - 46, 348, "Pure Rust CPU", c["blue"], sub="0 Python · 0 GPU", align="end")
+    _leader(parts, c, bx, 341, bx - 46, 348, "Pure Rust CPU", c["text"], sub="0 Python · 0 GPU", align="end", dot_color=c["blue"])
 
     _leader(parts, c, bx + bw + 10, 226, bx + bw + 66, 220, "kora-rs-v27", c["text"], sub="1.51 MB · OpenAI SSE", align="start")
-    _leader(parts, c, bx + bw, 341, bx + bw + 66, 348, "510M-A160M CPU", c["green"], sub="2,024 tok/s Q4_0 B1", align="start")
+    _leader(parts, c, bx + bw, 341, bx + bw + 66, 348, "510M-A160M CPU", c["text"], sub="2,024 tok/s Q4_0 B1", align="start", dot_color=c["green"])
 
     # --- KoraFlash Side Draft Pill (proposes [_the] from 5 anchors!) ---
     kx, ky, kw, kh = 766, 488, 212, 54

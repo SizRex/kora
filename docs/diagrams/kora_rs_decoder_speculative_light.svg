@@ -3,90 +3,90 @@
 <desc id="kora-rs-spec-desc-light">Minimalist monograph decoder diagram of kora-rs-v27 and KoraFlash lossless speculative decoding on a concrete token sequence (The _cat _sat _on plus draft token _the). Target token _on and one KoraFlash draft token _the (proposed from 5 pre-route RMS anchors) enter the stacked 14-layer kora-rs-v27 CPU decoder (KORA2 mmap with SHA-256 and 16-channel AVX-512 Q4_0, zero heap allocations, fused Shared plus Top-2 MoE at 4,248 tok/s B1 and 5,482 tok/s B16) in one parallel masked 2-slot pass using a 4th temporary Canon lag slot to protect the 3 committed lags. At the top, Accept commits KV, Canon and Witness to emit 2 exact tokens in 1 pass; Reject discards the 4th temporary slot for 100% lossless distribution and seed parity.</desc>
 <defs>
   <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5B6472"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#57606A"/>
   </marker>
   <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#195AC7"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2563A8"/>
   </marker>
   <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B94E0E"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#954713"/>
   </marker>
   <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0C7A4B"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#1A754E"/>
   </marker>
   <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6239CC"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5E52A8"/>
   </marker>
 </defs>
-<rect x="0" y="0" width="1040" height="700" fill="#FAFAFB"/>
-<rect x="235.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#EAF7F1" stroke="#0C7A4B" stroke-width="1.35"/>
-<text x="342.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Accept -&gt; 2 tokens</text>
-<text x="342.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">commit KV + Canon + Copy</text>
-<rect x="490.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35"/>
-<text x="597.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Reject -&gt; drop [tmp]</text>
-<text x="597.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">100% lossless parity</text>
-<path d="M 470 142 L 470 114 L 343 114 L 343 96" fill="none" stroke="#0C7A4B" stroke-width="1.4" marker-end="url(#arr-green)"/>
-<path d="M 470 142 L 470 114 L 597 114 L 597 96" fill="none" stroke="#B94E0E" stroke-width="1.4" marker-end="url(#arr-amber)"/>
-<rect x="275" y="126" width="430" height="326" rx="20" fill="#ECEEF3" stroke="#C4CBD6" stroke-width="1.2"/>
-<rect x="265" y="134" width="430" height="326" rx="20" fill="#F4F5F8" stroke="#8C95A4" stroke-width="1.25"/>
-<rect x="255" y="142" width="430" height="326" rx="20" fill="#FFFFFF" stroke="#1E232B" stroke-width="1.4"/>
-<text x="715" y="140" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#505968">×14</text>
-<rect x="305.0" y="396.0" width="330.0" height="48.0" rx="11" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="470.0" y="417.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">KORA2 mmap · AVX-512 Q4_0</text>
-<text x="470.0" y="434.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">SHA-256 · CRC32 · 0 heap allocs</text>
-<line x1="470" y1="396" x2="470" y2="372" stroke="#5B6472" stroke-width="1.35" marker-end="url(#arr)"/>
-<rect x="305.0" y="316.0" width="330.0" height="50.0" rx="11" fill="#ECF3FE" stroke="#195AC7" stroke-width="1.35"/>
-<text x="470.0" y="338.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Fused Shared + Top-2 MoE</text>
-<text x="470.0" y="355.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">B1 4,248 tok/s · B16 5,482 tok/s</text>
-<line x1="470" y1="316" x2="470" y2="292" stroke="#5B6472" stroke-width="1.35" marker-end="url(#arr)"/>
-<rect x="305" y="168" width="330" height="118" rx="14" fill="#FFFFFF" stroke="#6239CC" stroke-width="1.35"/>
-<text x="470" y="194" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="600" fill="#6239CC">2-slot masked verify pass</text>
-<text x="470" y="213" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#505968">scores [_on] and [_the] together</text>
-<rect x="327.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="359.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-3</text>
-<rect x="401.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="433.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-2</text>
-<rect x="475.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="507.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-1</text>
-<rect x="549.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35" stroke-dasharray="4 3"/>
-<text x="581.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#B94E0E">tmp</text>
-<line x1="255.0" y1="248.0" x2="209.0" y2="240.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="255.0" cy="248.0" r="3.3" fill="#B94E0E"/>
-<text x="197.0" y="245.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#B94E0E">4-slot Canon ring</text>
-<text x="197.0" y="263.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">4th slot guards lags</text>
-<line x1="255.0" y1="341.0" x2="209.0" y2="348.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="255.0" cy="341.0" r="3.3" fill="#195AC7"/>
-<text x="197.0" y="353.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#195AC7">Pure Rust CPU</text>
-<text x="197.0" y="371.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">0 Python · 0 GPU</text>
-<line x1="695.0" y1="226.0" x2="751.0" y2="220.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="695.0" cy="226.0" r="3.3" fill="#14181F"/>
-<text x="763.0" y="225.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">kora-rs-v27</text>
-<text x="763.0" y="243.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">1.51 MB · OpenAI SSE</text>
-<line x1="685.0" y1="341.0" x2="751.0" y2="348.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="685.0" cy="341.0" r="3.3" fill="#0C7A4B"/>
-<text x="763.0" y="353.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#0C7A4B">510M-A160M CPU</text>
-<text x="763.0" y="371.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">2,024 tok/s Q4_0 B1</text>
-<rect x="766.0" y="488.0" width="212.0" height="54.0" rx="12" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35"/>
-<text x="872.0" y="512.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">KoraFlash head</text>
-<text x="872.0" y="529.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">5 anchors · &lt;=256 ctx</text>
-<path d="M 685 420 L 872.0 420 L 872.0 482" fill="none" stroke="#B94E0E" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
-<rect x="272.0" y="562.0" width="62.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="303.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">The</text>
-<rect x="344.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="381.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">_cat</text>
-<rect x="428.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
-<text x="465.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">_sat</text>
-<rect x="512.0" y="562.0" width="68.0" height="42.0" rx="10" fill="#ECF3FE" stroke="#195AC7" stroke-width="1.35"/>
-<text x="546.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">_on</text>
-<rect x="590.0" y="562.0" width="78.0" height="42.0" rx="10" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35" stroke-dasharray="5 3"/>
-<text x="629.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">_the</text>
-<line x1="546.0" y1="562" x2="546.0" y2="474" stroke="#195AC7" stroke-width="1.45" marker-end="url(#arr-blue)"/>
-<line x1="629.0" y1="562" x2="629.0" y2="474" stroke="#B94E0E" stroke-width="1.45" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
-<path d="M 766 515.0 L 687.0 515.0 L 687.0 583 L 673.0 583" fill="none" stroke="#B94E0E" stroke-width="1.35" marker-end="url(#arr-amber)"/>
-<line x1="546.0" y1="604.0" x2="456.0" y2="646.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="546.0" cy="604.0" r="3.3" fill="#195AC7"/>
-<text x="444.0" y="651.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#195AC7">target token</text>
-<line x1="629.0" y1="604.0" x2="707.0" y2="646.0" stroke="#626C7D" stroke-width="1.1"/>
-<circle cx="629.0" cy="604.0" r="3.3" fill="#B94E0E"/>
-<text x="719.0" y="651.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#B94E0E">1 draft proposal</text>
+<rect x="0" y="0" width="1040" height="700" fill="#FFFFFF"/>
+<rect x="235.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#EFF7F3" stroke="#1A754E" stroke-width="1.35"/>
+<text x="342.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#1F2328">Accept -&gt; 2 tokens</text>
+<text x="342.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#57606A">commit KV + Canon + Copy</text>
+<rect x="490.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#FBF4EE" stroke="#954713" stroke-width="1.35"/>
+<text x="597.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#1F2328">Reject -&gt; drop [tmp]</text>
+<text x="597.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#57606A">100% lossless parity</text>
+<path d="M 470 142 L 470 114 L 343 114 L 343 96" fill="none" stroke="#1A754E" stroke-width="1.4" marker-end="url(#arr-green)"/>
+<path d="M 470 142 L 470 114 L 597 114 L 597 96" fill="none" stroke="#954713" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+<rect x="275" y="126" width="430" height="326" rx="20" fill="#EAEFF3" stroke="#D0D7DE" stroke-width="1.2"/>
+<rect x="265" y="134" width="430" height="326" rx="20" fill="#F0F3F6" stroke="#8C959F" stroke-width="1.25"/>
+<rect x="255" y="142" width="430" height="326" rx="20" fill="#F6F8FA" stroke="#24292F" stroke-width="1.4"/>
+<text x="715" y="140" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#57606A">×14</text>
+<rect x="305.0" y="396.0" width="330.0" height="48.0" rx="11" fill="#FFFFFF" stroke="#6E7781" stroke-width="1.35"/>
+<text x="470.0" y="417.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#1F2328">KORA2 mmap · AVX-512 Q4_0</text>
+<text x="470.0" y="434.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#57606A">SHA-256 · CRC32 · 0 heap allocs</text>
+<line x1="470" y1="396" x2="470" y2="372" stroke="#57606A" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="305.0" y="316.0" width="330.0" height="50.0" rx="11" fill="#F2F6FC" stroke="#2563A8" stroke-width="1.35"/>
+<text x="470.0" y="338.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#1F2328">Fused Shared + Top-2 MoE</text>
+<text x="470.0" y="355.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#57606A">B1 4,248 tok/s · B16 5,482 tok/s</text>
+<line x1="470" y1="316" x2="470" y2="292" stroke="#57606A" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="305" y="168" width="330" height="118" rx="14" fill="#FFFFFF" stroke="#24292F" stroke-width="1.35"/>
+<text x="470" y="194" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="600" fill="#1F2328">2-slot masked verify pass</text>
+<text x="470" y="213" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#57606A">scores [_on] and [_the] together</text>
+<rect x="327.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#F6F8FA" stroke="#6E7781" stroke-width="1.35"/>
+<text x="359.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#1F2328">t-3</text>
+<rect x="401.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#F6F8FA" stroke="#6E7781" stroke-width="1.35"/>
+<text x="433.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#1F2328">t-2</text>
+<rect x="475.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#F6F8FA" stroke="#6E7781" stroke-width="1.35"/>
+<text x="507.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#1F2328">t-1</text>
+<rect x="549.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FBF4EE" stroke="#954713" stroke-width="1.35" stroke-dasharray="4 3"/>
+<text x="581.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#954713">tmp</text>
+<line x1="255.0" y1="248.0" x2="209.0" y2="240.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="255.0" cy="248.0" r="3.3" fill="#954713"/>
+<text x="197.0" y="245.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#954713">4-slot Canon ring</text>
+<text x="197.0" y="263.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#57606A">4th slot guards lags</text>
+<line x1="255.0" y1="341.0" x2="209.0" y2="348.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="255.0" cy="341.0" r="3.3" fill="#2563A8"/>
+<text x="197.0" y="353.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#1F2328">Pure Rust CPU</text>
+<text x="197.0" y="371.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#57606A">0 Python · 0 GPU</text>
+<line x1="695.0" y1="226.0" x2="751.0" y2="220.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="695.0" cy="226.0" r="3.3" fill="#1F2328"/>
+<text x="763.0" y="225.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#1F2328">kora-rs-v27</text>
+<text x="763.0" y="243.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#57606A">1.51 MB · OpenAI SSE</text>
+<line x1="685.0" y1="341.0" x2="751.0" y2="348.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="685.0" cy="341.0" r="3.3" fill="#1A754E"/>
+<text x="763.0" y="353.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#1F2328">510M-A160M CPU</text>
+<text x="763.0" y="371.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#57606A">2,024 tok/s Q4_0 B1</text>
+<rect x="766.0" y="488.0" width="212.0" height="54.0" rx="12" fill="#FBF4EE" stroke="#954713" stroke-width="1.35"/>
+<text x="872.0" y="512.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#1F2328">KoraFlash head</text>
+<text x="872.0" y="529.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#57606A">5 anchors · &lt;=256 ctx</text>
+<path d="M 685 420 L 872.0 420 L 872.0 482" fill="none" stroke="#954713" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+<rect x="272.0" y="562.0" width="62.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#6E7781" stroke-width="1.35"/>
+<text x="303.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#57606A">The</text>
+<rect x="344.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#6E7781" stroke-width="1.35"/>
+<text x="381.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#57606A">_cat</text>
+<rect x="428.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#6E7781" stroke-width="1.35"/>
+<text x="465.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#57606A">_sat</text>
+<rect x="512.0" y="562.0" width="68.0" height="42.0" rx="10" fill="#F2F6FC" stroke="#2563A8" stroke-width="1.35"/>
+<text x="546.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#1F2328">_on</text>
+<rect x="590.0" y="562.0" width="78.0" height="42.0" rx="10" fill="#FBF4EE" stroke="#954713" stroke-width="1.35" stroke-dasharray="5 3"/>
+<text x="629.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#1F2328">_the</text>
+<line x1="546.0" y1="562" x2="546.0" y2="474" stroke="#2563A8" stroke-width="1.45" marker-end="url(#arr-blue)"/>
+<line x1="629.0" y1="562" x2="629.0" y2="474" stroke="#954713" stroke-width="1.45" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+<path d="M 766 515.0 L 687.0 515.0 L 687.0 583 L 673.0 583" fill="none" stroke="#954713" stroke-width="1.35" marker-end="url(#arr-amber)"/>
+<line x1="546.0" y1="604.0" x2="456.0" y2="646.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="546.0" cy="604.0" r="3.3" fill="#2563A8"/>
+<text x="444.0" y="651.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#2563A8">target token</text>
+<line x1="629.0" y1="604.0" x2="707.0" y2="646.0" stroke="#6E7781" stroke-width="1.1"/>
+<circle cx="629.0" cy="604.0" r="3.3" fill="#954713"/>
+<text x="719.0" y="651.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#954713">1 draft proposal</text>
 </svg>

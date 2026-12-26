@@ -3,70 +3,70 @@
 <desc id="kora-v30-dynamics-desc-dark">Minimalist monograph systems diagram showing how Kora v3.0-E improves quality at zero inference cost. On the left, four interacting training-time controllers — Adaptive Semantic Regularizer (22.4 to 63.8/64 keys), 4-Bucket ZClip plus Pointer Head-Muon (L9 gate 3.4x), Hash-Collision Guard plus BOS-Safe Vocab (~10x lower hash norm), and Per-Head Q/KV Orthogonalization plus mHC2 ceiling guard and Scale-Safe Tri-SWA (L10 saturation 100% to 0%) — form a super-additive training loop (-0.00344 BPB synergy, 0.0000 erosion, 2.97x tighter seed spread). Across the dashed export boundary, all four controllers are discarded, leaving an identical KORA2 inference binary (+0 parameters, +0 FLOPs/token, +0 B KV cache) delivering 4,248 tok/s AVX-512 Q4_0 CPU decode with 64/64 parity and two-seed verified gains of -0.00352 BPB Mix, -0.0081 OOD Wiki, and +0.65 pp LAMBADA.</desc>
 <defs>
   <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9DA4B2"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#8B949E"/>
   </marker>
   <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#66A3FA"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#79A8E8"/>
   </marker>
   <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#EE8B42"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D98C52"/>
   </marker>
   <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#47D193"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5BB88A"/>
   </marker>
   <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#AE91FC"/>
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9E97D9"/>
   </marker>
 </defs>
-<rect x="0" y="0" width="1040" height="640" fill="#0D0E10"/>
-<text x="58" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#9AA2B1">TRAINING ONLY · 4 INTERACTING CONTROLLERS</text>
-<text x="720" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#47D193">INFERENCE · ZERO OVERHEAD</text>
-<rect x="430" y="166" width="214" height="198" rx="18" fill="#0F1013" stroke="#343840" stroke-width="1.2"/>
-<rect x="422" y="172" width="214" height="198" rx="18" fill="#111317" stroke="#585E6A" stroke-width="1.25"/>
-<rect x="414" y="178" width="214" height="198" rx="18" fill="#14161A" stroke="#D0D4DC" stroke-width="1.4"/>
-<text x="521.0" y="250" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15.5" font-weight="600" fill="#F0F2F5">Kora Sparse MoE</text>
-<text x="521.0" y="274" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#9AA2B1">510M / 160M active</text>
-<text x="521.0" y="294" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#9AA2B1">103M / 56M arena</text>
-<rect x="438.0" y="314.0" width="166.0" height="36.0" rx="9" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
-<text x="521.0" y="336.3" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" font-weight="500" fill="#F0F2F5">−0.00344 synergy</text>
-<rect x="58.0" y="104.0" width="286.0" height="62.0" rx="12" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
-<text x="201.0" y="132.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">Adaptive SemReg</text>
-<text x="201.0" y="149.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">keys 22.4 -&gt; 63.8/64 · 64 peak</text>
-<path d="M 344 135.0 L 376 135.0 L 376 216.0 L 408 216.0" fill="none" stroke="#47D193" stroke-width="1.35" marker-end="url(#arr-green)"/>
-<rect x="58.0" y="194.0" width="286.0" height="62.0" rx="12" fill="#121E30" stroke="#66A3FA" stroke-width="1.35"/>
-<text x="201.0" y="222.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">4-Bucket ZClip + HeadMuon</text>
-<text x="201.0" y="239.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">decoupled clip · L9 gate 3.4×</text>
-<path d="M 344 225.0 L 376 225.0 L 376 256.7 L 408 256.7" fill="none" stroke="#66A3FA" stroke-width="1.35" marker-end="url(#arr-blue)"/>
-<rect x="58.0" y="284.0" width="286.0" height="62.0" rx="12" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
-<text x="201.0" y="312.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">HashGuard + BOS-Safe</text>
-<text x="201.0" y="329.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">SNR decay · zero BOS drift</text>
-<path d="M 344 315.0 L 376 315.0 L 376 297.3 L 408 297.3" fill="none" stroke="#EE8B42" stroke-width="1.35" marker-end="url(#arr-amber)"/>
-<rect x="58.0" y="374.0" width="286.0" height="62.0" rx="12" fill="#1C172B" stroke="#AE91FC" stroke-width="1.35"/>
-<text x="201.0" y="402.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">HeadKV + Cap + Tri-SWA</text>
-<text x="201.0" y="419.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">L10 cap 100% -&gt; 0% · 0 erosion</text>
-<path d="M 344 405.0 L 376 405.0 L 376 338.0 L 408 338.0" fill="none" stroke="#AE91FC" stroke-width="1.35" marker-end="url(#arr-violet)"/>
-<line x1="521.0" y1="376.0" x2="479.0" y2="496.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="521.0" cy="376.0" r="3.3" fill="#66A3FA"/>
-<text x="467.0" y="501.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#66A3FA">2.97× tighter seed spread</text>
-<text x="467.0" y="519.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">0.0000 erosion across seeds 4829 &amp; 9059</text>
-<line x1="678" y1="78" x2="678" y2="578" stroke="#727986" stroke-width="1.3" stroke-dasharray="6 5"/>
-<line x1="646" y1="277.0" x2="712" y2="277.0" stroke="#47D193" stroke-width="1.6" marker-end="url(#arr-green)"/>
-<circle cx="678" cy="277.0" r="4.2" fill="#47D193"/>
-<text x="678" y="604" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">export boundary · controllers dropped</text>
-<rect x="722" y="134" width="260" height="286" rx="20" fill="#14161A" stroke="#47D193" stroke-width="1.5"/>
-<text x="852.0" y="174" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="16" font-weight="600" fill="#F0F2F5">KORA2 Binary</text>
-<text x="852.0" y="195" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#9AA2B1">identical inference graph</text>
-<rect x="746.0" y="218.0" width="212.0" height="34.0" rx="9" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="852.0" y="239.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">+0 parameters</text>
-<rect x="746.0" y="264.0" width="212.0" height="34.0" rx="9" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="852.0" y="285.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">+0 FLOPs / token</text>
-<rect x="746.0" y="310.0" width="212.0" height="34.0" rx="9" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
-<text x="852.0" y="331.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">+0 B KV cache</text>
-<rect x="746.0" y="360.0" width="212.0" height="40.0" rx="10" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
-<text x="852.0" y="377.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#F0F2F5">4,248 tok/s CPU Q4_0</text>
-<text x="852.0" y="394.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">64/64 exact parity</text>
-<line x1="852.0" y1="420.0" x2="742.0" y2="496.0" stroke="#727986" stroke-width="1.1"/>
-<circle cx="852.0" cy="420.0" r="3.3" fill="#47D193"/>
-<text x="754.0" y="501.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#47D193">−0.00352 BPB Mix</text>
-<text x="754.0" y="519.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">−0.0081 Wiki · +0.65 pp LAMBADA</text>
+<rect x="0" y="0" width="1040" height="640" fill="#0D1117"/>
+<text x="58" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#8B949E">TRAINING ONLY · 4 INTERACTING CONTROLLERS</text>
+<text x="720" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#5BB88A">INFERENCE · ZERO OVERHEAD</text>
+<rect x="430" y="166" width="214" height="198" rx="18" fill="#0E131A" stroke="#30363D" stroke-width="1.2"/>
+<rect x="422" y="172" width="214" height="198" rx="18" fill="#10151D" stroke="#484F58" stroke-width="1.25"/>
+<rect x="414" y="178" width="214" height="198" rx="18" fill="#131922" stroke="#C9D1D9" stroke-width="1.4"/>
+<text x="521.0" y="250" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15.5" font-weight="600" fill="#E6EDF3">Kora Sparse MoE</text>
+<text x="521.0" y="274" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#8B949E">510M / 160M active</text>
+<text x="521.0" y="294" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#8B949E">103M / 56M arena</text>
+<rect x="438.0" y="314.0" width="166.0" height="36.0" rx="9" fill="#111E1A" stroke="#5BB88A" stroke-width="1.35"/>
+<text x="521.0" y="336.3" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" font-weight="500" fill="#E6EDF3">−0.00344 synergy</text>
+<rect x="58.0" y="104.0" width="286.0" height="62.0" rx="12" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="201.0" y="132.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#E6EDF3">Adaptive SemReg</text>
+<text x="201.0" y="149.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">keys 22.4 -&gt; 63.8/64 · 64 peak</text>
+<path d="M 344 135.0 L 376 135.0 L 376 216.0 L 408 216.0" fill="none" stroke="#6E7681" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="58.0" y="194.0" width="286.0" height="62.0" rx="12" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="201.0" y="222.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#E6EDF3">4-Bucket ZClip + HeadMuon</text>
+<text x="201.0" y="239.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">decoupled clip · L9 gate 3.4×</text>
+<path d="M 344 225.0 L 376 225.0 L 376 256.7 L 408 256.7" fill="none" stroke="#6E7681" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="58.0" y="284.0" width="286.0" height="62.0" rx="12" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="201.0" y="312.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#E6EDF3">HashGuard + BOS-Safe</text>
+<text x="201.0" y="329.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">SNR decay · zero BOS drift</text>
+<path d="M 344 315.0 L 376 315.0 L 376 297.3 L 408 297.3" fill="none" stroke="#6E7681" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="58.0" y="374.0" width="286.0" height="62.0" rx="12" fill="#1E1713" stroke="#D98C52" stroke-width="1.35"/>
+<text x="201.0" y="402.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#E6EDF3">HeadKV + Cap + Tri-SWA</text>
+<text x="201.0" y="419.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">L10 cap 100% -&gt; 0% · 0 erosion</text>
+<path d="M 344 405.0 L 376 405.0 L 376 338.0 L 408 338.0" fill="none" stroke="#D98C52" stroke-width="1.35" marker-end="url(#arr-amber)"/>
+<line x1="521.0" y1="376.0" x2="479.0" y2="496.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="521.0" cy="376.0" r="3.3" fill="#79A8E8"/>
+<text x="467.0" y="501.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#79A8E8">2.97× tighter seed spread</text>
+<text x="467.0" y="519.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">0.0000 erosion across seeds 4829 &amp; 9059</text>
+<line x1="678" y1="78" x2="678" y2="578" stroke="#6E7681" stroke-width="1.3" stroke-dasharray="6 5"/>
+<line x1="646" y1="277.0" x2="712" y2="277.0" stroke="#5BB88A" stroke-width="1.6" marker-end="url(#arr-green)"/>
+<circle cx="678" cy="277.0" r="4.2" fill="#5BB88A"/>
+<text x="678" y="604" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">export boundary · controllers dropped</text>
+<rect x="722" y="134" width="260" height="286" rx="20" fill="#131922" stroke="#5BB88A" stroke-width="1.5"/>
+<text x="852.0" y="174" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="16" font-weight="600" fill="#E6EDF3">KORA2 Binary</text>
+<text x="852.0" y="195" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#8B949E">identical inference graph</text>
+<rect x="746.0" y="218.0" width="212.0" height="34.0" rx="9" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="852.0" y="239.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#E6EDF3">+0 parameters</text>
+<rect x="746.0" y="264.0" width="212.0" height="34.0" rx="9" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="852.0" y="285.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#E6EDF3">+0 FLOPs / token</text>
+<rect x="746.0" y="310.0" width="212.0" height="34.0" rx="9" fill="#161B22" stroke="#6E7681" stroke-width="1.35"/>
+<text x="852.0" y="331.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#E6EDF3">+0 B KV cache</text>
+<rect x="746.0" y="360.0" width="212.0" height="40.0" rx="10" fill="#111E1A" stroke="#5BB88A" stroke-width="1.35"/>
+<text x="852.0" y="377.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#E6EDF3">4,248 tok/s CPU Q4_0</text>
+<text x="852.0" y="394.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">64/64 exact parity</text>
+<line x1="790.0" y1="420.0" x2="736.0" y2="496.0" stroke="#6E7681" stroke-width="1.1"/>
+<circle cx="790.0" cy="420.0" r="3.3" fill="#5BB88A"/>
+<text x="748.0" y="501.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#5BB88A">−0.00352 BPB Mix</text>
+<text x="748.0" y="519.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">−0.0081 Wiki · +0.65 pp LAMBADA</text>
 </svg>
