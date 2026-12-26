@@ -1,24 +1,29 @@
 # Kora
 
-Kora is an independent project: an original family of small language models plus a native Rust inference engine, `kora-rs`, built from scratch on single Google Colab GPUs (one A100-80GB or one G4 Blackwell at a time) and a local AMD Radeon RX 7900 XTX. No cluster, no institutional compute budget.
+Kora is an independent project: an original family of small language models plus native Rust inference engines (`kora-rs` for Kora v1 and `kora-rs-v27` for Kora v2.5–v3.0), built from scratch on single Google Colab GPUs (one A100-80GB or one G4 Blackwell at a time) and a local AMD Radeon RX 7900 XTX. No cluster, no institutional compute budget.
 
-[Results](#kora-vs-a-standard-transformer) · [Architecture](#architecture-kora-v27-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [Docs](docs/README.md) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
+[Results](#kora-vs-a-standard-transformer) · [Kora v3.0](#kora-v30-two-seed-proof-wave-14) · [Architecture](#architecture-kora-v30-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [Docs](docs/README.md) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
 
 ## At a glance
 
 - **G4 arena result.** At 131.8M targets and 60.31M active parameters including the draft, sparse Kora E1 scored 0.93385 vs 1.03772 Mix BPB for a dense Transformer. Its main matrix and CanonConv count was 13.36% lower.
 - **Ships real weights.** Kora-150M (Kora v1) was pretrained on 10B tokens, then instruction-tuned and RL-tuned. The RLVR model scores 15.24% HumanEval, 23.60% MBPP and 12.59% GSM8K pass@1.
-- **Native inference.** On an RX 7900 XTX, Vulkan Pass 2 decoded trained RLVR weights at 4,946 tok/s (Q4_0) and 3,598 tok/s (Q8) with speculative decoding on one text prompt.
-- **Kora v2.7 in the small arena.** At 65.83M targets, one RX run reached 0.97862 validation Mix BPB, 0.00778 below v2.6 (95% document interval [−0.00881, −0.00677]) and 11.56% below the local Transformer. D1–D4 add no inference parameters, counted matrix FLOPs or nominal BF16 KV versus **v2.5** in this arena.
+- **Native GPU & CPU inference.** On an RX 7900 XTX, Vulkan Pass 2 decoded Kora-150M RLVR weights at 4,946 tok/s (Q4_0) and 3,598 tok/s (Q8) with speculative decoding on one text prompt. On a Ryzen 7 9800X3D (AVX-512, 6 threads), `kora-rs-v27` Phase 2 decoded trained 103M Q4_0 at **4,248 tok/s** (B1) and **5,482 tok/s** (B16), synthetic 510M-A160M Q4_0 at **2,024 tok/s** (B1), and matched PyTorch `64/64` (`9.78e-6` max logit diff) on real trained **Kora v3.0-E** weights.
+- **Kora v3.0 two-seed proof.** Across two independent training seeds (`4829` and `9059`) at 65.83M targets on one RX 7900 XTX, **Kora v3.0-E** reached `0.97798` (`4829`) and **`0.97653`** (`9059`, `−0.00640 BPB`, `p = 1.000`, strict `PROMOTE`). Pooled across both seeds it improved Mix BPB by **`−0.00352`** (`p = 1.000`), OOD Wiki by **`−0.00807`** (`114/124` docs), Rare Mix by **`−0.00499`**, and LAMBADA by **`+0.65 pp`** (exact McNemar `p = 0.0093`) with zero late erosion, `2.97×` tighter cross-seed spread, and **zero inference overhead**.
+- **ROCm Pass 4 (`gfx1100`).** Reached **95,298 tok/s** Turbo `graph4` (`+40.8%` vs Pass 3, `+89%` vs Pass 2 Champion, 58 wave32 kernels, 0 TDR resets), **90,676 tok/s** Aligned, and **72,647 tok/s** Strict `graph8` (passing all four quality and speed gates).
 
 | Version | Status | Size | Evidence |
 |---|---|---|---|
 | **Kora v1** (Kora-150M) | Shipped ([weights](https://github.com/SizRex/kora/releases/tag/v0.1.0)) | 189.1M parameters, dense | Full 10B-token pretraining, SFT and RLVR |
 | **Kora v2** | Architecture frozen | Proposed 14-layer sparse MoE | 60M-active arenas, 131.8M tokens |
 | **Kora v2.5** | G4 and RX arena evaluations | 103.82M stored, 56.64M active | Separate 65.83M-token runs |
-| **Kora v2.7** | One-seed arena leader | Same 12-layer inference graph as v2.5 | RX validation on 65.83M targets |
+| **Kora v2.7** | Wave 11 one-seed leader | Same 12-layer inference graph as v2.5 | RX validation on 65.83M targets (`0.97862`, seed `4829`) |
+| **Kora v2.8** | Wave 12 semantic-bank SIGReg screen | Same 12-layer inference graph as v2.5 | `0.97951` Mix, `−0.00245` Wiki OOD (`SCALE-WATCH`) |
+| **Kora v3.0-E** | **Two-seed arena champion** | **Same 12-layer inference graph (`0` cost)** | **`0.97798` (`4829`) & `0.97653` (`9059`); pooled `−0.00352 BPB`, `p = 1.000`** |
+| **Bilinear Copy Verification** | Secondary architectural winner | Same 103.82M / 56.64M budget (`Δ = 0`) | Strict `PROMOTE` on both seeds (`4829` & `9059`), pooled `−0.00157 BPB` |
+| **Kora v3.0-E (`510M-A160M`)** | Flagship pretrain & post-train stack (CPU verified) | 14-layer sparse MoE (`510.42M` stored / `160.06M` active) | `28/28` pretrain + `9/9` post-train CPU PASS; full pretraining pending |
 
-Kora v2.6, a lower learning-rate floor for the last 15% of training, was the stepping stone from v2.5 to v2.7. Kora v2 through v2.7 have not been pretrained at full size yet. Their evidence comes from controlled small-scale arenas.
+Kora v2.6 (lower tail floor) and Kora v2.8 (semantic-bank SIGReg) were the stepping stones from v2.5 and v2.7 to v3.0-E. Kora v2 through v3.0-E have not been pretrained at full 510M size yet. Their empirical evidence comes from controlled small-scale arenas and CPU qualification.
 
 ## Kora vs a standard Transformer
 
@@ -84,14 +89,52 @@ Kora v2.6 improved Mix by 0.00406 vs the RX v2.5 rerun. The Wave 11 archive reus
 - **Blackwell Pass 2.** A synthetic F0 test on G4 improved from 132.9K to 185.3K tok/s (1.394×), with 30 updates including 10 warmups. BF16 used no FP8. Absolute loss and relative gradient-norm errors were 0.00509 and 0.01863 against limits of 0.05 and 0.15. The isolated B16×4K FlashDualCopyDoc operation measured 7.93× speed and a 20.84× memory ratio. The [4K report](benchmarks/kora_v25_dream/blackwell_pass2_neon_4k.json) has no B16 parity result.
 - **ROCm Pass 3.** In interleaved B6×A2 tests, F0 rose from 52.9K to 68.1K tok/s and v2.5 from 50.4K to 67.1K. Fast BF16 changes rounding and some routes. At 200 steps on seed 4829, v2.5 P3−P2 was +0.001152 BPB [+0.000272, +0.002020]. F0 gradient cosine reached −0.224272 after 20 independent steps. Five short fixed-order repeats do not establish equivalence. The [standalone strict trainer](kora_v27/rocm_pass3/README_ROCM_PASS3.md) matched the tested eager trajectory at about 22K tok/s.
 
-## Architecture: Kora v2.7 (510M-A160M)
+## Kora v3.0 two-seed proof (Wave 14)
 
-The 510M-A160M label denotes a **proposed** G4 pretraining profile with a planning budget of 1,000 compute units. It has not been pretrained at this scale. The 510,417,178 / 160,061,722 Blackwell fixture used gated width 576, two 262,144-row tables and plain CopyDoc. The freeze specifies ReLU² width 864 and tables of 262,144 and 131,072 rows. The integrated v2.7 proposal needs a fresh census and a 32,768-row D1 check.
+Wave 12 ([`kora_v28/`](kora_v28/)) tested tangential Epps-Pulley SIGReg on semantic reader queries, curing head collapse (`64/64` unique top-1 keys) and improving OOD Wiki (`−0.00245` BPB) while trailing v2.7 slightly on Mix (`+0.00089`). Wave 14 ([`kora_v30/`](kora_v30/README.md)) evaluated ten dynamics and iso-budget architecture interventions (`16` paired arms on `seed 4829` and `3` independent replication arms on `seed 9059`) on the same RX 7900 XTX `65.83M`-target arena (`103.82M` stored / `56.64M` active / `12.85 MB` BF16 KV).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v30_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v30_benchmarks_light.svg">
+  <img alt="Kora v3.0 two-seed RX 7900 XTX proof across seeds 4829 and 9059, ROCm Pass 4 training speeds, and kora-rs-v27 CPU throughput" src="docs/diagrams/kora_v30_benchmarks_light.svg">
+</picture>
+
+- **Primary Champion — Kora v3.0-E (`V30_E2_E3_E4_E5`, zero inference cost):** Combines four training-only upgrades that vanish completely at export: (1) adaptive headwise semantic-bank SIGReg with a softplus hinge and active-gate reader weighting, (2) per-head `pointer.v` NorMuon paired with four-bucket spike-only `ZClip-4`, (3) hit-normalized adaptive Engram hash-table decay (`HashGuard`), and (4) symmetric KV-head NorMuon splits with a soft `0.50` two-stream projection balance and a scale-safe `3%` `[128, 4096]` Tri-SWA window.
+- **Secondary Architectural Winner — `V5_BilinearCopyVerify` (`Bilinear Copy Verification`):** Replaces linear copy-value verification on `pointer.v` with bilinear content-agreement verification at zero net parameter, matrix FLOP, or KV cost (`68,894–69,048 tok/s`).
+
+| Two-seed proof (`65.83M` tokens/seed) | Kora v2.7 (`4829` / `9059`) | **Kora v3.0-E (`4829` / `9059`)** | **2-seed pooled Δ vs v2.7 (95% CI, `p_beat`)** | `V5_BilinearCopyVerify` (`4829` / `9059`) | 2-seed pooled Δ vs v2.7 |
+|---|---|---:|---|---:|---|
+| Mix BPB ↓ | `0.97862` / `0.98293` | `0.97798` / **`0.97653`** | **`−0.00352`** `[−0.00415, −0.00287]`, `p = 1.000` | `0.97772` / `0.98070` | **`−0.00157`** (`p = 1.000`) |
+| English / Cosmopedia / Code BPB ↓ | `1.22217` / `0.84160` / `0.71327` *(mean)* | **`1.21833` / `0.83935` / `0.70880`** | **`−0.00384` / `−0.00225` / `−0.00447`** (`p = 1.000`) | `1.22044` / `0.84021` / `0.71179` | `−0.00174` / `−0.00139` / `−0.00148` |
+| Held-out Wiki OOD BPB ↓ | `1.43590` / `1.44251` | **`1.42738` / `1.43491`** | **`−0.00807`** (**`114/124` docs**, `p = 1.000`) | `1.43748` / `1.44477` | `+0.00192` (`44/124` docs) |
+| Repeat-Rare BPB ↓ | `0.67779` / `0.68369` | **`0.67610` / `0.67541`** | **`−0.00499`** `[−0.00682, −0.00316]`, `p = 1.000` | `0.67810` / `0.67975` | `−0.00182` (`p = 0.976`) |
+| Cross-seed spread (`|9059 − 4829|`) ↓ | `0.00431` | **`0.00145` (`2.97×` tighter)** | `−0.00286` | `0.00298` | `−0.00133` |
+| LAMBADA exact ↑ | `15.87%` / `15.87%` | **`17.00%` / `16.05%`** | **`+0.65 pp`** (pooled McNemar **`p = 0.0093`**) | `16.79%` / `15.35%` | `+0.19 pp` (`p = 0.448`) |
+| Individual seed verdict | Reference | `SCALE-WATCH` (`p=0.938`) / **`PROMOTE` (`p=1.000`)** | Zero erosion (`+0.00004` / `−0.00001`) | **`PROMOTE` / `PROMOTE`** (`p=0.975` / `1.000`) | Erosion `+0.00071` / `−0.00074` |
+
+- **Super-additive synergy (`−0.003441 BPB`).** On `seed 4829`, the partial components lost individually (`+0.00084` for `pointer.v` HeadMuon + `ZClip-4`, `+0.00141` for KV-head NorMuon + stream balance, `+0.00055` for adaptive semantic SIGReg + `HashGuard`), yet together scored `0.97798` (`−0.00064`). Curing semantic-reader subspace collapse (`63.7–63.8 / 64` unique top-1 keys vs `22.4` on `v2.7` seed `9059`) while switching from global ZClip to four-bucket clipping unlocked a `3.40×`–`3.99×` lift in Layer 9 semantic gate activation, while soft `0.50` `mHC2` balance cleared `100% -> 0%` Layer 10 write-ceiling saturation and `HashGuard` reduced median Engram slot norms by `~10×`.
+- **Negative controls & next step.** Centered vocabulary homeostasis with hinge Z-loss regressed late Mix (`+0.00035`, `KILL`) via a sharp step-`3221 -> 3758` jump, and forced semantic-gate scaling was the worst arm (`+0.00372`, `KILL`) due to noisy residual co-adaptation. Stacking `Bilinear Copy Verification` directly onto `pointer.v` HeadMuon caused a Head 0 sign inversion (`+0.00146` vs Kora v3.0-E); keeping `ZClip-4` without `pointer.v` HeadMuon is the direct Wave 15 follow-up. See the [Wave 14 final report](docs/kora_v30_wave14_final_report.md), [`kora_v30/`](kora_v30/README.md), and the [Wave 12 & 14 JSON archives](benchmarks/kora_v30_wave12_14/).
+
+### ROCm Pass 4 (`RX 7900 XTX`, `gfx1100`)
+
+[ROCm Pass 4](benchmarks/kora_v30_wave12_14/audit_rocm_pass4.json) compiles `58` wave32 kernels (zero register spills, zero scratch, zero atomics, max `1.735 ms` single-launch gate, zero WDDM TDR resets) and delivers up to **`95,298 tok/s`** wall throughput on `103.8M` Kora v2.7 (`+40.8%` over Pass 3, `+89%` over Pass 2 Champion).
+
+| Engine & profile (`B12×1024` / `B6×A2`, RX 7900 XTX) | Wall tok/s | vs Pass 3 `V27` | Max graph segment | Peak alloc / reserved | 3-seed 200-step Gate 4 (`≤ 0.001 BPB`) |
+|---|---:|---:|---:|---:|---|
+| ROCm Pass 2 (`Kora v2.5 Champion`, `B6×A2`) | `50,351` | — | — | `6.43 GiB` res | Reference |
+| ROCm Pass 3 (`V27`, `B6×A2`) | `67,683` | baseline | — | `4.42 / 5.01 GiB` | Reference |
+| **Pass 4 `Strict graph8` (`B6×A2`)** | **`72,647`** | `+7.0%` | **`33.00 ms`** | `4.48 / 5.64 GiB` | **PASS (`4/4` gates, max `0.000466`)** |
+| Pass 4 `Aligned graph4` (`B12×A1`) | `90,676` | `+34.4%` | `38.53 ms` | `7.31 / 8.13 GiB` | Exceeded at `seed 4831` (`0.002193`) |
+| **Pass 4 `Turbo graph4` (`B12×A1`)** | **`95,298`** | **`+40.8%`** | `38.14 ms` | `7.30 / 8.13 GiB` | Exceeded at `seed 4831` (`0.001609`) |
+
+## Architecture: Kora v3.0 (510M-A160M)
+
+The `510M-A160M` profile (`kora_510m_prod/` + `kora_510m_posttrain/`) is a single-device `96 GiB` G4 Blackwell (`sm_120`) training stack. It has **not** been pretrained at full 30B–45B scale yet; all verification so far is CPU + meta-tensor qualification (`28/28` pretrain PASS, `9/9` post-train PASS). The implemented default stores **`510,419,501` total / `160,064,045` active parameters** (`57 MiB` BF16 KV at `4K` context) and enables the **Kora v3.0-E** zero-inference-cost training dynamics by default (`--v30-dynamics`, with `--no-v30-dynamics` restoring legacy v2.7 dynamics), leaving the 14-layer inference graph identical to `kora-v2.7plus-relu2`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v27_architecture_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v27_architecture_light.svg">
-  <img alt="Proposed 14-layer v2.7 sparse decoder with two streams, three memory paths and a separate drafter. The D1–D4 measurements come from a smaller 12-layer arena." src="docs/diagrams/kora_v27_architecture_light.svg">
+  <img alt="14-layer v2.7+ / v3.0-E sparse decoder with two streams, three memory paths and a separate KoraFlash drafter. Empirical arena measurements come from the 12-layer small arena." src="docs/diagrams/kora_v27_architecture_light.svg">
 </picture>
 
 The design combines five components. The architecture changes were evaluated at small scale. The production figures below are specifications or preflight estimates.
@@ -107,7 +150,7 @@ The design combines five components. The architecture changes were evaluated at 
   - *Disjoint ZClip* treats route and trunk gradients separately. D4 clipping adds no explicit host readback. The B6×A2 training loop retains nine explicit synchronizations per update and reads metrics.
 - **Planned KoraFlash drafter.** The G4 proxy measured 11.7–12.8% higher throughput without joint MTP. A proposed 6.89M-parameter drafter would propose 2–8 tokens for parallel verification with rollback ([specification](docs/kora_v2_koraflash_spec.md)).
 
-See the [architecture freeze and proxy budgets](docs/kora_v2_architecture_freeze.md), [Blackwell training code](kora_v25/) and [ROCm reproduction guide](kora_v27/README.md).
+See the [architecture freeze and proxy budgets](docs/kora_v2_architecture_freeze.md), [Blackwell 510M pretrainer (`28/28` CPU PASS)](kora_510m_prod/README_510M.md), [510M post-training pipeline (`9/9` CPU PASS)](kora_510m_posttrain/README_POSTTRAIN.md), [Kora v3.0 arena (`15/15` CPU PASS)](kora_v30/README.md), and [ROCm reproduction guide](kora_v27/README.md).
 
 ## Kora-150M: shipped weights (Kora v1)
 
@@ -207,17 +250,42 @@ KORA_CUDA_ARCH=auto cargo build --release --locked --features cuda
 
 The [kora-rs README](kora_rs/README.md) documents the CLI and HTTP API; the [native GPU notes](kora_rs/README_VULKAN.md) cover Vulkan setup and every measurement.
 
+### `kora-rs-v27`: sparse-MoE CPU engine (Phase 2)
+
+[`kora-rs-v27`](kora_rs_v27/README.md) is a standalone `1.51 MB` (`1,515,008`-byte) pure-Rust CPU engine for Kora v2.5–v3.0 sparse-MoE `KORA2` images with AVX-512F/BW, AVX2/FMA and scalar kernels, zero heap allocations inside decode loops, a native ByteLevel BPE tokenizer (`510/510` exact Hugging Face match), an OpenAI-compatible HTTP/SSE server, and one-proposal `KoraFlash --spec` verification.
+
+| Model (Ryzen 7 9800X3D, AVX-512, 6 threads) | Storage | Greedy B1 (tok/s) | Prefill B1 (tok/s) | B8 / B16 / B32 (tok/s) | Peak RSS (B1) |
+|---|---|---:|---:|---:|---:|
+| `103M` trained (`Kora v2.7` / drop-in `v3.0-E`) | **Q4_0** (`65.58 MB`) | **`4,248.1`** | **`9,042.5`** | `4,703.9` / **`5,482.4`** / `5,378.4` | **`69.95 MiB`** |
+| `103M` trained | Q8_0 (`107.88 MB`) | `1,929.2` | `5,931.0` | `3,739.9` / `3,921.1` / `4,029.9` | `116.04 MiB` |
+| `103M` trained | BF16 (`208.48 MB`) | `851.4` | `4,937.8` | `2,488.0` / `2,717.2` / `2,945.5` | `211.92 MiB` |
+| `510M-A160M` synthetic | **Q4_0** (`313.14 MB`) | **`2,024.3`** | **`3,907.8`** | `1,732.6` / `1,477.8` / `2,075.4` | `303.68 MiB` |
+| `510M-A160M` synthetic | Q8_0 (`523.94 MB`) | `759.7` | `2,249.4` | `855.2` / `1,410.8` / `1,565.4` | `515.05 MiB` |
+
+- **Drop-in `Kora v3.0-E` parity:** Exporting trained `Kora v3.0-E` (`seed 4829`) directly into `Q4_0` `KORA2` (`65,578,368` bytes, `296` tensors) matches PyTorch `Q4_0` across `64/64` greedy positions (`max_logit_diff = 9.78e-6`, `max_prob_diff = 8.05e-6`, `0.0` prefill/decode and cross-BOS diffs; see [Wave 14 final report](docs/kora_v30_wave14_final_report.md) and [Phase 2 CPU audit](kora_rs_v27/audit_kora_rs_v27_phase2.json)).
+
+```bash
+cd kora_rs_v27
+cargo test --locked
+cargo build --release --locked
+```
+
 ## Repository map
 
 - [`kora_150m/`](kora_150m/): Kora v1 model, data pipeline, pretraining and SFT trainer, evaluation suite and `libseccomp2` Python sandbox.
 - [`kora_rlvr/`](kora_rlvr/): RLVR post-training (Dr. GRPO + DAPO) with verifiable Python and math rewards.
-- [`kora_rs/`](kora_rs/): the Rust inference engine (CPU, Vulkan, CUDA) and its OpenAI-compatible server.
+- [`kora_rs/`](kora_rs/): the Kora-150M Rust inference engine (CPU, Vulkan, CUDA) and its OpenAI-compatible server.
+- [`kora_rs_v27/`](kora_rs_v27/README.md): Phase 2 pure-Rust AVX-512/AVX2 Sparse-MoE engine for `KORA2` checkpoints (103M & 510M-A160M), native BPE, `KoraFlash --spec`, and OpenAI HTTP/SSE server.
 - [`kora_v2/`](kora_v2/), [`kora_v21/`](kora_v21/), [`kora_v22/`](kora_v22/), [`kora_v23/`](kora_v23/): ablation waves 1–4, the dense architecture arenas and the matched Transformer control.
 - [`kora_moe/`](kora_moe/), [`kora_v2_frontier/`](kora_v2_frontier/), [`kora_v2_freeze/`](kora_v2_freeze/): waves 5–7, the sparse MoE, optimizer and FastWeight arenas and the Kora v2 freeze.
 - [`kora_v25/`](kora_v25/): wave 9, the Kora v2.5 arena and the Blackwell `sm_120` Triton training kernels.
 - [`kora_v27/`](kora_v27/README.md): waves 10–11, the Kora v2.6 and v2.7 training arms and runners, and [ROCm Pass 3](kora_v27/rocm_pass3/README_ROCM_PASS3.md), the RX 7900 XTX trainer with its HIP kernels.
-- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals, including the [wave 10–11 tournaments and ROCm Pass 3 audit](benchmarks/kora_v27_wave10_11/).
-- [`docs/`](docs/README.md): an [index](docs/README.md) of every design note, including the [research log](docs/RESEARCH_LOG.md) of all eleven waves, the [Kora v2 architecture freeze](docs/kora_v2_architecture_freeze.md), the [KoraFlash spec](docs/kora_v2_koraflash_spec.md), the Kora v2.5–v2.7 design notes and the Blackwell kernel audits.
+- [`kora_v28/`](kora_v28/): wave 12, hinged tangential SIGReg (`SR1–SR3`) and CPU verification (`audit_v28_cpu.json`).
+- [`kora_v30/`](kora_v30/README.md): wave 14 (`Kora v3.0`), two-seed `E1–E5` / `V1–V5` suite, `ZClip-4`, `AdaSemReg`, `HashGuard`, `HeadKV`, and `15/15` Stage-0 CPU audit (`audit_v30_cpu.json`).
+- [`kora_510m_prod/`](kora_510m_prod/README_510M.md): `510M-A160M` Blackwell (`sm_120`) flagship pretrainer defaulting to `Kora v3.0-E` zero-inference-cost dynamics (`28/28` CPU PASS).
+- [`kora_510m_posttrain/`](kora_510m_posttrain/README_POSTTRAIN.md): flagship post-training pipeline (Stage 2 `KoraFlash` MTP, Stage 3 SFT, Stage 4 Dr.GRPO RLVR, paired evaluation, `seccomp`/Windows Job sandbox; `9/9` CPU PASS).
+- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals, including [Wave 10–11 & Pass 3](benchmarks/kora_v27_wave10_11/) and [Wave 12–14 & ROCm Pass 4](benchmarks/kora_v30_wave12_14/).
+- [`docs/`](docs/README.md): an [index](docs/README.md) of every design note, including the [research log](docs/RESEARCH_LOG.md), the [Wave 14 final report](docs/kora_v30_wave14_final_report.md), the [Kora v2 architecture freeze](docs/kora_v2_architecture_freeze.md), the [KoraFlash spec](docs/kora_v2_koraflash_spec.md), and the Blackwell kernel audits.
 
 ## Acknowledgments
 

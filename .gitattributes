@@ -1,8 +1,17 @@
 # Source and published checksums use the Git (LF) representation.
 *.py text eol=lf
 *.hip text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
 *.svg text eol=lf
 *.md text eol=lf
+kora_rs_v27/Cargo.lock text eol=lf
+kora_v28/*.json text eol=lf
+kora_v30/*.json text eol=lf
+kora_rs_v27/*.json text eol=lf
+kora_510m_prod/*.json text eol=lf
+kora_510m_posttrain/*.json text eol=lf
+benchmarks/kora_v30_wave12_14/*.json text eol=lf
 kora_v27/rocm_pass3/audit_rocm_pass2.json text eol=lf
 kora_v27/rocm_pass3/pass2_port.json text eol=lf
 benchmarks/public_sources.json text eol=lf

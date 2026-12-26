@@ -1,0 +1,1204 @@
+{
+  "all_pass": true,
+  "gpu_used": false,
+  "base_stored": 103823888,
+  "base_active": 56637968,
+  "base_flops_per_tok": 119826562,
+  "base_kv_bytes": 12845056,
+  "zero_host_sync_ast": {
+    "checked": [
+      "V30EagerRunner.step",
+      "V30Pass3Runner._objective_pass3",
+      "V30Pass3Runner.step"
+    ],
+    "violations": {
+      "V30EagerRunner.step": [],
+      "V30Pass3Runner._objective_pass3": [],
+      "V30Pass3Runner.step": []
+    },
+    "clean": true
+  },
+  "e1_hinge_grad_parity": {
+    "below_floor_grad_max": 0.0,
+    "above_floor_analytic_err": 5.4016709327697754e-08,
+    "fast_vs_ref_loss_diff": 9.5367431640625e-07,
+    "fast_vs_ref_grad_diffs": {
+      "dh": 1.9371509552001953e-07,
+      "dw": 4.3213367462158203e-07,
+      "dpre": 3.725290298461914e-09,
+      "dmass": 1.4901161193847656e-07,
+      "dguard": 2.9802322387695312e-08
+    }
+  },
+  "e2_softplus_sigreg_grad_parity": {
+    "loss_diff": 1.1641532182693481e-10,
+    "per_g_diff": 2.7939677238464355e-09,
+    "grad_diff": 5.002220859751105e-12
+  },
+  "custom_parser_verified": "CUSTOM:e1+v2+v5",
+  "elapsed_seconds": 85.98,
+  "arms": {
+    "V27_Base": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": true,
+        "pass4_native_features": [],
+        "pass4_required_hooks": []
+      },
+      "seconds": 2.43
+    },
+    "E1_SIZ_D1": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e1"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E1_SIZ_D1: replace lse^2 with relu(lse - (ln(V)+4.5))^2 (5e-4) in copy_ce_p4 and add centered homeostatic decay (wd_c=0.006 above rms=0.095) in balance_sweep_p4 phase 5"
+        ]
+      },
+      "seconds": 2.06
+    },
+    "E2_AdaSemReg": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e2"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E2_AdaSemReg: stage 16 static projections in SIGRegHook, write piecewise delay/ramp weight to scalars[SIGREG], use AdaFastSIGRegFn softplus hinge + reader_gate_ema in sem_commit_p4"
+        ]
+      },
+      "seconds": 2.06
+    },
+    "E1_E2": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e1",
+          "e2"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E1_SIZ_D1: replace lse^2 with relu(lse - (ln(V)+4.5))^2 (5e-4) in copy_ce_p4 and add centered homeostatic decay (wd_c=0.006 above rms=0.095) in balance_sweep_p4 phase 5",
+          "E2_AdaSemReg: stage 16 static projections in SIGRegHook, write piecewise delay/ramp weight to scalars[SIGREG], use AdaFastSIGRegFn softplus hinge + reader_gate_ema in sem_commit_p4"
+        ]
+      },
+      "seconds": 1.91
+    },
+    "E3_HeadMuon_ZClip4": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 417,
+        "batches": {
+          "64x512": 172,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e3"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E3_HeadMuon_ZClip4: (2, 32, 512) pointer.v split is already Pass4MuonPlan-native; extend ClipPlan and clip_scale_p4 from 2 to 4 spike-only buckets"
+        ]
+      },
+      "seconds": 1.95
+    },
+    "E4_HashGuard": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e4"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E4_HashGuard: add per-65K-slice active hit mean in balance_start_p4 and SNR-gated collision decay (0.004 / 0.015) in balance_sweep_p4 phase 5"
+        ]
+      },
+      "seconds": 1.97
+    },
+    "E5_HeadKV_StreamBalance": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 380,
+        "batches": {
+          "64x512": 123,
+          "256x512": 29,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "e5"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E5_HeadKV_StreamBalance: 2x(256,512) K/V + 8x(64,512) Q splits are Pass4MuonPlan-native; add adamw_p4 kind=3 mHC2 0.50 soft ceiling and 3% [128, 4096] TriSWA window"
+        ]
+      },
+      "seconds": 1.94
+    },
+    "E_Stack": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": null,
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 381,
+        "batches": {
+          "64x512": 124,
+          "256x512": 29,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": {
+        "losses": [
+          10.742815,
+          10.726595
+        ],
+        "ce_losses": [
+          10.742562,
+          10.725965
+        ],
+        "gnorms": [
+          6.66878,
+          6.65243
+        ],
+        "new_param_tensors": 0,
+        "live_new_grads": 0,
+        "min_new_grad_norm": 0.0,
+        "missing_grads": [],
+        "reader_gate_ema": [
+          0.048572,
+          0.052522,
+          0.053202
+        ],
+        "resume_check": null,
+        "geometry_smoke": null
+      },
+      "pass4_compat": {
+        "flags": [
+          "e1",
+          "e2",
+          "e3",
+          "e4",
+          "e5"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "E1_SIZ_D1: replace lse^2 with relu(lse - (ln(V)+4.5))^2 (5e-4) in copy_ce_p4 and add centered homeostatic decay (wd_c=0.006 above rms=0.095) in balance_sweep_p4 phase 5",
+          "E2_AdaSemReg: stage 16 static projections in SIGRegHook, write piecewise delay/ramp weight to scalars[SIGREG], use AdaFastSIGRegFn softplus hinge + reader_gate_ema in sem_commit_p4",
+          "E3_HeadMuon_ZClip4: (2, 32, 512) pointer.v split is already Pass4MuonPlan-native; extend ClipPlan and clip_scale_p4 from 2 to 4 spike-only buckets",
+          "E4_HashGuard: add per-65K-slice active hit mean in balance_start_p4 and SNR-gated collision decay (0.004 / 0.015) in balance_sweep_p4 phase 5",
+          "E5_HeadKV_StreamBalance: 2x(256,512) K/V + 8x(64,512) Q splits are Pass4MuonPlan-native; add adamw_p4 kind=3 mHC2 0.50 soft ceiling and 3% [128, 4096] TriSWA window"
+        ]
+      },
+      "seconds": 13.81
+    },
+    "V1_DeepPyramidFFN": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        1792,
+        896,
+        896,
+        896,
+        896,
+        1024,
+        1536,
+        1664,
+        1678,
+        2304,
+        2304
+      ],
+      "folded_post": {
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 10,
+          "512x2304": 14
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "v1"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": true,
+        "pass4_native_features": [
+          "V1_DeepPyramidFFN: all widths in [64, 2304], Pass4MuonPlan + dense_up_p4 natively legal"
+        ],
+        "pass4_required_hooks": []
+      },
+      "seconds": 2.76
+    },
+    "V2_StreamMatchedSem": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826050,
+      "d_flops_per_tok": -512,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1148,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "4": 270,
+        "5": 269,
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "v2"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "V2_StreamMatchedSem: SemProduct (sem_product_fwd_p4/bwd_p4) untouched; hook V2 per-head RMSNorm + sharpness gate + stream-RMS write into pass4_trunk.Micro.block before Entry(change=None)"
+        ]
+      },
+      "seconds": 2.84
+    },
+    "V3_DualBandEngram": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826050,
+      "d_flops_per_tok": -512,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1151,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "6": 6,
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "v3"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "V3_DualBandEngram: tables [262144, 16] stay Sinkhorn-legal; update engram hash slot mapping (5x bi + 2x tri + 1x skip2) and hook RMS dual-band stream-RMS write in Micro.block"
+        ]
+      },
+      "seconds": 2.74
+    },
+    "V4_MultiAnchorValRoute": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119820418,
+      "d_flops_per_tok": -6144,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "3": 84,
+        "10": 19
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "v4"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "V4_MultiAnchorValRoute: qkv_post_p4 / PackedPost / gqa_fwd_p4 untouched; carry ephemeral v_anchors (V0, V3, V6) in Boundary and append DepthRoute anchor after trunk3.Depth.apply"
+        ]
+      },
+      "seconds": 2.48
+    },
+    "V5_BilinearCopyVerify": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119826562,
+      "d_flops_per_tok": 0,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        2304,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1152,
+        1104,
+        1054,
+        2256,
+        2256
+      ],
+      "folded_post": {
+        "10": 19,
+        "11": 101
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 16,
+          "512x2304": 8
+        }
+      },
+      "train": null,
+      "pass4_compat": {
+        "flags": [
+          "v5"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [],
+        "pass4_required_hooks": [
+          "V5_BilinearCopyVerify: dual_copy_fwd_p4/bwd_p4 untouched; add 6-line pointwise (phi0, phi1, psi) epilogue in pass4_ops.pointer_p4"
+        ]
+      },
+      "seconds": 2.29
+    },
+    "V_Stack": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119819394,
+      "d_flops_per_tok": -7168,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        1792,
+        896,
+        896,
+        896,
+        892,
+        1023,
+        1536,
+        1664,
+        1678,
+        2304,
+        2304
+      ],
+      "folded_post": {
+        "3": 84,
+        "4": 270,
+        "5": 269,
+        "6": 6,
+        "10": 19,
+        "11": 101
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 416,
+        "batches": {
+          "64x512": 171,
+          "256x512": 17,
+          "512x576": 204,
+          "512x1152": 10,
+          "512x2304": 14
+        }
+      },
+      "train": {
+        "losses": [
+          10.68651,
+          10.800739
+        ],
+        "ce_losses": [
+          10.68651,
+          10.800739
+        ],
+        "gnorms": [
+          33.58318,
+          32.47173
+        ],
+        "new_param_tensors": 37,
+        "live_new_grads": 37,
+        "min_new_grad_norm": 3.5e-07,
+        "missing_grads": [],
+        "reader_gate_ema": null,
+        "resume_check": null,
+        "geometry_smoke": null
+      },
+      "pass4_compat": {
+        "flags": [
+          "v1",
+          "v2",
+          "v3",
+          "v4",
+          "v5"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [
+          "V1_DeepPyramidFFN: all widths in [64, 2304], Pass4MuonPlan + dense_up_p4 natively legal"
+        ],
+        "pass4_required_hooks": [
+          "V2_StreamMatchedSem: SemProduct (sem_product_fwd_p4/bwd_p4) untouched; hook V2 per-head RMSNorm + sharpness gate + stream-RMS write into pass4_trunk.Micro.block before Entry(change=None)",
+          "V3_DualBandEngram: tables [262144, 16] stay Sinkhorn-legal; update engram hash slot mapping (5x bi + 2x tri + 1x skip2) and hook RMS dual-band stream-RMS write in Micro.block",
+          "V4_MultiAnchorValRoute: qkv_post_p4 / PackedPost / gqa_fwd_p4 untouched; carry ephemeral v_anchors (V0, V3, V6) in Boundary and append DepthRoute anchor after trunk3.Depth.apply",
+          "V5_BilinearCopyVerify: dual_copy_fwd_p4/bwd_p4 untouched; add 6-line pointwise (phi0, phi1, psi) epilogue in pass4_ops.pointer_p4"
+        ]
+      },
+      "seconds": 14.43
+    },
+    "EV_GrandStack": {
+      "ok": true,
+      "stored": 103823888,
+      "active": 56637968,
+      "d_stored": 0,
+      "d_active": 0,
+      "flops_per_tok": 119819394,
+      "d_flops_per_tok": -7168,
+      "kv_bytes": 12845056,
+      "d_kv": 0,
+      "leak": [
+        0.0,
+        0.0
+      ],
+      "decode": [
+        24,
+        0.0
+      ],
+      "widths": [
+        2304,
+        1792,
+        896,
+        896,
+        896,
+        892,
+        1023,
+        1536,
+        1664,
+        1678,
+        2304,
+        2304
+      ],
+      "folded_post": {
+        "3": 84,
+        "4": 270,
+        "5": 269,
+        "6": 6,
+        "10": 19,
+        "11": 101
+      },
+      "muon_abi": {
+        "muon_tensors": 87,
+        "logical_matrices": 381,
+        "batches": {
+          "64x512": 124,
+          "256x512": 29,
+          "512x576": 204,
+          "512x1152": 10,
+          "512x2304": 14
+        }
+      },
+      "train": {
+        "losses": [
+          10.677135,
+          10.788927
+        ],
+        "ce_losses": [
+          10.676884,
+          10.788293
+        ],
+        "gnorms": [
+          6.44126,
+          6.42472
+        ],
+        "new_param_tensors": 37,
+        "live_new_grads": 37,
+        "min_new_grad_norm": 1.395e-05,
+        "missing_grads": [],
+        "reader_gate_ema": [
+          0.041301,
+          0.039671,
+          0.041339
+        ],
+        "resume_check": {
+          "inf_state_dict_diff": 0.0,
+          "inf_forward_diff": 0.0,
+          "resume_step2_loss_diff": 0.0,
+          "resume_step2_param_diff": 0.0,
+          "resume_reader_ema_diff": 0.0,
+          "rejected_mismatches": {
+            "mib": true,
+            "steps": true,
+            "seed": true,
+            "arm": true
+          }
+        },
+        "geometry_smoke": {
+          "depth_L9_mue": 22.8,
+          "sem_L9_gate": 0.28381,
+          "sem_L6_uniq": 30.8
+        }
+      },
+      "pass4_compat": {
+        "flags": [
+          "e1",
+          "e2",
+          "e3",
+          "e4",
+          "e5",
+          "v1",
+          "v2",
+          "v3",
+          "v4",
+          "v5"
+        ],
+        "pass3_ready": true,
+        "pass3_active_fast_paths": [
+          "MoE (SquaredExperts + router + hc_combine)",
+          "GQA (prepare_qkv + Attention)",
+          "SemProduct (Product + Select + WeightedRead)",
+          "DualCopyDoc (_Copy + dual_witness)",
+          "HC + Canon (Entry + _HCExit)",
+          "DepthRoute (Depth)",
+          "LinearCE (copy_ce or analytic E1LinearCopyCE)",
+          "NorMuon (V30MuonPlan)"
+        ],
+        "pass4_drop_in_ready": false,
+        "pass4_native_features": [
+          "V1_DeepPyramidFFN: all widths in [64, 2304], Pass4MuonPlan + dense_up_p4 natively legal"
+        ],
+        "pass4_required_hooks": [
+          "V2_StreamMatchedSem: SemProduct (sem_product_fwd_p4/bwd_p4) untouched; hook V2 per-head RMSNorm + sharpness gate + stream-RMS write into pass4_trunk.Micro.block before Entry(change=None)",
+          "V3_DualBandEngram: tables [262144, 16] stay Sinkhorn-legal; update engram hash slot mapping (5x bi + 2x tri + 1x skip2) and hook RMS dual-band stream-RMS write in Micro.block",
+          "V4_MultiAnchorValRoute: qkv_post_p4 / PackedPost / gqa_fwd_p4 untouched; carry ephemeral v_anchors (V0, V3, V6) in Boundary and append DepthRoute anchor after trunk3.Depth.apply",
+          "V5_BilinearCopyVerify: dual_copy_fwd_p4/bwd_p4 untouched; add 6-line pointwise (phi0, phi1, psi) epilogue in pass4_ops.pointer_p4",
+          "E1_SIZ_D1: replace lse^2 with relu(lse - (ln(V)+4.5))^2 (5e-4) in copy_ce_p4 and add centered homeostatic decay (wd_c=0.006 above rms=0.095) in balance_sweep_p4 phase 5",
+          "E2_AdaSemReg: stage 16 static projections in SIGRegHook, write piecewise delay/ramp weight to scalars[SIGREG], use AdaFastSIGRegFn softplus hinge + reader_gate_ema in sem_commit_p4",
+          "E3_HeadMuon_ZClip4: (2, 32, 512) pointer.v split is already Pass4MuonPlan-native; extend ClipPlan and clip_scale_p4 from 2 to 4 spike-only buckets",
+          "E4_HashGuard: add per-65K-slice active hit mean in balance_start_p4 and SNR-gated collision decay (0.004 / 0.015) in balance_sweep_p4 phase 5",
+          "E5_HeadKV_StreamBalance: 2x(256,512) K/V + 8x(64,512) Q splits are Pass4MuonPlan-native; add adamw_p4 kind=3 mHC2 0.50 soft ceiling and 3% [128, 4096] TriSWA window"
+        ]
+      },
+      "seconds": 29.07
+    }
+  }
+}

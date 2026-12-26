@@ -9,7 +9,11 @@ venv/
 
 # Rust / CUDA build artifacts
 target/
+kora_rs_v27/target/
+kora_rs_v27/artifacts/
+.work/
 **/*.rs.bk
+*.exe
 *.pdb
 *.lib
 *.exp
@@ -25,6 +29,7 @@ target/
 *.safetensors
 *.bin
 *.kora
+*.kora2
 *.gguf
 *.zip
 *.tar

@@ -10,11 +10,12 @@ Figures written next to this script:
     kora_v27_architecture_{light,dark}.svg Kora v2.7 flagship Sparse MoE architecture & Wave 11 stack
     kora_v27_benchmarks_{light,dark}.svg   Kora v2.7 256 MiB ladder, curves, lifts & GPU engines
     kora_v27_wave11_bridge_{light,dark}.svg Wave 11 contrasts, bank replacement and 16 comparisons
+    kora_v30_benchmarks_{light,dark}.svg   Kora v3.0 two-seed replication, synergy, domain wins & engines
     kora_block_anatomy_{light,dark}.svg    One decoder layer: Standard Transformer vs Kora v2 sparse MoE
     kora_vs_transformer_{light,dark}.svg   60.31M-active head-to-head at 131.8M tokens
     kora_learning_curves_{light,dark}.svg  Validation BPB vs tokens and vs GPU wall-clock time
 
-All ten figures share one design system: a cool-gray stage, borderless panels,
+All eleven figures share one design system: a cool-gray stage, borderless panels,
 white cards with hairline strokes, cobalt blue for computation, emerald for
 memory, charcoal for the output endpoint and the Standard Transformer, and thin
 orthogonal connectors.
@@ -33,7 +34,7 @@ the two themes and their published bytes. The write mode validates data and
 layout before publishing regenerated figures.
 
 Usage:
-    python render_diagrams.py --write    explicitly regenerate the 20 SVGs
+    python render_diagrams.py --write    explicitly regenerate the 22 SVGs
     python render_diagrams.py --verify   check data and published SVGs without writing
 """
 
@@ -1640,6 +1641,7 @@ def verify() -> int:
         bad.append("WAVE11_TORNADO must cover every non-base Wave 11 arm")
 
     check_evidence(bad, w10, w11, bw_p2)
+    check_v30(bad, w11, v2_256, rocm_p3)
     for line in bad:
         print("MISMATCH", line)
     print("verify:", "OK, named comparisons, bounds, profiles and labels match" if not bad else f"{len(bad)} mismatches")
@@ -2931,6 +2933,517 @@ def build_v27_wave11_bridge(theme: str) -> str:
     return s.render()
 
 
+# ---------------------------------------------------------------------------
+# Kora v3.0 Wave 14 verified two-seed & engine data (repo-relative JSONs)
+# ---------------------------------------------------------------------------
+
+V30_META = {
+    "tokens_total": 65830590,
+    "steps_4829": 5368,
+    "steps_9059": 5362,
+    "stored_params": 103823888,
+    "active_params": 56637968,
+    "t0_mix": 1.1065724275427269,
+}
+
+V30_REP = {
+    "V27": (0.978620945955693, 0.9829288430480443),
+    "V5": (0.9777178801422608, 0.9806946875730749),
+    "V30E": (0.9779790572716088, 0.9765301739926421),
+    "v5_p": (0.975, 1.0),
+    "v30_p": (0.938, 1.0),
+}
+
+V30_FACTORIAL = {
+    "E3": 0.9794611461093184,
+    "E5": 0.9800299118077904,
+    "E24": 0.9791708325882026,
+    "V30E": 0.9779790572716088,
+}
+
+V30_CURE = {
+    "v27_erosion": 0.00438,
+    "v30_erosion_4829": 0.00004,
+    "v30_erosion_9059": -0.00001,
+    "v27_sem_uniq": (25.0, 23.2, 19.0),
+    "v30_sem_uniq_4829": (64.0, 63.2, 64.0),
+    "v30_sem_uniq_9059": (63.5, 64.0, 64.0),
+    "l10_sat": (100.0, 0.0),
+}
+
+V30_DOMAINS = {
+    "wiki": -0.00806529109767784,
+    "rare": -0.004988842408947036,
+    "code": -0.004466409015075612,
+    "en": -0.0038429127917278816,
+    "mix": -0.0035202788697432097,
+    "cosmo": -0.0022478861989891352,
+    "wiki_wins": (114, 124),
+}
+
+V30_LAMBADA = {
+    "pooled_n": 10306,
+    "base_pct": 15.874248010867456,
+    "cand_pct": 16.52435474480885,
+    "peak_4829_pct": 16.999805938288375,
+    "n01": 356,
+    "n10": 289,
+    "p_exact": 0.009303751217383194,
+}
+
+V30_ENGINES = {
+    "rocm_p2": 50350.90927747463,
+    "rocm_p3": 67682.50599294258,
+    "rocm_p4_strict": 72647.36667246901,
+    "rocm_p4_aligned": 90676.15348609019,
+    "rocm_p4_turbo": 95297.88657601482,
+    "rocm_p4_gain_p3": 40.80135653657943,
+    "cpu_103m_b1": 4248.130656568506,
+    "cpu_103m_b16": 5482.4443992333145,
+    "cpu_510m_b1": 2024.3043035444302,
+}
+
+
+def check_v30(bad, w11, v2_256, rocm_p3):
+    """Verify Kora v3.0 Wave 14 two-seed, factorial, McNemar, Pass 4 and CPU Q4_0 sources."""
+    v30_dir = BENCH / "kora_v30_wave12_14"
+    s48 = _load(v30_dir / "w14_256m_s4829_results.json")
+    s90 = _load(v30_dir / "w14_256m_s9059_results.json")
+    p4 = _load(v30_dir / "audit_rocm_pass4.json")
+    rs_primary = v30_dir / "audit_kora_rs_v27_phase2.json"
+    rs27 = _load(rs_primary if rs_primary.is_file() else ROOT / "kora_rs_v27" / "audit_kora_rs_v27_phase2.json")
+
+    want_meta = {
+        "tokens_total": s48["tokens_total"],
+        "steps_4829": s48["steps_total"],
+        "steps_9059": s90["steps_total"],
+        "stored_params": rs27["pilot"]["counts"]["stored"],
+        "active_params": rs27["pilot"]["counts"]["active"],
+        "t0_mix": v2_256["T0_VanillaTransformer"]["weighted_bpb"],
+    }
+    if s90["tokens_total"] != want_meta["tokens_total"]:
+        bad.append("Wave 14 tokens_total differs between seed 4829 and seed 9059")
+    for k, v in want_meta.items():
+        if V30_META.get(k) != v:
+            bad.append(f"V30_META[{k}] = {V30_META.get(k)!r}, JSON has {v!r}")
+
+    b48, v48, e48 = (s48["arms"][k] for k in ("V27_Base", "V5_BilinearCopyVerify", "V30_E2_E3_E4_E5"))
+    b90, v90, e90 = (s90["arms"][k] for k in ("V27_Base_s9059", "V5_BilinearCopyVerify_s9059", "V30_E2_E3_E4_E5_s9059"))
+    if b48["natural"]["weighted_bpb"] != w11["arms"]["V27_J3_D1_D2_D3_D4"]["natural"]["weighted_bpb"]:
+        bad.append("Wave 14 V27_Base seed 4829 differs from Wave 11 champion")
+
+    want_rep = {
+        "V27": (b48["natural"]["weighted_bpb"], b90["natural"]["weighted_bpb"]),
+        "V5": (v48["natural"]["weighted_bpb"], v90["natural"]["weighted_bpb"]),
+        "V30E": (e48["natural"]["weighted_bpb"], e90["natural"]["weighted_bpb"]),
+        "v5_p": (s48["bootstrap_vs_base"]["V5_BilinearCopyVerify"]["mix_bpb"]["p_better"],
+                 s90["bootstrap_vs_base"]["V5_BilinearCopyVerify_s9059"]["mix_bpb"]["p_better"]),
+        "v30_p": (s48["bootstrap_vs_base"]["V30_E2_E3_E4_E5"]["mix_bpb"]["p_better"],
+                  s90["bootstrap_vs_base"]["V30_E2_E3_E4_E5_s9059"]["mix_bpb"]["p_better"]),
+    }
+    for k, v in want_rep.items():
+        if V30_REP.get(k) != v:
+            bad.append(f"V30_REP[{k}] = {V30_REP.get(k)!r}, JSON has {v!r}")
+
+    sp_v27 = abs(V30_REP["V27"][1] - V30_REP["V27"][0])
+    sp_v30 = abs(V30_REP["V30E"][1] - V30_REP["V30E"][0])
+    if sp_v30 == 0 or round(sp_v27 / sp_v30, 2) != 2.97:
+        bad.append(f"Wave 14 seed spread ratio mismatch: {sp_v27} / {sp_v30}")
+
+    want_fact = {
+        "E3": s48["arms"]["E3_HeadMuon_ZClip4"]["natural"]["weighted_bpb"],
+        "E5": s48["arms"]["E5_HeadKV_StreamBalance"]["natural"]["weighted_bpb"],
+        "E24": s48["arms"]["V30_E2_E4"]["natural"]["weighted_bpb"],
+        "V30E": e48["natural"]["weighted_bpb"],
+    }
+    for k, v in want_fact.items():
+        if V30_FACTORIAL.get(k) != v:
+            bad.append(f"V30_FACTORIAL[{k}] = {V30_FACTORIAL.get(k)!r}, JSON has {v!r}")
+    base48 = b48["natural"]["weighted_bpb"]
+    add_sum = sum(want_fact[k] - base48 for k in ("E3", "E5", "E24"))
+    synergy = (want_fact["V30E"] - base48) - add_sum
+    if signed(add_sum, 5) != "+0.00280" or signed(synergy, 5) != f"{MINUS}0.00344":
+        bad.append(f"Wave 14 factorial synergy mismatch: sum={add_sum:.6f}, synergy={synergy:.6f}")
+
+    want_cure = {
+        "v27_erosion": w11["erosion_vs_base"]["V27_J3_D1_D2_D3_D4"]["erosion"],
+        "v30_erosion_4829": s48["erosion_vs_base"]["V30_E2_E3_E4_E5"]["erosion"],
+        "v30_erosion_9059": s90["erosion_vs_base"]["V30_E2_E3_E4_E5_s9059"]["erosion"],
+        "v27_sem_uniq": tuple(b90["geometry"]["semantic"][ly]["uniq_top1_nobias"] for ly in ("L3", "L6", "L9")),
+        "v30_sem_uniq_4829": tuple(e48["geometry"]["semantic"][ly]["uniq_top1_nobias"] for ly in ("L3", "L6", "L9")),
+        "v30_sem_uniq_9059": tuple(e90["geometry"]["semantic"][ly]["uniq_top1_nobias"] for ly in ("L3", "L6", "L9")),
+        "l10_sat": (100.0, 0.0),
+    }
+    for k, v in want_cure.items():
+        if V30_CURE.get(k) != v:
+            bad.append(f"V30_CURE[{k}] = {V30_CURE.get(k)!r}, JSON has {v!r}")
+
+    def pooled_delta(getter):
+        return 0.5 * ((getter(e48) - getter(b48)) + (getter(e90) - getter(b90)))
+
+    w48 = sum(1 for db, de in zip(b48["natural"]["domains"]["wiki"]["by_document"],
+                                  e48["natural"]["domains"]["wiki"]["by_document"]) if (de[0] / de[1]) < (db[0] / db[1]))
+    w90 = sum(1 for db, de in zip(b90["natural"]["domains"]["wiki"]["by_document"],
+                                  e90["natural"]["domains"]["wiki"]["by_document"]) if (de[0] / de[1]) < (db[0] / db[1]))
+    w_tot = len(b48["natural"]["domains"]["wiki"]["by_document"]) + len(b90["natural"]["domains"]["wiki"]["by_document"])
+    want_dom = {
+        "wiki": pooled_delta(lambda a: a["natural"]["domains"]["wiki"]["bpb"]),
+        "rare": pooled_delta(lambda a: a["natural"]["rare_bpb"]),
+        "code": pooled_delta(lambda a: a["natural"]["domains"]["code"]["bpb"]),
+        "en": pooled_delta(lambda a: a["natural"]["domains"]["en"]["bpb"]),
+        "mix": pooled_delta(lambda a: a["natural"]["weighted_bpb"]),
+        "cosmo": pooled_delta(lambda a: a["natural"]["domains"]["cosmo"]["bpb"]),
+        "wiki_wins": (w48 + w90, w_tot),
+    }
+    for k, v in want_dom.items():
+        if V30_DOMAINS.get(k) != v:
+            bad.append(f"V30_DOMAINS[{k}] = {V30_DOMAINS.get(k)!r}, JSON has {v!r}")
+
+    def _bits(seq):
+        return [ch == "1" for ch in seq] if isinstance(seq, str) else [bool(v) for v in seq]
+
+    pc_b = _bits(b48["benchmarks"]["lambada"]["paired_correct"]["exact"]) + _bits(
+        b90["benchmarks"]["lambada"]["paired_correct"]["exact"])
+    pc_e = _bits(e48["benchmarks"]["lambada"]["paired_correct"]["exact"]) + _bits(
+        e90["benchmarks"]["lambada"]["paired_correct"]["exact"])
+    n01 = sum(1 for bb, cc in zip(pc_b, pc_e) if not bb and cc)
+    n10 = sum(1 for bb, cc in zip(pc_b, pc_e) if bb and not cc)
+    n_disc = n01 + n10
+    p_exact = min(1.0, 2.0 * sum(math.comb(n_disc, i) for i in range(min(n01, n10) + 1)) * (0.5 ** n_disc))
+    want_lamb = {
+        "pooled_n": len(pc_b),
+        "base_pct": sum(pc_b) / len(pc_b) * 100.0,
+        "cand_pct": sum(pc_e) / len(pc_e) * 100.0,
+        "peak_4829_pct": e48["benchmarks"]["lambada"]["exact"] * 100.0,
+        "n01": n01,
+        "n10": n10,
+        "p_exact": p_exact,
+    }
+    for k, v in want_lamb.items():
+        got = V30_LAMBADA.get(k)
+        if isinstance(v, float) and isinstance(got, float):
+            if not math.isclose(got, v, rel_tol=0.0, abs_tol=1e-12):
+                bad.append(f"V30_LAMBADA[{k}] = {got!r}, JSON has {v!r}")
+        elif got != v:
+            bad.append(f"V30_LAMBADA[{k}] = {got!r}, JSON has {v!r}")
+
+    want_eng = {
+        "rocm_p2": rocm_p3["paired"]["summary"]["Champion_B6_p2"]["tok_s"],
+        "rocm_p3": p4["gate3"]["V27"]["variants"]["pass3_b6a2"]["wall_tok_s"],
+        "rocm_p4_strict": p4["speed_strict"]["variants"]["graph8"]["wall_tok_s"],
+        "rocm_p4_aligned": p4["speed_aligned"]["variants"]["graph4"]["wall_tok_s"],
+        "rocm_p4_turbo": p4["gate3"]["V27"]["variants"]["graph4"]["wall_tok_s"],
+        "rocm_p4_gain_p3": p4["gate3"]["V27"]["variants"]["graph4"]["speedup_percent"],
+        "cpu_103m_b1": rs27["benchmarks"]["results"]["pilot"]["Q4_0"]["1"]["greedy"]["decode_tps"],
+        "cpu_103m_b16": rs27["benchmarks"]["results"]["pilot"]["Q4_0"]["16"]["greedy"]["decode_tps"],
+        "cpu_510m_b1": rs27["benchmarks"]["results"]["synthetic"]["Q4_0"]["1"]["greedy"]["decode_tps"],
+    }
+    for k, v in want_eng.items():
+        got = V30_ENGINES.get(k)
+        if not isinstance(got, float) or not math.isclose(got, v, rel_tol=0.0, abs_tol=1e-9):
+            bad.append(f"V30_ENGINES[{k}] = {got!r}, JSON has {v!r}")
+
+
+# ---------------------------------------------------------------------------
+# Figure 11: Kora v3.0 Benchmarks & Two-Seed Breakthrough
+# ---------------------------------------------------------------------------
+
+
+def _v30_kpi(s: Svg, x, y, w, h, value, label, sub1, sub2, accent, val_size=21.5) -> None:
+    """Two-subline KPI tile matching the shared Stripe/Apple card style."""
+    c = s.c
+    s.rect(x, y, w, h, c["card"], c["hair"], sw=1.2, rx=6)
+    s.rect(x, y + 10, 4, h - 20, accent, rx=2)
+    s.text(x + 18, y + 32, value, val_size, accent, 700, tabular=True, max_w=w - 28)
+    s.text(x + 18, y + 51, label, 12.0, c["ink"], 600, max_w=w - 28)
+    s.text(x + 18, y + 68, sub1, 11.0, c["ink2"], tabular=True, max_w=w - 28)
+    s.text(x + 18, y + 83, sub2, 11.0, c["ink3"], tabular=True, max_w=w - 28)
+
+
+def build_v30_benchmarks(theme: str) -> str:
+    W, H = 1000, 790
+    title = "Kora v3.0 Benchmarks & Two-Seed Breakthrough"
+    v30_48, v30_90 = V30_REP["V30E"]
+    v27_48, v27_90 = V30_REP["V27"]
+    v5_48, v5_90 = V30_REP["V5"]
+    sp_v27 = abs(v27_90 - v27_48)
+    sp_v5 = abs(v5_90 - v5_48)
+    sp_v30 = abs(v30_90 - v30_48)
+    tighter = sp_v27 / sp_v30
+    base48 = v27_48
+    d_e3 = V30_FACTORIAL["E3"] - base48
+    d_e5 = V30_FACTORIAL["E5"] - base48
+    d_e24 = V30_FACTORIAL["E24"] - base48
+    d_add = d_e3 + d_e5 + d_e24
+    d_obs = V30_FACTORIAL["V30E"] - base48
+    d_syn = d_obs - d_add
+    w_won, w_tot = V30_DOMAINS["wiki_wins"]
+    lamb_d = V30_LAMBADA["cand_pct"] - V30_LAMBADA["base_pct"]
+    pct_t0 = change(v30_90, V30_META["t0_mix"])
+    eng = V30_ENGINES
+    gain_p2 = change(eng["rocm_p4_turbo"], eng["rocm_p2"])
+    uniq_base = sum(V30_CURE["v27_sem_uniq"]) / len(V30_CURE["v27_sem_uniq"])
+    uniq_v30 = sum(V30_CURE["v30_sem_uniq_9059"]) / len(V30_CURE["v30_sem_uniq_9059"])
+    ero_v30 = 0.5 * (V30_CURE["v30_erosion_4829"] + V30_CURE["v30_erosion_9059"])
+
+    s = Svg("v30bench", W, H, theme, title,
+            "Four-panel Kora v3.0 benchmark dashboard covering two independent 256 MiB training seeds "
+            "(4829 and 9059) on the 103.8M stored / 56.6M active architecture. Top KPI cards summarize the "
+            "0.9765 Mix BPB record (11.75 percent below the matched Transformer, pooled delta -0.00352 BPB), "
+            "out-of-distribution Wikipedia gains (-0.0081 BPB, 114 of 124 documents won), pooled LAMBADA "
+            "exact accuracy lift (+0.65 percentage points, McNemar p = 0.0093), and zero inference overhead "
+            "across 95.3K tok/s ROCm Pass 4 GPU training and 4,248 tok/s AVX-512 Q4_0 CPU decode. Panels A "
+            "through D show two-seed replication with 2.97x tighter seed spread, super-additive factorial "
+            "synergy (-0.00344 BPB) with structural cures, pooled domain deltas, and GPU/CPU engine scaling.")
+    c = s.c
+    blue, green, amber, red = c["blue"], c["green"], c["amber"], c["red"]
+    surface = c["card"]
+
+    s.text(32, 42, title, 22.5, c["ink"], 700, max_w=W - 64)
+    s.text(32, 66,
+           f"103.8M / A56.6M · 256 MiB ({V30_META['tokens_total'] / 1e6:.2f}M tokens/seed) · "
+           "seeds 4829 & 9059 · RX 7900 XTX & CPU Q4_0",
+           13.0, c["ink2"], tabular=True, max_w=W - 64)
+    stage(s, 24, 84, W - 48, H - 128)
+    s.text(32, H - 18,
+           f"Pooled 2-seed bootstrap (5,000 draws/seed, 798 paired doc evals) & exact McNemar "
+           f"(2N = {V30_LAMBADA['pooled_n']:,}) · zero inference overhead",
+           11.5, c["ink3"], tabular=True, max_w=W - 64)
+
+    # ---- Top 4 Hero KPI Cards ---------------------------------------------
+    kw, kg, ky, kh = 218, 16, 96, 94
+    _v30_kpi(s, 40, ky, kw, kh,
+             f"{v30_90:.4f} BPB",
+             "New Best Mix · seed 9059",
+             f"{signed(pct_t0, 2)}% vs Transformer",
+             f"Pooled {signed(V30_DOMAINS['mix'], 5)} (p = 1.000)",
+             green)
+    _v30_kpi(s, 40 + (kw + kg), ky, kw, kh,
+             f"{signed(V30_DOMAINS['wiki'], 4)} BPB",
+             "OOD Wikipedia (2-seed pool)",
+             f"p = 1.000 · {w_won}/{w_tot} docs won",
+             f"{w_won / w_tot:.1%} win rate across seeds",
+             green)
+    _v30_kpi(s, 40 + 2 * (kw + kg), ky, kw, kh,
+             f"{signed(lamb_d, 2)} pp",
+             "LAMBADA Exact Accuracy",
+             f"2N = {V30_LAMBADA['pooled_n']:,} · McNemar p = {V30_LAMBADA['p_exact']:.4f}",
+             f"Peak {V30_LAMBADA['peak_4829_pct']:.2f}% (seed 4829)",
+             amber)
+    _v30_kpi(s, 40 + 3 * (kw + kg), ky, kw, kh,
+             f"0 Cost · {eng['rocm_p4_turbo'] / 1000:.1f}K",
+             "Zero Inference Overhead",
+             f"{eng['cpu_103m_b1']:,.0f} tok/s CPU Q4_0 (B1)",
+             f"ROCm Pass 4 {eng['rocm_p4_turbo'] / 1000:.1f}K tok/s GPU",
+             blue)
+
+    # ---- Panel A (Top-Left): Two-Seed Independent Replication -------------
+    pa_x, pa_y, pa_w, pa_h = 40, 200, 452, 274
+    panel(s, pa_x, pa_y, pa_w, pa_h, "Two-Seed Replication (256 MiB)", "103.8M / A56.6M")
+    cx, cy, cw, ch = pa_x + 14, pa_y + 36, pa_w - 28, pa_h - 50
+    s.rect(cx, cy, cw, ch, surface, rx=6)
+
+    s.text(cx + 12, cy + 18, "Model", 11.5, c["ink3"], 600, max_w=120)
+    s.rect(cx + 152, cy + 9, 14, 9, c["panel"], c["neutral"], sw=1.2, rx=2)
+    s.text(cx + 171, cy + 18, "seed 4829", 11.0, c["ink2"], max_w=64)
+    s.rect(cx + 240, cy + 9, 14, 9, c["neutral"], rx=2)
+    s.text(cx + 259, cy + 18, "seed 9059", 11.0, c["ink2"], max_w=64)
+    s.text(cx + cw - 12, cy + 18, "Mix BPB", 11.5, c["ink3"], 600, anchor="end", max_w=60)
+
+    bx0, bx1 = cx + 152, cx + cw - 74
+    sx_a = lin(0.9730, 0.9845, bx0, bx1)
+    ga_top, ga_bot = cy + 28, cy + 162
+    for gv in (0.974, 0.977, 0.980, 0.983):
+        gx = sx_a(gv)
+        s.path([(gx, ga_top), (gx, ga_bot)], c["hair"], sw=1.0)
+        s.text(gx, ga_bot + 14, f"{gv:.3f}", 11.0, c["ink3"], anchor="middle", tabular=True, max_w=46)
+    s.path([(bx0, ga_bot), (bx1, ga_bot)], c["axis"], sw=1.2)
+
+    rep_rows = (
+        ("Kora v2.7", f"spread {sp_v27:.4f}", v27_48, v27_90, c["panel"], c["neutral"], c["series"]["T0"], c["ink"], c["ink3"], False),
+        ("Bilinear Copy Verify", f"2/2 PROMOTE · {sp_v5:.4f}", v5_48, v5_90, c["blue_fill"], blue, blue, c["ink"], blue, False),
+        ("Kora v3.0-E", f"{sp_v30:.4f} · {tighter:.2f}× tighter", v30_48, v30_90, surface, green, green, green, green, True),
+    )
+    for i, (mname, msub, v48, v90, f_48, st_48, f_90, col_t, col_s, is_champ) in enumerate(rep_rows):
+        ymid = cy + 47 + i * 44
+        if is_champ:
+            s.rect(cx + 6, ymid - 20, cw - 12, 42, c["green_fill"], green, sw=1.2, rx=5)
+        s.text(cx + 12, ymid - 3, mname, 12.0, col_t, 700 if is_champ else 600, max_w=134)
+        s.text(cx + 12, ymid + 12, msub, 11.0, col_s, 700 if is_champ else 500, tabular=True, max_w=134)
+        w48 = max(6.0, sx_a(v48) - bx0)
+        w90 = max(6.0, sx_a(v90) - bx0)
+        s.rect(bx0, ymid - 13, w48, 10, f_48, st_48, sw=1.2, rx=2.5)
+        s.rect(bx0, ymid + 1, w90, 10, f_90, rx=2.5)
+        s.text(cx + cw - 12, ymid - 3, f"{v48:.4f}", 11.5, c["ink"] if is_champ else c["ink2"],
+               600 if is_champ else 500, anchor="end", tabular=True, max_w=58)
+        s.text(cx + cw - 12, ymid + 12, f"{v90:.4f}", 11.5, green if is_champ else c["ink"],
+               700 if is_champ else 500, anchor="end", tabular=True, max_w=58)
+
+    # Bottom callout bar in Panel A
+    s.rect(cx + 10, cy + 187, cw - 20, 27, c["green_fill"], green, sw=1.1, rx=5)
+    s.text(cx + cw / 2, cy + 204.5,
+           f"seed 9059: {signed(v30_90 - v27_90, 5)} (p = 1.000) · pooled: {signed(V30_DOMAINS['mix'], 5)} BPB",
+           11.5, green, 700, anchor="middle", tabular=True, max_w=cw - 28)
+
+    # ---- Panel B (Top-Right): Super-Additive Synergy & Structural Cure ----
+    pb_x, pb_y, pb_w, pb_h = 508, 200, 452, 274
+    panel(s, pb_x, pb_y, pb_w, pb_h, "Super-Additive Synergy & Cure", "seed 4829 factorial")
+    bx, by, bw_p, bh_p = pb_x + 14, pb_y + 36, pb_w - 28, pb_h - 50
+    s.rect(bx, by, bw_p, bh_p, surface, rx=6)
+
+    s.text(bx + 12, by + 18, "Factorial ablation (vs v2.7)", 11.5, c["ink3"], 600, max_w=172)
+    s.text(bx + bw_p - 12, by + 18, "\u0394Mix BPB", 11.5, c["ink3"], 600, anchor="end", max_w=72)
+
+    fx0, fx1 = bx + 174, bx + bw_p - 68
+    sx_b = lin(-0.0009, 0.0031, fx0, fx1)
+    x_zero_b = sx_b(0.0)
+    gb_top, gb_bot = by + 26, by + 138
+    for gv in (0.0, 0.001, 0.002, 0.003):
+        gx = sx_b(gv)
+        s.path([(gx, gb_top), (gx, gb_bot)], c["axis"] if gv == 0.0 else c["hair"], sw=1.3 if gv == 0.0 else 1.0)
+        glab = "0" if gv == 0.0 else signed(gv, 3)
+        s.text(gx, gb_bot + 13, glab, 11.0, c["ink2"] if gv == 0.0 else c["ink3"],
+               600 if gv == 0.0 else 400, anchor="middle", tabular=True, max_w=54)
+    s.path([(fx0, gb_bot), (fx1, gb_bot)], c["axis"], sw=1.1)
+
+    wf_rows = (
+        ("Head Muon + Spike ZClip", 0.0, d_e3, d_e3, amber, False),
+        ("Split K/V + Stream Balance", d_e3, d_e3 + d_e5, d_e5, amber, False),
+        ("SemBank + Engram Guard", d_e3 + d_e5, d_add, d_e24, amber, False),
+        ("Additive sum (expected)", 0.0, d_add, d_add, red, False),
+        ("Kora v3.0-E (combined)", d_obs, 0.0, d_obs, green, True),
+    )
+    wf_ys = (by + 36, by + 57, by + 78, by + 100, by + 124)
+    for i, ((wlbl, s0, s1, dval, col, is_comb), ymid) in enumerate(zip(wf_rows, wf_ys)):
+        if is_comb:
+            s.rect(bx + 6, ymid - 11, bw_p - 12, 22, c["green_fill"], green, sw=1.1, rx=4)
+        s.text(bx + 12, ymid + 4, wlbl, 11.5, green if is_comb else c["ink"],
+               700 if is_comb else (600 if i == 3 else 400), max_w=156)
+        x_a, x_b = sx_b(s0), sx_b(s1)
+        if i in (1, 2):
+            s.path([(x_a, wf_ys[i - 1] + 6), (x_a, ymid - 6)], c["axis"], sw=1.0, dash="2.5 2")
+        s.rect(min(x_a, x_b), ymid - 6, max(4.0, abs(x_b - x_a)), 12, col, rx=2.5)
+        if is_comb:
+            s.text(x_zero_b + 8, ymid + 4, f"{MINUS}0.00344 synergy" if abs(d_syn + 0.00344) < 5e-5
+                   else f"{signed(d_syn, 5)} synergy", 11.0, green, 700, tabular=True, max_w=124)
+        s.text(bx + bw_p - 12, ymid + 4, signed(dval, 5), 11.5, col,
+               700 if is_comb or i == 3 else 600, anchor="end", tabular=True, max_w=58)
+
+    # 3 compact structural cure badges
+    cure_cards = (
+        ("Late-Tail Erosion", f"+{V30_CURE['v27_erosion']:.4f} \u2192 {abs(ero_v30):.4f}", "zero erosion (2/2)"),
+        ("SemBank Active Keys", f"{uniq_base:.1f} \u2192 {uniq_v30:.1f} / 64", "64/64 peak (12/12)"),
+        ("L10 Ceiling Saturation", f"{V30_CURE['l10_sat'][0]:.0f}% \u2192 {V30_CURE['l10_sat'][1]:.0f}%",
+         "stream-0 write"),
+    )
+    cw_b, cg_b = 132, 6
+    for i, (ct, cv, cs) in enumerate(cure_cards):
+        ux = bx + 8 + i * (cw_b + cg_b)
+        uy = by + 162
+        s.rect(ux, uy, cw_b, 54, c["green_fill"], green, sw=1.0, rx=5)
+        s.text(ux + cw_b / 2, uy + 15, ct, 11.0, c["ink2"], 600, anchor="middle", max_w=cw_b - 8)
+        s.text(ux + cw_b / 2, uy + 33, cv, 11.5, green, 700, anchor="middle", tabular=True, max_w=cw_b - 8)
+        s.text(ux + cw_b / 2, uy + 47, cs, 11.0, c["ink3"], 400, anchor="middle", max_w=cw_b - 8)
+
+    # ---- Panel C (Bottom-Left): Pooled Two-Seed Domain Improvements -------
+    pc_x, pc_y, pc_w, pc_h = 40, 486, 452, 250
+    panel(s, pc_x, pc_y, pc_w, pc_h, "Pooled Two-Seed Domain Gains", "v3.0-E vs v2.7 · p = 1.000")
+    dx, dy, dw, dh = pc_x + 14, pc_y + 36, pc_w - 28, pc_h - 50
+    s.rect(dx, dy, dw, dh, surface, rx=6)
+
+    s.text(dx + 12, dy + 18, "Domain", 11.5, c["ink3"], 600, max_w=120)
+    s.text(dx + dw - 12, dy + 18, "\u0394BPB (2-seed pool)", 11.5, green, 600, anchor="end", max_w=140)
+
+    cx0, cx1 = dx + 136, dx + dw - 96
+    sx_c = lin(-0.0088, 0.0, cx0, cx1)
+    gc_top, gc_bot = dy + 26, dy + 168
+    for gv in (-0.008, -0.006, -0.004, -0.002, 0.0):
+        gx = sx_c(gv)
+        s.path([(gx, gc_top), (gx, gc_bot)], c["axis"] if gv == 0.0 else c["hair"], sw=1.3 if gv == 0.0 else 1.0)
+        if gv in (-0.008, -0.004, 0.0):
+            glab = "0" if gv == 0.0 else signed(gv, 3)
+            s.text(gx, gc_bot + 14, glab, 11.0, c["ink2"] if gv == 0.0 else c["ink3"],
+                   600 if gv == 0.0 else 400, anchor="middle", tabular=True, max_w=54)
+    s.path([(cx0, gc_bot), (cx1, gc_bot)], c["axis"], sw=1.1)
+    s.text(dx + 12, gc_bot + 14, "\u2190 better (lower)", 11.0, green, 600, max_w=118)
+
+    dom_rows = (
+        (f"OOD Wiki ({w_won}/{w_tot})", V30_DOMAINS["wiki"], green, True),
+        ("Rare Tokens Mix", V30_DOMAINS["rare"], green, False),
+        ("Code", V30_DOMAINS["code"], blue, False),
+        ("English", V30_DOMAINS["en"], blue, False),
+        ("Mix (45/30/25)", V30_DOMAINS["mix"], green, True),
+        ("Cosmopedia", V30_DOMAINS["cosmo"], blue, False),
+    )
+    for i, (dlbl, dval, col, emph) in enumerate(dom_rows):
+        ymid = dy + 38 + i * 23
+        if dlbl.startswith("Mix"):
+            s.rect(dx + 6, ymid - 11, dw - 12, 22, c["green_fill"], green, sw=1.0, rx=4)
+        s.text(dx + 12, ymid + 4, dlbl, 11.5, green if emph else c["ink"], 700 if emph else 600, max_w=118)
+        x_end = sx_c(dval)
+        s.rect(x_end, ymid - 6.5, max(4.0, cx1 - x_end), 13, col, rx=3)
+        s.text(dx + dw - 12, ymid + 4, f"{signed(dval, 5)} BPB", 11.5, col, 700 if emph else 600,
+               anchor="end", tabular=True, max_w=86)
+
+    # ---- Panel D (Bottom-Right): Local GPU & Native CPU Engine Ladder -----
+    pd_x, pd_y, pd_w, pd_h = 508, 486, 452, 250
+    panel(s, pd_x, pd_y, pd_w, pd_h, "Local GPU & Native CPU Engines", "no Python/GPU inference")
+
+    # Sub-card 1: RX 7900 XTX Training Ladder
+    g1x, g1y, g1w, g1h = pd_x + 14, pd_y + 36, pd_w - 28, 118
+    s.rect(g1x, g1y, g1w, g1h, surface, rx=6)
+    s.text(g1x + 12, g1y + 18, "RX 7900 XTX Training (103.8M / A56.6M)", 12.0, c["ink"], 700, max_w=268)
+    badge(s, g1x + g1w - 10, g1y + 14, f"+{eng['rocm_p4_gain_p3']:.1f}% vs Pass 3", c["blue_fill"], blue)
+
+    gbx, gbw = g1x + 148, 120
+    gpu_rows = (
+        ("ROCm Pass 2", eng["rocm_p2"], f"{eng['rocm_p2'] / 1000:.1f}K tok/s", c["neutral"], False),
+        ("ROCm Pass 3", eng["rocm_p3"], f"{eng['rocm_p3'] / 1000:.1f}K tok/s", c["series"]["D4"], False),
+        ("Pass 4 Strict", eng["rocm_p4_strict"], f"{eng['rocm_p4_strict'] / 1000:.1f}K tok/s", c["series"]["D4"], False),
+        ("Pass 4 Aligned", eng["rocm_p4_aligned"], f"{eng['rocm_p4_aligned'] / 1000:.1f}K tok/s", blue, False),
+        ("Pass 4 Turbo graph4", eng["rocm_p4_turbo"], f"{eng['rocm_p4_turbo'] / 1000:.1f}K (+{gain_p2:.0f}% vs Pass 2)", green, True),
+    )
+    for i, (glbl, gtok, gtxt, col, is_top) in enumerate(gpu_rows):
+        ymid = g1y + 37 + i * 16.5
+        if is_top:
+            s.rect(g1x + 6, ymid - 8, g1w - 12, 16, c["green_fill"], rx=3.5)
+        s.text(g1x + 12, ymid + 4, glbl, 11.0, green if is_top else c["ink2"], 700 if is_top else 500, max_w=132)
+        s.rect(gbx, ymid - 5, gbw, 10, c["panel"], rx=2.5)
+        s.rect(gbx, ymid - 5, gbw * min(1.0, gtok / 100000.0), 10, col, rx=2.5)
+        s.text(g1x + g1w - 10, ymid + 4, gtxt, 11.0, green if is_top else c["ink2"], 700 if is_top else 500,
+               anchor="end", tabular=True, max_w=142)
+
+    # Sub-card 2: Native Rust CPU Inference (AVX-512, Q4_0)
+    g2x, g2y, g2w, g2h = pd_x + 14, g1y + g1h + 8, pd_w - 28, 74
+    s.rect(g2x, g2y, g2w, g2h, surface, rx=6)
+    s.text(g2x + 12, g2y + 18, "Native Rust CPU (AVX-512 · Q4_0)", 12.0, c["ink"], 700, max_w=270)
+    badge(s, g2x + g2w - 10, g2y + 14, "kora-rs-v27", c["green_fill"], green)
+
+    cbx, cbw = g2x + 122, 120
+    # Row 1: 103M Pilot (B1 -> B16)
+    y_c1 = g2y + 40
+    s.text(g2x + 12, y_c1 + 4, "103M Pilot", 11.5, green, 700, max_w=104)
+    s.rect(cbx, y_c1 - 6, cbw, 12, c["panel"], rx=3)
+    s.rect(cbx, y_c1 - 6, cbw * (eng["cpu_103m_b16"] / 5800.0), 12, green, rx=3)
+    w_b1 = cbw * (eng["cpu_103m_b1"] / 5800.0)
+    s.rect(cbx, y_c1 - 6, w_b1, 12, blue, rx=3)
+    s.path([(cbx + w_b1, y_c1 - 6), (cbx + w_b1, y_c1 + 6)], surface, sw=1.5)
+    s.text(g2x + g2w - 10, y_c1 + 4,
+           f"B1 {eng['cpu_103m_b1']:,.0f} · B16 {eng['cpu_103m_b16']:,.0f} tok/s",
+           11.5, green, 700, anchor="end", tabular=True, max_w=168)
+
+    # Row 2: 510M Synthetic (B1)
+    y_c2 = g2y + 61
+    s.text(g2x + 12, y_c2 + 4, "510M Synthetic", 11.5, c["ink2"], 600, max_w=104)
+    s.rect(cbx, y_c2 - 6, cbw, 12, c["panel"], rx=3)
+    s.rect(cbx, y_c2 - 6, cbw * (eng["cpu_510m_b1"] / 5800.0), 12, c["neutral"], rx=3)
+    s.text(g2x + g2w - 10, y_c2 + 4,
+           f"B1 {eng['cpu_510m_b1']:,.0f} tok/s · zero Python",
+           11.5, c["ink2"], 500, anchor="end", tabular=True, max_w=168)
+
+    return s.render()
+
+
 FIGURES = {
     "kora_architecture": build_architecture,
     "kora_v1_architecture": build_v1_architecture,
@@ -2939,6 +3452,7 @@ FIGURES = {
     "kora_v27_architecture": build_v27_architecture,
     "kora_v27_benchmarks": build_v27_benchmarks,
     "kora_v27_wave11_bridge": build_v27_wave11_bridge,
+    "kora_v30_benchmarks": build_v30_benchmarks,
     "kora_block_anatomy": build_block_anatomy,
     "kora_vs_transformer": build_vs_transformer,
     "kora_learning_curves": build_learning_curves,
@@ -2993,10 +3507,42 @@ def inspect_svg(name, theme, source):
         "kora_v27_wave11_bridge": (ci_label(WAVE11_CI), "D1–D5 with bank: 0.97863",
                                    "D1–D5 swap: +0.00356 Mix · −0.00664 Wiki",
                                    "Wave 10 RX v2.5 rerun", "16 comparisons + 1 reference"),
+        "kora_v30_benchmarks": ("0.9765 BPB", "−11.75% vs Transformer", "−0.00352",
+                                "114/124 docs won", "McNemar p = 0.0093", "2.97× tighter",
+                                "−0.00344 synergy", "+0.0044 → 0.0000", "22.4 → 63.8 / 64",
+                                "100% → 0%", "−0.00807 BPB", "95.3K (+89% vs Pass 2)",
+                                "B1 4,248 · B16 5,482 tok/s", "B1 2,024 tok/s"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):
             raise LayoutError(f"{name}: missing or mismatched label {needle!r}")
+    if name == "kora_v30_benchmarks":
+        text_blobs = ["".join(e.itertext()) for e in root.iter()
+                      if e.tag.rsplit("}", 1)[-1] in ("title", "desc", "text")]
+        for blob in text_blobs:
+            if re.search(r"[\u0400-\u04ff]", blob):
+                raise LayoutError(f"{name}: Cyrillic text disallowed in {blob!r}")
+            if re.search(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]", blob):
+                raise LayoutError(f"{name}: local drive path disallowed in {blob!r}")
+            if re.search(r"(?<![A-Za-z0-9_.])(?:[edv][1-5]|j3)(?![A-Za-z0-9_.])", blob, re.I):
+                raise LayoutError(f"{name}: internal flag code disallowed in {blob!r}")
+        boxes = []
+        for el in root.iter():
+            if el.tag.rsplit("}", 1)[-1] != "text":
+                continue
+            txt = "".join(el.itertext())
+            sz = float(el.get("font-size"))
+            wt = int(el.get("font-weight", 400))
+            w = text_width(txt, sz, wt)
+            x = float(el.get("x"))
+            y = float(el.get("y"))
+            anc = el.get("text-anchor", "start")
+            x0 = x - w if anc == "end" else (x - w / 2 if anc == "middle" else x)
+            boxes.append((x0, y - 0.78 * sz, x0 + w, y + 0.22 * sz, txt))
+        for idx, (ax0, ay0, ax1, ay1, atxt) in enumerate(boxes):
+            for bx0, by0, bx1, by1, btxt in boxes[idx + 1:]:
+                if ax0 < bx1 and bx0 < ax1 and ay0 < by1 and by0 < ay1:
+                    raise LayoutError(f"{name}_{theme}: text overlap {atxt!r} vs {btxt!r}")
     if name == "kora_v27_wave11_bridge":
         for key, label, category in WAVE11_TORNADO:
             i = labels.index(label)

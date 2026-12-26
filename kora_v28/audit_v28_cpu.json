@@ -1,0 +1,37 @@
+{
+  "ALL_PASS": true,
+  "parity": {
+    "ok": true,
+    "loss_diff": 0.0,
+    "per_g_diff": 5.960464477539063e-08,
+    "grad_diff": 1.0913936421275139e-11,
+    "grad_cos": 1.000001072883606
+  },
+  "isolation": {
+    "ok": true,
+    "s1_emb": 0.0,
+    "s1_trunk": 0.0,
+    "s1_sem_q": [
+      0.18828,
+      0.14354,
+      0.14019
+    ],
+    "s2_late": 0.0,
+    "s2_early": [
+      0.0499,
+      0.00864,
+      0.00431,
+      0.00231
+    ],
+    "s2b_late": 0.0,
+    "tangential_radial_max": 2.7284841053187847e-11,
+    "stored_params": 103823888
+  },
+  "tail_anneal": [
+    1.0,
+    1.0,
+    1.0,
+    0.5,
+    0.0
+  ]
+}

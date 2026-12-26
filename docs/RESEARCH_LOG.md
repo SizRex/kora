@@ -1,6 +1,6 @@
-# Kora Architecture Research Log (Waves 1–11: v2 → v2.7)
+# Kora Architecture Research Log (Waves 1–14: v2 → v3.0)
 
-This log summarizes small-arena experiments. [Benchmark inventory and CPU replay](../benchmarks/README.md) lists the available evidence. The [legacy CPU check records](../benchmarks/legacy_cpu_checks.json) preserve historical test names and status. Original complete build logs, checkpoints and some wall-clock traces remain unavailable. Distinguish reported checkpoint observations from metrics derived from per-document arrays. Session durations below use the archived job-state timers when available.
+This log summarizes small-arena experiments across Waves 1–12 and Wave 14 (Wave 13 Looped Kora experiments are currently in progress and excluded from verified totals). [Benchmark inventory and CPU replay](../benchmarks/README.md) lists the available evidence. The [legacy CPU check records](../benchmarks/legacy_cpu_checks.json) preserve historical test names and status. Original complete build logs, checkpoints and some wall-clock traces remain unavailable. Distinguish reported checkpoint observations from metrics derived from per-document arrays. Session durations below use the archived job-state timers when available.
 
 **Reading the tables.** Lower validation bits per byte (BPB) is better. Δ is candidate minus reference, computed at full precision before rounding to the nearest displayed unit (ties to even). Tables preserve the original three decimals for RX reserved GiB. Mix weights English 45%, Cosmopedia 30% and Code 25%. Wiki is a separate validation source. Repeat-Rare is an overlapping subset of the same documents. HE and MBPP BPB score reference solutions. They measure a different quantity from pass@1.
 
@@ -483,3 +483,71 @@ Comparing W1+D1–D5 to the D1–D4 winner gives +0.00357118 Mix / −0.00372675
 - **Erosion.** The raw pre-SWA curves use windows [0.38, 0.72] (steps 2,147 / 2,684 / 3,221 / 3,758) and [0.68, 1] (3,758 / 4,294 / 4,831 / 5,368). The mean gap narrowed from −0.01847740 to −0.01409248. The resulting +0.00438492 and the disjoint-window +0.00556354 after omitting step 3,758 from the later window both exceed 0.0005. All six D1 rows fail this gate.
 - **Paired downstream tests.** Exact two-sided McNemar p for ARC raw was 0.00510544 (214 wins, 159 losses, +2.315 percentage points). Bonferroni across the seven measures gives 0.03574, excluding the previous model-selection step. ARC norm, HellaSwag raw/norm, PIQA raw/norm and LAMBADA had unadjusted p ≥ 0.23. HumanEval and MBPP reference BPB changed by −0.0217 and −0.0499.
 - **Next tests.** Preregister D1–D4 minus J3, lock a separate test split by source and group, and repeat across independent seeds (including 9059). Record the same budgets, unsuccessful runs, checkpoint digests, all candidate probe scores and per-seed contrasts. Check the [proposed larger profile](kora_v2_architecture_freeze.md) separately, including `vocab_rows=32768`. [Reproduction commands](../kora_v27/README.md) distinguish CPU replay and hardware training.
+
+---
+
+## Wave 12: `Kora v2.8` — Hinged Tangential SIGReg (`kora_v28/`, RX 7900 XTX)
+
+[Wave 12 results](../benchmarks/kora_v30_wave12_14/w12_256m_results.json) evaluated zero-inference-cost Epps-Pulley SIGReg penalties on semantic reader query spheres (`SR1_Sem`) and DepthRoute anchors (`SR2_Depth`, `SR2b_DepthL36`) at `256 MiB` (`65,830,590` targets, `seed 4829`, ROCm Pass 3) against `V27_J3_D1_D2_D3_D4`. Pure-CPU verification ([`check_v28_cpu.py`](../kora_v28/check_v28_cpu.py), [`audit_v28_cpu.json`](../kora_v28/audit_v28_cpu.json)) passed with exact gradient isolation (`0.0` trunk leakage for `SR1_Sem`, `1.000001` analytic vs autograd cosine).
+
+| Arm (`256 MiB`, `seed 4829`) | Mix BPB ↓ | ΔMix vs `V27` (95% CI) | Wins / 5,000 | En ↓ | Cosmo ↓ | Code ↓ | Wiki OOD ↓ | Rare ↓ | Erosion | Steady tok/s | Verdict |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `V27_J3_D1_D2_D3_D4` | `0.97862` | baseline | — | `1.22025` | `0.83995` | `0.71010` | `1.43590` | `0.67779` | — | `66,308` | Reference |
+| **`SR1_Sem`** | `0.97951` | `+0.00089` `[−0.00000, +0.00180]` | `128` | `1.22031` | `0.84104` | `0.71222` | **`1.43345`** (`−0.00245`, `5,000`) | `0.67846` | **`−0.00012`** | `60,440` | `SCALE-WATCH` (cured `SemBank` `64.0` uniq) |
+| `SR2b_DepthL36` | `0.98115` | `+0.00253` `[+0.00168, +0.00338]` | `0` | `1.22292` | `0.84308` | `0.71166` | `1.43808` | `0.68020` | `+0.00210` | `62,608` | `KILL` |
+| `SR2_Depth` | `0.98275` | `+0.00413` `[+0.00332, +0.00491]` | `0` | `1.22411` | `0.84335` | `0.71559` | `1.44412` | `0.68177` | `+0.00062` | `59,436` | `KILL` |
+
+`SR1_Sem` eliminated `SharedSemBank` head collapse across all three reader layers (`uniq_top1 = 64.0`, `top1_agree = 70.2%–71.8%`, `head_pr = 22.1–24.1`), eliminated late erosion (`−0.00012`), and improved OOD Wiki by `−0.00245 BPB` (`5,000/5,000` bootstrap wins), while DepthRoute SIGReg (`SR2` / `SR2b`) hurt both Mix and Wiki and was dropped.
+
+---
+
+## Local Training Engine — ROCm Pass 4 (`gfx1100`, RX 7900 XTX)
+
+[ROCm Pass 4](../benchmarks/kora_v30_wave12_14/audit_rocm_pass4.json) builds `58` wave32 kernels (`0` bytes scratch, `0` register spills, `0` atomics, max `65,536 B` LDS, `157` static BF16 WMMA instructions across `15` kernels). Gate 1 verified `542` comparisons (`max_kernel_ms = 1.7349 ms`), MoE stress passed `512/512` repeats, and `0` WDDM TDR display resets occurred.
+
+| Model & Pass 4 Profile | Wall tok/s | vs Pass 3 | Median step / opt (ms) | Max graph (ms) | Alloc / reserved (GiB) | 3-Seed 200-step Gate 4 (`≤ 0.001 BPB`) |
+|---|---:|---:|---:|---:|---:|---|
+| `F0` Pass 3 `B6×A2` | `68,534` | — | `179.10` / `27.13` | — | `4.290` / `4.871` | Reference |
+| `F0` Pass 4 `graph4` | `75,465` | `+10.1%` | `162.73` / `23.49` | `42.76` | `4.387` / `5.479` | Speed / parity check |
+| `V27` Pass 3 `B6×A2` (`Turbo` pair) | `67,683` | — | `181.38` / `27.52` | — | `4.417` / `5.014` | Reference |
+| **`V27` Pass 4 `Strict graph8`** (`B6×A2`) | **`72,647`** | `+7.0%` | `168.79` / `23.94` | **`33.00`** | `4.479` / `5.641` | **PASS (`max_abs_delta = 0.000466`)** |
+| `V27` Pass 4 `Aligned graph4` (`B12×A1`) | `90,676` | `+34.4%` | `135.31` / `20.39` | `38.53` | `7.306` / `8.127` | Exceeded at `seed 4831` (`+0.002193`) |
+| **`V27` Pass 4 `Turbo graph4`** (`B12×A1`) | **`95,298`** | **`+40.8%`** | `128.92` / `20.37` | `38.14` | `7.303` / `8.135` | Exceeded at `seed 4831` (`+0.001609`) |
+
+On the 3-seed 200-step verification (`4829, 4830, 4831`), `Strict graph8` passed all four gates (`mean_delta = −0.000080`, `max_abs = 0.000466 <= 0.001`, max segment `33.44 ms`). `Turbo` (`+40.8%` vs Pass 3, `+89%` vs Pass 2 Champion `50,351 tok/s`) and `Aligned` drifted past `0.001 BPB` at `seed 4831` due to BLAS reduction order and top-2 routing flips.
+
+---
+
+## Native Sparse-MoE CPU Engine — `kora-rs-v27` (Phase 2)
+
+[`kora-rs-v27`](../kora_rs_v27/README.md) ([Phase 2 audit](../kora_rs_v27/audit_kora_rs_v27_phase2.json), [Phase 1 audit](../kora_rs_v27/audit_kora_rs_v27.json)) compiles a `1,515,008`-byte (`1.51 MB`) static Windows executable (`18/18` Rust tests, `cargo fmt`, `clippy -D warnings` PASS) supporting AVX-512F/BW, AVX2/FMA and scalar execution, native ByteLevel BPE (`510/510` exact Hugging Face `0.22.2` match), an OpenAI HTTP/SSE server, and one-proposal `KoraFlash --spec` verification.
+
+- **Ryzen 7 9800X3D (AVX-512, 6 threads, idle preflight <=25% load, 0 decode heap allocations):**
+  - `103M` trained (`V27`): `Q4_0` **`4,248.1 tok/s`** B1 (`9,042.5` prefill, `69.95 MiB` RSS), **`4,703.9`** B8, **`5,482.4`** B16, **`5,378.4`** B32; `Q8_0` `1,929.2` B1 / `4,029.9` B32; `BF16` `851.4` B1 / `2,945.5` B32.
+  - `510M-A160M` synthetic: `Q4_0` **`2,024.3 tok/s`** B1 (`3,907.8` prefill, `303.68 MiB` RSS), `1,732.6` B8, `1,477.8` B16, `2,075.4` B32; `Q8_0` `759.7` B1 / `1,565.4` B32; `BF16` `309.7` B1 / `830.4` B32.
+- **Verified `Kora v3.0-E` `Q4_0` drop-in export:** Because `Kora v3.0-E` adds zero inference state, its trained `seed 4829` checkpoint exports directly to `65,578,368`-byte `Q4_0` `KORA2` (`296` tensors), matching PyTorch `Q4_0` across `64/64` greedy positions (`9.78e-6` max logit diff, `8.05e-6` max prob diff, `0.0` prefill/decode and cross-BOS diffs; see [Wave 14 report section 6.2](kora_v30_wave14_final_report.md#62-verified-v30_e2_e3_e4_e5-q4_0-drop-in-export-kora_rs_v27)).
+
+---
+
+## Wave 14 (`Kora v3.0`) — Two-Seed Proof & Super-Additive Synergy (`kora_v30/`, RX 7900 XTX)
+
+Wave 14 ([`kora_v30/`](../kora_v30/README.md), [complete Wave 14 scientific report](kora_v30_wave14_final_report.md)) tested ten zero-inference-overhead training and iso-budget architectural interventions across `16` full `256 MiB` arms on `seed 4829` ([archive](../benchmarks/kora_v30_wave12_14/w14_256m_s4829_results.json)) and `3` independent replication arms on `seed 9059` ([archive](../benchmarks/kora_v30_wave12_14/w14_256m_s9059_results.json)). All `15` named arms and `CUSTOM:e1+v2+v5` passed `check_v30_cpu.py` (`ALL_PASS=True`, `0%` GPU, `103,823,888` stored / `56,637,968` active / `12,845,056 B` BF16 KV, zero future or cross-BOS leak, zero host syncs in training step AST).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/kora_v30_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="diagrams/kora_v30_benchmarks_light.svg">
+  <img alt="Kora v3.0 two-seed validation across seeds 4829 and 9059, ROCm Pass 4 throughput, and kora-rs-v27 CPU decode speed" src="diagrams/kora_v30_benchmarks_light.svg">
+</picture>
+
+- **Two-seed leaderboard:** **`Kora v3.0-E`** (`V30_E2_E3_E4_E5`) lowered two-seed mean Mix BPB from `0.980775` (`V27_Base`: `0.978621` / `0.982929`) to **`0.977255`** (`0.977979` / **`0.976530`**, pooled **`−0.003520 BPB`** `95% CI [−0.004151, −0.002870]`, `p_beat = 1.0000`), winning English `−0.003843` (`190/280`), Cosmopedia `−0.002248` (`171/286`), Code `−0.004466` (`75/108`), OOD Wiki **`−0.008065`** (`114/124` docs = `91.9%`), and Rare **`−0.004989`**, halving cross-seed spread by `2.97×` (`0.004308 -> 0.001449`), eliminating erosion (`+0.00004` / `−0.00001`), and lifting pooled LAMBADA by **`+0.65 pp`** (`356` vs `289` discordant items, exact two-sided McNemar **`p = 0.009304`**). Secondary winner **`V5_BilinearCopyVerify`** achieved strict `PROMOTE` on both seeds individually (`−0.000903` `p = 0.9750` on `4829`; `−0.002234` `p = 1.0000` on `9059`; pooled `−0.001569`), with a modest OOD Wiki trade-off (`+0.001916` pooled, `44/124` wins).
+- **Super-additive synergy (`−0.003441 BPB`):** On `seed 4829`, `E3` alone (`+0.000840`), `E5` alone (`+0.001409`), and `V30_E2_E4` (`+0.000550`) summed linearly to `+0.002799`, whereas combining `E2 + E3 + E4 + E5` yielded `−0.000642` (`−0.003441 BPB` synergy) by simultaneously curing `SharedSemBank` collapse (`63.7–63.8` vs `22.4` unique keys), lifting Layer 9 semantic gates `3.40×` (`0.02514 -> 0.08549`) via four-bucket `ZClip-4`, removing `100% -> 0%` Layer 10 `hc[0].w0` saturation via `E5`, and cutting Engram row norms `~10×` via `E4`.
+- **Autopsies:** `E1_SIZ_D1` regressed (`+0.000350`, `KILL`) after a sharp step `3221 -> 3758` kink (`+0.00580` probe jump); `V2_StreamMatchedSem` forced noisy gates (`+0.003715`, `KILL`) that masked training harm under post-hoc ablation; and stacking `V5` with `E3` HeadMuon (`V30_E2_E3_E4_E5_V5`, `+0.001464` vs `v3.0-E`, `KILL`) inverted `pointer.v` Head 0 polarity (`v_gate[0] = −0.09180`), isolating `E2 + E4 + E5 + ZClip-4 + V5` (without `pointer.v` HeadMuon) for Wave 15.
+
+---
+
+## Flagship `510M-A160M` Pretrain & Post-Train Stack (`kora_510m_prod/` & `kora_510m_posttrain/`)
+
+The implemented flagship stack targets a single `96 GiB` G4 Blackwell (`sm_120`) and stores `510,419,501` total / `160,064,045` active parameters (`57 MiB` BF16 KV at `4K` context) across 14 layers. Live GPU pretraining (`30B–45B` WSD) and CUDA Graph captures have **not** been executed yet.
+
+- [`kora_510m_prod/`](../kora_510m_prod/README_510M.md) passed **`28/28` CPU Stage-0 checks** ([`audit_510m_cpu.json`](../kora_510m_prod/audit_510m_cpu.json)) with zero host syncs in AST, `FlashDualCopyDoc` + fused guarded CE tile-equation parity, FFD streaming resume, and `--v30-dynamics` enabled by default (`E2 + E3 + E4 + E5` plus `BOS`-safe non-BOS `D1` centering, with `--no-v30-dynamics` restoring legacy v2.7 dynamics).
+- [`kora_510m_posttrain/`](../kora_510m_posttrain/README_POSTTRAIN.md) passed **`9/9` CPU Stage-0 sections** ([`audit_posttrain_cpu.json`](../kora_510m_posttrain/audit_posttrain_cpu.json)) covering Stage 2 `KoraFlash` masked-block MTP sidecar training, Stage 3 SFT, Stage 4 Dr.GRPO RLVR with bit-exact replay guards, paired evaluation, 13-gram decontamination, and `libseccomp2` / Windows Job sandboxing on synthetic fixtures.

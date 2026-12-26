@@ -1,0 +1,270 @@
+{
+  "format": "kora-posttrain-cpu-v1",
+  "qualification_only": true,
+  "status": "PASS",
+  "execution": {
+    "device": "cpu",
+    "threads": 2,
+    "torch": "2.8.0+cpu",
+    "python": "3.12.0",
+    "platform": "win32",
+    "gpu_initialized": false,
+    "colab_cu": 0,
+    "datasets": "local synthetic fixtures"
+  },
+  "sections": {
+    "production": {
+      "status": "PASS",
+      "flagship_stored": 510419501,
+      "flagship_active": 160064045,
+      "flagship_taps": [
+        0,
+        3,
+        6,
+        9,
+        12
+      ],
+      "flagship_draft_parameters": 6892188,
+      "raw_checkpoint": true,
+      "native_mtp_preserved": true,
+      "tokenizer_mismatch_rejected": true,
+      "cuda_bf16_triton_defaults": true
+    },
+    "tokenizer": {
+      "status": "PASS",
+      "real_bytelevel_fixture": true,
+      "special_ids": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "control_injection_blocked": true
+    },
+    "stage2": {
+      "status": "PASS",
+      "freeze_base_logits_max_diff": 0.0,
+      "freeze_base_mixture_max_diff": 0.0,
+      "target_weights_unchanged": true,
+      "has_mtp": true,
+      "grad_norm": 1.139070987701416,
+      "future_tap_leak": 0.0,
+      "generated_anchors_only": true,
+      "cached_proposal_max_diff": 4.76837158203125e-07,
+      "acceptance_oracle_error": 6.326578705362351e-09,
+      "heldout": {
+        "anchors": 38,
+        "greedy_matches": 0,
+        "p_accept_greedy": 0.0,
+        "p_accept_spec": 0.8224254641051206,
+        "proposals": 1,
+        "policy": "full_vocabulary_T1"
+      },
+      "joint_kl": 0.004056862555444241,
+      "save_reload_bit_exact": true,
+      "resume": {
+        "bit_exact": true,
+        "corrupt_latest_recovered": true,
+        "changed_schedule_rejected": true,
+        "optimizer_rng_cursor_equal": true
+      }
+    },
+    "stage3": {
+      "status": "PASS",
+      "packed_conversations": 2,
+      "assistant_targets": 25,
+      "masked_user_loss_diff": 0.0,
+      "masked_user_grad_max_diff": 0.0,
+      "masked_label_positions": 103,
+      "assistant_oracle_error": 0.0,
+      "cross_conversation_max_diff": 0.0,
+      "context_4096_max_diff": 0.0,
+      "router_freeze": true,
+      "load_guard": true,
+      "koraflash_stale_flagged": true,
+      "optimizer_steps": 2,
+      "resume": {
+        "bit_exact": true,
+        "corrupt_latest_recovered": true,
+        "changed_schedule_rejected": true,
+        "optimizer_rng_cursor_equal": true
+      }
+    },
+    "stage4": {
+      "status": "PASS",
+      "theory": {
+        "centered_advantages": [
+          -0.5,
+          0.5,
+          0.5,
+          -0.5
+        ],
+        "norm_std": [
+          -1.0,
+          1.0,
+          1.0,
+          -1.0
+        ],
+        "clip_low": 0.2,
+        "clip_high": 0.28,
+        "clip_oracle_max_diff": 0.0,
+        "per_token_gradient_short": -0.0625,
+        "per_token_gradient_long": -0.0625,
+        "uniform_groups_removed": 2
+      },
+      "decoding": {
+        "max_diff": 1.430511474609375e-06,
+        "fp32_limit": 0.0001,
+        "valid_generated_tokens": 131,
+        "kv_all_vocab_max_diff": 1.1920928955078125e-06,
+        "production_next_probability_error": 1.1920928955078125e-07,
+        "production_fused_nll_error": 4.76837158203125e-07,
+        "ordered_top2_mismatches": 0,
+        "prefill_route_mismatch_rejected": true,
+        "greedy_spec_equals_serial": true,
+        "stochastic_drafted": 32,
+        "stochastic_accepted": 24,
+        "rejection_correction": true,
+        "rollback_max_diff": 9.5367431640625e-07,
+        "history_256_max_diff": 4.76837158203125e-07
+      },
+      "zero_variance_skipped_without_backward": true,
+      "optimizer_steps": 2,
+      "groups_per_step": [
+        "math",
+        "python"
+      ],
+      "group_size": 8,
+      "synthetic_action_support": "two one-token choices per task, sampled by the model",
+      "gradient_norms": [
+        10.721368789672852,
+        10.253190994262695
+      ],
+      "rollout_replay_max_diff": 2.384185791015625e-07,
+      "reference_kl": [
+        0.0,
+        0.00013643363490700722
+      ],
+      "telemetry_complete": true,
+      "resume": {
+        "bit_exact": true,
+        "corrupt_latest_recovered": true,
+        "changed_schedule_rejected": true,
+        "optimizer_rng_cursor_equal": true
+      },
+      "unconstrained": {
+        "optimizer_steps": 2,
+        "training_fixture_warmup": 60,
+        "constrained_actions": false,
+        "generated_responses": 32,
+        "generated_tokens": 464,
+        "speculative_proposals": 224,
+        "accepted": 10,
+        "gradient_norms": [
+          0.028185386210680008,
+          0.0213518887758255
+        ],
+        "replay_max_diff": 8.940696716308594e-07,
+        "both_rewards_in_each_group": true,
+        "multiline_python": true
+      },
+      "alternative_modes": {
+        "joint_accumulation": true,
+        "sft_accumulated_targets": 78,
+        "classic_grpo_epochs": 2,
+        "reference_free_kl": 0.00044343193276853276,
+        "multi_epoch_checkpoint": true
+      }
+    },
+    "sandbox": {
+      "status": "PASS",
+      "backend": "windows-job",
+      "cases": {
+        "passing": "passed",
+        "failing": "assertion",
+        "syntax": "syntax",
+        "runtime": "runtime",
+        "empty": "empty",
+        "nested": "passed",
+        "humaneval_129_print": "passed",
+        "mbpp_367_tree_class": "passed",
+        "safe_stdlib_ops": "passed",
+        "unsafe_import": "rejected",
+        "unsafe_eval": "rejected",
+        "unsafe_sys_modules": "runtime",
+        "unsafe_format_dunder": "rejected",
+        "filesystem": "rejected",
+        "safe_import": "passed",
+        "infinite_loop": "timeout"
+      },
+      "per_test_timeout_killed": true,
+      "total_timeout_killed": true,
+      "workers_checked": 20,
+      "orphan_processes": 0,
+      "temporary_directories_remaining": 0
+    },
+    "math": {
+      "status": "PASS",
+      "strict_positives": 12,
+      "adversarial_negatives": 15,
+      "false_positives": 0,
+      "dual_reporting": true,
+      "exact_rational": true
+    },
+    "decontamination": {
+      "status": "PASS",
+      "planted_13gram_caught": true,
+      "short_prompt_sha256_caught": true,
+      "clean_12gram": true,
+      "sources": [
+        "humaneval",
+        "mbpp",
+        "gsm8k",
+        "arc_easy",
+        "arc_challenge",
+        "natural"
+      ],
+      "incomplete_holdout_rejected": true,
+      "nonpermissive_rejected": true,
+      "training_leak_rejected": true
+    },
+    "evaluation": {
+      "status": "PASS",
+      "paired_ci_metrics": [
+        "humaneval_pass@1",
+        "mbpp_pass@1",
+        "gsm8k_strict",
+        "gsm8k_flexible",
+        "natural_bpb",
+        "p_accept_greedy",
+        "p_accept_spec"
+      ],
+      "bootstrap_oracle": true,
+      "one_draw_per_task": true,
+      "natural_bpb_regression_caught": true,
+      "training_lineage_stages": 3,
+      "reference_code_checks": true,
+      "synthetic_only": true
+    }
+  },
+  "source_sha256": {
+    "_sandbox_worker.py": "3799b1070272a83835c48fdeb8c2187013ed22e1763481ea9b0cf5989c8e4e38",
+    "check_posttrain_cpu.py": "6ad363ae3d7aeca9427d2df349ee7157f4b696766ac9df2c95cabc77d4f28dd6",
+    "dataset_manifest.py": "9dbe5f5641345a71c85e781ff9dcac1afe2df35ab072fdc3ef7f030836f21dfe",
+    "eval_posttrain.py": "f262ec264caad4bfb7ecce8c141648d6e20398610cb89558c79444c7b0130c19",
+    "koraflash.py": "a973e8d6051be90ce0444f2dc305dbcaef0f3ebc03e9aa9d3761edf3d9a6914f",
+    "policy_math.py": "dab1317bcadf043f2b59491d22e0d6a87b9628aeee9cee31cce931725405a84b",
+    "posttrain_common.py": "787c792822ac450acf9a19356e20d04e5df237e9337b7ce772a1a50d5158b244",
+    "rollout.py": "316a973b961fcb6a82be4949dd015c91a4f9bfc70d2da2d90f7ffe1823997789",
+    "stage2_koraflash_mtp.py": "da4bc6a095411101be70f7f1d82fed73fe8d9cb9a6638e6133687dc0b35795f1",
+    "stage3_sft.py": "fa87515e2867385b284f12f47b4505363d4d1e4b325bca0d494af950e54d83c6",
+    "stage4_rlvr_drgrpo.py": "4248a63723b00066667a3d6674a438e7d682632283a36b245e796e27d0edf4d9",
+    "verifier_sandbox.py": "36ba9ac3b722c85b80f1e0f4e5bc12413bf5ab330fc7193db3219e9a6adaddaa"
+  },
+  "passed": 9,
+  "total": 9
+}

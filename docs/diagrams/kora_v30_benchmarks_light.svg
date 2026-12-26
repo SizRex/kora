@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="790" viewBox="0 0 1000 790" role="img" aria-labelledby="v30bench-t v30bench-d">
+<title id="v30bench-t">Kora v3.0 Benchmarks &amp; Two-Seed Breakthrough</title>
+<desc id="v30bench-d">Four-panel Kora v3.0 benchmark dashboard covering two independent 256 MiB training seeds (4829 and 9059) on the 103.8M stored / 56.6M active architecture. Top KPI cards summarize the 0.9765 Mix BPB record (11.75 percent below the matched Transformer, pooled delta -0.00352 BPB), out-of-distribution Wikipedia gains (-0.0081 BPB, 114 of 124 documents won), pooled LAMBADA exact accuracy lift (+0.65 percentage points, McNemar p = 0.0093), and zero inference overhead across 95.3K tok/s ROCm Pass 4 GPU training and 4,248 tok/s AVX-512 Q4_0 CPU decode. Panels A through D show two-seed replication with 2.97x tighter seed spread, super-additive factorial synergy (-0.00344 BPB) with structural cures, pooled domain deltas, and GPU/CPU engine scaling.</desc>
+<defs>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+</defs>
+<rect width="1000" height="790" fill="#ffffff"/>
+<text x="32" y="42" font-size="22.5" fill="#17212b" font-weight="700">Kora v3.0 Benchmarks &amp; Two-Seed Breakthrough</text>
+<text x="32" y="66" font-size="13" fill="#3b4855" class="n">103.8M / A56.6M · 256 MiB (65.83M tokens/seed) · seeds 4829 &amp; 9059 · RX 7900 XTX &amp; CPU Q4_0</text>
+<rect x="24" y="84" width="952" height="662" rx="8" fill="#f7f9fc"/>
+<text x="32" y="772" font-size="11.5" fill="#4e5e70" class="n">Pooled 2-seed bootstrap (5,000 draws/seed, 798 paired doc evals) &amp; exact McNemar (2N = 10,306) · zero inference overhead</text>
+<rect x="40" y="96" width="218" height="94" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
+<rect x="40" y="106" width="4" height="74" rx="2" fill="#13865b"/>
+<text x="58" y="128" font-size="21.5" fill="#0c7450" font-weight="700" class="n">0.9765 BPB</text>
+<text x="58" y="147" font-size="12" fill="#17212b" font-weight="600">New Best Mix · seed 9059</text>
+<text x="58" y="164" font-size="11" fill="#3b4855" class="n">−11.75% vs Transformer</text>
+<text x="58" y="179" font-size="11" fill="#4e5e70" class="n">Pooled −0.00352 (p = 1.000)</text>
+<rect x="274" y="96" width="218" height="94" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
+<rect x="274" y="106" width="4" height="74" rx="2" fill="#13865b"/>
+<text x="292" y="128" font-size="21.5" fill="#0c7450" font-weight="700" class="n">−0.0081 BPB</text>
+<text x="292" y="147" font-size="12" fill="#17212b" font-weight="600">OOD Wikipedia (2-seed pool)</text>
+<text x="292" y="164" font-size="11" fill="#3b4855" class="n">p = 1.000 · 114/124 docs won</text>
+<text x="292" y="179" font-size="11" fill="#4e5e70" class="n">91.9% win rate across seeds</text>
+<rect x="508" y="96" width="218" height="94" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
+<rect x="508" y="106" width="4" height="74" rx="2" fill="#b45309"/>
+<text x="526" y="128" font-size="21.5" fill="#984608" font-weight="700" class="n">+0.65 pp</text>
+<text x="526" y="147" font-size="12" fill="#17212b" font-weight="600">LAMBADA Exact Accuracy</text>
+<text x="526" y="164" font-size="11" fill="#3b4855" class="n">2N = 10,306 · McNemar p = 0.0093</text>
+<text x="526" y="179" font-size="11" fill="#4e5e70" class="n">Peak 17.00% (seed 4829)</text>
+<rect x="742" y="96" width="218" height="94" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
+<rect x="742" y="106" width="4" height="74" rx="2" fill="#1d74c6"/>
+<text x="760" y="128" font-size="21.5" fill="#185fa4" font-weight="700" class="n">0 Cost · 95.3K</text>
+<text x="760" y="147" font-size="12" fill="#17212b" font-weight="600">Zero Inference Overhead</text>
+<text x="760" y="164" font-size="11" fill="#3b4855" class="n">4,248 tok/s CPU Q4_0 (B1)</text>
+<text x="760" y="179" font-size="11" fill="#4e5e70" class="n">ROCm Pass 4 95.3K tok/s GPU</text>
+<rect x="40" y="200" width="452" height="274" rx="5" fill="#e9eef4"/>
+<text x="476" y="224" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">103.8M / A56.6M</text>
+<text x="56" y="224" font-size="14" fill="#17212b" font-weight="600">Two-Seed Replication (256 MiB)</text>
+<rect x="54" y="236" width="424" height="224" rx="6" fill="#ffffff"/>
+<text x="66" y="254" font-size="11.5" fill="#4e5e70" font-weight="600">Model</text>
+<rect x="206" y="245" width="14" height="9" rx="2" fill="#e9eef4" stroke="#8a97a5" stroke-width="1.2"/>
+<text x="225" y="254" font-size="11" fill="#3b4855">seed 4829</text>
+<rect x="294" y="245" width="14" height="9" rx="2" fill="#8a97a5"/>
+<text x="313" y="254" font-size="11" fill="#3b4855">seed 9059</text>
+<text x="466" y="254" font-size="11.5" fill="#4e5e70" font-weight="600" text-anchor="end">Mix BPB</text>
+<path d="M223.22,264 L223.22,398" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="223.22" y="412" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">0.974</text>
+<path d="M274.87,264 L274.87,398" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="274.87" y="412" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">0.977</text>
+<path d="M326.52,264 L326.52,398" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="326.52" y="412" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">0.980</text>
+<path d="M378.17,264 L378.17,398" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="378.17" y="412" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">0.983</text>
+<path d="M206,398 L404,398" fill="none" stroke="#aeb8c3" stroke-width="1.2"/>
+<text x="66" y="280" font-size="12" fill="#17212b" font-weight="600">Kora v2.7</text>
+<text x="66" y="295" font-size="11" fill="#4e5e70" font-weight="500" class="n">spread 0.0043</text>
+<rect x="206" y="270" width="96.78" height="10" rx="2.5" fill="#e9eef4" stroke="#8a97a5" stroke-width="1.2"/>
+<rect x="206" y="284" width="170.95" height="10" rx="2.5" fill="#3e4a57"/>
+<text x="466" y="280" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">0.9786</text>
+<text x="466" y="295" font-size="11.5" fill="#17212b" font-weight="500" text-anchor="end" class="n">0.9829</text>
+<text x="66" y="324" font-size="12" fill="#17212b" font-weight="600">Bilinear Copy Verify</text>
+<text x="66" y="339" font-size="11" fill="#185fa4" font-weight="500" class="n">2/2 PROMOTE · 0.0030</text>
+<rect x="206" y="314" width="81.23" height="10" rx="2.5" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.2"/>
+<rect x="206" y="328" width="132.48" height="10" rx="2.5" fill="#1d74c6"/>
+<text x="466" y="324" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">0.9777</text>
+<text x="466" y="339" font-size="11.5" fill="#17212b" font-weight="500" text-anchor="end" class="n">0.9807</text>
+<rect x="60" y="351" width="412" height="42" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
+<text x="66" y="368" font-size="12" fill="#0c7450" font-weight="700">Kora v3.0-E</text>
+<text x="66" y="383" font-size="11" fill="#0c7450" font-weight="700" class="n">0.0014 · 2.97× tighter</text>
+<rect x="206" y="358" width="85.73" height="10" rx="2.5" fill="#ffffff" stroke="#13865b" stroke-width="1.2"/>
+<rect x="206" y="372" width="60.78" height="10" rx="2.5" fill="#13865b"/>
+<text x="466" y="368" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">0.9780</text>
+<text x="466" y="383" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">0.9765</text>
+<rect x="64" y="423" width="404" height="27" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
+<text x="266" y="440.5" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">seed 9059: −0.00640 (p = 1.000) · pooled: −0.00352 BPB</text>
+<rect x="508" y="200" width="452" height="274" rx="5" fill="#e9eef4"/>
+<text x="944" y="224" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">seed 4829 factorial</text>
+<text x="524" y="224" font-size="14" fill="#17212b" font-weight="600">Super-Additive Synergy &amp; Cure</text>
+<rect x="522" y="236" width="424" height="224" rx="6" fill="#ffffff"/>
+<text x="534" y="254" font-size="11.5" fill="#4e5e70" font-weight="600">Factorial ablation (vs v2.7)</text>
+<text x="934" y="254" font-size="11.5" fill="#4e5e70" font-weight="600" text-anchor="end">ΔMix BPB</text>
+<path d="M736.95,262 L736.95,374" fill="none" stroke="#aeb8c3" stroke-width="1.3"/>
+<text x="736.95" y="387" font-size="11" fill="#3b4855" font-weight="600" text-anchor="middle" class="n">0</text>
+<path d="M782.45,262 L782.45,374" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="782.45" y="387" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">+0.001</text>
+<path d="M827.95,262 L827.95,374" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="827.95" y="387" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">+0.002</text>
+<path d="M873.45,262 L873.45,374" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="873.45" y="387" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">+0.003</text>
+<path d="M696,374 L878,374" fill="none" stroke="#aeb8c3" stroke-width="1.1"/>
+<text x="534" y="276" font-size="11.5" fill="#17212b">Head Muon + Spike ZClip</text>
+<rect x="736.95" y="266" width="38.23" height="12" rx="2.5" fill="#b45309"/>
+<text x="934" y="276" font-size="11.5" fill="#984608" font-weight="600" text-anchor="end" class="n">+0.00084</text>
+<text x="534" y="297" font-size="11.5" fill="#17212b">Split K/V + Stream Balance</text>
+<path d="M775.18,278 L775.18,287" fill="none" stroke="#aeb8c3" stroke-width="1" stroke-dasharray="2.5 2"/>
+<rect x="775.18" y="287" width="64.11" height="12" rx="2.5" fill="#b45309"/>
+<text x="934" y="297" font-size="11.5" fill="#984608" font-weight="600" text-anchor="end" class="n">+0.00141</text>
+<text x="534" y="318" font-size="11.5" fill="#17212b">SemBank + Engram Guard</text>
+<path d="M839.29,299 L839.29,308" fill="none" stroke="#aeb8c3" stroke-width="1" stroke-dasharray="2.5 2"/>
+<rect x="839.29" y="308" width="25.02" height="12" rx="2.5" fill="#b45309"/>
+<text x="934" y="318" font-size="11.5" fill="#984608" font-weight="600" text-anchor="end" class="n">+0.00055</text>
+<text x="534" y="340" font-size="11.5" fill="#17212b" font-weight="600">Additive sum (expected)</text>
+<rect x="736.95" y="330" width="127.36" height="12" rx="2.5" fill="#c8323c"/>
+<text x="934" y="340" font-size="11.5" fill="#c8323c" font-weight="700" text-anchor="end" class="n">+0.00280</text>
+<rect x="528" y="349" width="412" height="22" rx="4" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
+<text x="534" y="364" font-size="11.5" fill="#0c7450" font-weight="700">Kora v3.0-E (combined)</text>
+<rect x="707.74" y="354" width="29.21" height="12" rx="2.5" fill="#13865b"/>
+<text x="744.95" y="364" font-size="11" fill="#0c7450" font-weight="700" class="n">−0.00344 synergy</text>
+<text x="934" y="364" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.00064</text>
+<rect x="530" y="398" width="132" height="54" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1"/>
+<text x="596" y="413" font-size="11" fill="#3b4855" font-weight="600" text-anchor="middle">Late-Tail Erosion</text>
+<text x="596" y="431" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">+0.0044 → 0.0000</text>
+<text x="596" y="445" font-size="11" fill="#4e5e70" text-anchor="middle">zero erosion (2/2)</text>
+<rect x="668" y="398" width="132" height="54" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1"/>
+<text x="734" y="413" font-size="11" fill="#3b4855" font-weight="600" text-anchor="middle">SemBank Active Keys</text>
+<text x="734" y="431" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">22.4 → 63.8 / 64</text>
+<text x="734" y="445" font-size="11" fill="#4e5e70" text-anchor="middle">64/64 peak (12/12)</text>
+<rect x="806" y="398" width="132" height="54" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1"/>
+<text x="872" y="413" font-size="11" fill="#3b4855" font-weight="600" text-anchor="middle">L10 Ceiling Saturation</text>
+<text x="872" y="431" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">100% → 0%</text>
+<text x="872" y="445" font-size="11" fill="#4e5e70" text-anchor="middle">stream-0 write</text>
+<rect x="40" y="486" width="452" height="250" rx="5" fill="#e9eef4"/>
+<text x="476" y="510" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">v3.0-E vs v2.7 · p = 1.000</text>
+<text x="56" y="510" font-size="14" fill="#17212b" font-weight="600">Pooled Two-Seed Domain Gains</text>
+<rect x="54" y="522" width="424" height="200" rx="6" fill="#ffffff"/>
+<text x="66" y="540" font-size="11.5" fill="#4e5e70" font-weight="600">Domain</text>
+<text x="466" y="540" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end">ΔBPB (2-seed pool)</text>
+<path d="M207.45,548 L207.45,690" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="207.45" y="704" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">−0.008</text>
+<path d="M251.09,548 L251.09,690" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M294.73,548 L294.73,690" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<text x="294.73" y="704" font-size="11" fill="#4e5e70" text-anchor="middle" class="n">−0.004</text>
+<path d="M338.36,548 L338.36,690" fill="none" stroke="#e4e9ef" stroke-width="1"/>
+<path d="M382,548 L382,690" fill="none" stroke="#aeb8c3" stroke-width="1.3"/>
+<text x="382" y="704" font-size="11" fill="#3b4855" font-weight="600" text-anchor="middle" class="n">0</text>
+<path d="M190,690 L382,690" fill="none" stroke="#aeb8c3" stroke-width="1.1"/>
+<text x="66" y="704" font-size="11" fill="#0c7450" font-weight="600">← better (lower)</text>
+<text x="66" y="564" font-size="11.5" fill="#0c7450" font-weight="700">OOD Wiki (114/124)</text>
+<rect x="206.03" y="553.5" width="175.97" height="13" rx="3" fill="#13865b"/>
+<text x="466" y="564" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.00807 BPB</text>
+<text x="66" y="587" font-size="11.5" fill="#17212b" font-weight="600">Rare Tokens Mix</text>
+<rect x="273.15" y="576.5" width="108.85" height="13" rx="3" fill="#13865b"/>
+<text x="466" y="587" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="n">−0.00499 BPB</text>
+<text x="66" y="610" font-size="11.5" fill="#17212b" font-weight="600">Code</text>
+<rect x="284.55" y="599.5" width="97.45" height="13" rx="3" fill="#1d74c6"/>
+<text x="466" y="610" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="n">−0.00447 BPB</text>
+<text x="66" y="633" font-size="11.5" fill="#17212b" font-weight="600">English</text>
+<rect x="298.15" y="622.5" width="83.85" height="13" rx="3" fill="#1d74c6"/>
+<text x="466" y="633" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="n">−0.00384 BPB</text>
+<rect x="60" y="641" width="412" height="22" rx="4" fill="#e9f6f0" stroke="#13865b" stroke-width="1"/>
+<text x="66" y="656" font-size="11.5" fill="#0c7450" font-weight="700">Mix (45/30/25)</text>
+<rect x="305.19" y="645.5" width="76.81" height="13" rx="3" fill="#13865b"/>
+<text x="466" y="656" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.00352 BPB</text>
+<text x="66" y="679" font-size="11.5" fill="#17212b" font-weight="600">Cosmopedia</text>
+<rect x="332.96" y="668.5" width="49.04" height="13" rx="3" fill="#1d74c6"/>
+<text x="466" y="679" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="n">−0.00225 BPB</text>
+<rect x="508" y="486" width="452" height="250" rx="5" fill="#e9eef4"/>
+<text x="944" y="510" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">no Python/GPU inference</text>
+<text x="524" y="510" font-size="14" fill="#17212b" font-weight="600">Local GPU &amp; Native CPU Engines</text>
+<rect x="522" y="522" width="424" height="118" rx="6" fill="#ffffff"/>
+<text x="534" y="540" font-size="12" fill="#17212b" font-weight="700">RX 7900 XTX Training (103.8M / A56.6M)</text>
+<rect x="816.87" y="525" width="119.13" height="22" rx="11" fill="#edf4fc"/>
+<text x="876.43" y="540" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="middle">+40.8% vs Pass 3</text>
+<text x="534" y="563" font-size="11" fill="#3b4855" font-weight="500">ROCm Pass 2</text>
+<rect x="670" y="554" width="120" height="10" rx="2.5" fill="#e9eef4"/>
+<rect x="670" y="554" width="60.42" height="10" rx="2.5" fill="#8a97a5"/>
+<text x="936" y="563" font-size="11" fill="#3b4855" font-weight="500" text-anchor="end" class="n">50.4K tok/s</text>
+<text x="534" y="579.5" font-size="11" fill="#3b4855" font-weight="500">ROCm Pass 3</text>
+<rect x="670" y="570.5" width="120" height="10" rx="2.5" fill="#e9eef4"/>
+<rect x="670" y="570.5" width="81.22" height="10" rx="2.5" fill="#4a90d6"/>
+<text x="936" y="579.5" font-size="11" fill="#3b4855" font-weight="500" text-anchor="end" class="n">67.7K tok/s</text>
+<text x="534" y="596" font-size="11" fill="#3b4855" font-weight="500">Pass 4 Strict</text>
+<rect x="670" y="587" width="120" height="10" rx="2.5" fill="#e9eef4"/>
+<rect x="670" y="587" width="87.18" height="10" rx="2.5" fill="#4a90d6"/>
+<text x="936" y="596" font-size="11" fill="#3b4855" font-weight="500" text-anchor="end" class="n">72.6K tok/s</text>
+<text x="534" y="612.5" font-size="11" fill="#3b4855" font-weight="500">Pass 4 Aligned</text>
+<rect x="670" y="603.5" width="120" height="10" rx="2.5" fill="#e9eef4"/>
+<rect x="670" y="603.5" width="108.81" height="10" rx="2.5" fill="#1d74c6"/>
+<text x="936" y="612.5" font-size="11" fill="#3b4855" font-weight="500" text-anchor="end" class="n">90.7K tok/s</text>
+<rect x="528" y="617" width="412" height="16" rx="3.5" fill="#e9f6f0"/>
+<text x="534" y="629" font-size="11" fill="#0c7450" font-weight="700">Pass 4 Turbo graph4</text>
+<rect x="670" y="620" width="120" height="10" rx="2.5" fill="#e9eef4"/>
+<rect x="670" y="620" width="114.36" height="10" rx="2.5" fill="#13865b"/>
+<text x="936" y="629" font-size="11" fill="#0c7450" font-weight="700" text-anchor="end" class="n">95.3K (+89% vs Pass 2)</text>
+<rect x="522" y="648" width="424" height="74" rx="6" fill="#ffffff"/>
+<text x="534" y="666" font-size="12" fill="#17212b" font-weight="700">Native Rust CPU (AVX-512 · Q4_0)</text>
+<rect x="851.12" y="651" width="84.88" height="22" rx="11" fill="#e9f6f0"/>
+<text x="893.56" y="666" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">kora-rs-v27</text>
+<text x="534" y="692" font-size="11.5" fill="#0c7450" font-weight="700">103M Pilot</text>
+<rect x="644" y="682" width="120" height="12" rx="3" fill="#e9eef4"/>
+<rect x="644" y="682" width="113.43" height="12" rx="3" fill="#13865b"/>
+<rect x="644" y="682" width="87.89" height="12" rx="3" fill="#1d74c6"/>
+<path d="M731.89,682 L731.89,694" fill="none" stroke="#ffffff" stroke-width="1.5"/>
+<text x="936" y="692" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">B1 4,248 · B16 5,482 tok/s</text>
+<text x="534" y="713" font-size="11.5" fill="#3b4855" font-weight="600">510M Synthetic</text>
+<rect x="644" y="703" width="120" height="12" rx="3" fill="#e9eef4"/>
+<rect x="644" y="703" width="41.88" height="12" rx="3" fill="#8a97a5"/>
+<text x="936" y="713" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">B1 2,024 tok/s · zero Python</text>
+</svg>
