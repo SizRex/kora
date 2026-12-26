@@ -9,7 +9,7 @@ Most design notes were written before their ideas were trained, so their project
 | Document | What it covers |
 |---|---|
 | [Audit follow-up](AUDIT_RESOLUTION.md) | All 55 findings, changes and checks still requiring hardware or a release |
-| [Research log](RESEARCH_LOG.md) | Waves 1–12 & 14 ablation summary (`v2 → v3.0`), ROCm Pass 4, `kora-rs-v27`, `510M`, paired 95% intervals and negative results (Wave 13 in progress) |
+| [Research log](RESEARCH_LOG.md) | Waves 1–14 ablation summary (`v2 → v3.0`), `1 GiB unique` B200 Chinchilla tournament, ROCm Pass 4 (`V27` + `V30-E`), `kora-rs-v27`, `510M` Pass 5c live H100/B200 qualification, paired 95% intervals and negative results |
 | [Wave 14 final report](kora_v30_wave14_final_report.md) | Complete Kora v3.0 two-seed (`4829` + `9059`) report, factorial synergy dissection, exact McNemar tests, failure autopsies and `Kora v3.0-E` `Q4_0` drop-in parity |
 | [Statistical replay](../benchmarks/README.md) | CPU reproduction of document intervals, conditional contrasts and SWA selection sensitivity |
 | [Source records](../benchmarks/README.md#source-provenance) | Historical lab fingerprints and the independently checked public inventory |
@@ -51,8 +51,8 @@ Related notes elsewhere in the repository:
 - [`kora_v30/`](../kora_v30/README.md): Wave 14 (`Kora v3.0`), two-seed `E1–E5` / `V1–V5` suite and `15/15` Stage-0 CPU audit.
 - [`kora_v28/`](../kora_v28/): Wave 12, hinged tangential SIGReg (`SR1–SR3`) and CPU audit.
 - [`kora_rs_v27/`](../kora_rs_v27/README.md): Phase 2 pure-Rust AVX-512/AVX2 Sparse-MoE inference engine (`103M` & `510M-A160M`), native BPE, `KoraFlash --spec`, and OpenAI HTTP/SSE server.
-- [`kora_510m_prod/`](../kora_510m_prod/README_510M.md): `510M-A160M` Blackwell (`sm_120`) flagship pretrainer defaulting to `Kora v3.0-E` training dynamics (`28/28` CPU PASS).
-- [`kora_510m_posttrain/`](../kora_510m_posttrain/README_POSTTRAIN.md): Flagship post-training pipeline (Stage 2 `KoraFlash` MTP, Stage 3 SFT, Stage 4 Dr.GRPO RLVR, evaluation and sandbox; `9/9` CPU PASS).
+- [`kora_510m_prod/`](../kora_510m_prod/README_510M.md): `510M-A160M` Hopper/Blackwell (`sm_90`/`sm_100`/`sm_120`) Pass 5c flagship pretrainer (`35/35` CPU PASS; `326.8K` B200 / `190.5K` H100 WSD tok/s verified live).
+- [`kora_510m_posttrain/`](../kora_510m_posttrain/README_POSTTRAIN.md): Flagship post-training pipeline (Stage 2 `KoraFlash` MTP, Stage 3 SFT, Stage 4 Dr.GRPO RLVR, evaluation and `libseccomp2`/Windows Job sandbox; `9/9` CPU PASS + live H100 Stage 2–4 & seccomp verified).
 - [`kora_v27/`](../kora_v27/README.md): the Kora v2.6 and v2.7 package, with arms, runners and reproduction steps.
 - [ROCm Pass 3](../kora_v27/rocm_pass3/README_ROCM_PASS3.md): the RX 7900 XTX training engine, its paired speedups, parity checks and driver-safety limits.
 - [`kora_v25/`](../kora_v25/README.md): the Kora v2.5 arena and Blackwell training kernels.
