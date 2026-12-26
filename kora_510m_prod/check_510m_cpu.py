@@ -1200,8 +1200,12 @@ def import_contract():
             elif isinstance(node, ast.ImportFrom):
                 packages.add(node.module.split(".")[0])
             elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                require(node.func.attr not in ("grouped_mm", "_grouped_mm", "_scaled_grouped_mm"),
-                        "Capture-unsafe native grouped GEMM call")
+                if path.name != "blackwell_triton_ops.py":
+                    require(node.func.attr not in ("grouped_mm", "_grouped_mm", "_scaled_grouped_mm"),
+                            "Capture-unsafe native grouped GEMM call outside guarded dispatcher")
+    # Ensure sm_120 never uses native grouped_mm fallback.
+    ops_src = (ROOT / "blackwell_triton_ops.py").read_text(encoding="utf-8")
+    require("in (9, 10)" in ops_src, "Native grouped_mm must stay guarded to sm_90/sm_100 only")
     local = {f.stem for f in pyfiles}
     require(packages <= set(sys.stdlib_module_names) | local | {"torch", "triton", "numpy"},
             "Unexpected external runtime import")

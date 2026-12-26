@@ -221,7 +221,7 @@ def _copydoc_fwd_pass1_kernel(
         same = (x_q[:, None] == p1_k[None, :]) & p1_valid[None, :]
         two = same & (prev_q[:, None] == p2_k[None, :]) & (p2_k[None, :] != MISSING_ID)
 
-        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * gamma
+        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * gamma
         s0_tile += b1 * same.to(tl.float32) + b2 * two.to(tl.float32)
         if HAS_DUAL:
             dist = tl.maximum(offs_m[:, None] - offs_n[None, :], 0).to(tl.float32)
@@ -404,7 +404,7 @@ def _copydoc_fwd_pass2_kernel(
         same = (x_q[:, None] == p1_k[None, :]) & p1_valid[None, :]
         two = same & (prev_q[:, None] == p2_k[None, :]) & (p2_k[None, :] != MISSING_ID)
 
-        s1_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * gamma
+        s1_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * gamma
         s1_tile += b1 * same.to(tl.float32) + b2 * two.to(tl.float32)
         if HAS_DUAL:
             dist = tl.maximum(offs_m[:, None] - offs_n[None, :], 0).to(tl.float32)
@@ -432,7 +432,7 @@ def _copydoc_fwd_pass2_kernel(
             same_p = (x_qp[:, None] == p1_kp[None, :]) & p1_kp_valid[None, :]
             two_p = same_p & (prev_qp[:, None] == p2_kp[None, :]) & (p2_kp[None, :] != MISSING_ID)
 
-            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="ieee") * gamma
+            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="tf32") * gamma
             s0_prev += b1 * same_p.to(tl.float32) + b2 * two_p.to(tl.float32)
             if HAS_DUAL:
                 s0_prev += rec_qp[:, None] * log_dist + self_qp[:, None] * is_self
@@ -465,7 +465,7 @@ def _copydoc_fwd_pass2_kernel(
         alpha_s = tl.where(has_prev, tl.exp(tl.where(has_prev, m_i - m_new, 0.0)), 0.0)
         p_tile = tl.where(legal, tl.exp(tl.where(legal, s1_tile - m_new[:, None], -1e9)), 0.0)
         l_i = l_i * alpha_s + tl.sum(p_tile, axis=1)
-        acc_v = acc_v * alpha_s[:, None] + tl.dot(p_tile, v_tile, input_precision="ieee")
+        acc_v = acc_v * alpha_s[:, None] + tl.dot(p_tile, v_tile, input_precision="tf32")
         if HAS_Y:
             match_y = legal & (src_k[None, :] == y_q[:, None])
             acc_mass = acc_mass * alpha_s + tl.sum(tl.where(match_y, p_tile, 0.0), axis=1)
@@ -673,7 +673,7 @@ def _copydoc_bwd_dq_kernel(
         same = (x_q[:, None] == p1_k[None, :]) & p1_valid[None, :]
         two = same & (prev_q[:, None] == p2_k[None, :]) & (p2_k[None, :] != MISSING_ID)
 
-        s1_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * gamma
+        s1_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * gamma
         s1_tile += b1 * same.to(tl.float32) + b2 * two.to(tl.float32)
         if HAS_DUAL:
             dist = tl.maximum(offs_m[:, None] - offs_n[None, :], 0).to(tl.float32)
@@ -700,7 +700,7 @@ def _copydoc_bwd_dq_kernel(
             same_p = (x_qp[:, None] == p1_kp[None, :]) & p1_kp_valid[None, :]
             two_p = same_p & (prev_qp[:, None] == p2_kp[None, :]) & (p2_kp[None, :] != MISSING_ID)
 
-            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="ieee") * gamma
+            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="tf32") * gamma
             s0_prev += b1 * same_p.to(tl.float32) + b2 * two_p.to(tl.float32)
             if HAS_DUAL:
                 s0_prev += rec_qp[:, None] * log_dist + self_qp[:, None] * is_self
@@ -717,7 +717,7 @@ def _copydoc_bwd_dq_kernel(
             s1_tile = s1_tile + credit_h * local_w
 
         alpha = tl.where(legal, tl.exp(tl.where(legal, s1_tile - l1_safe[:, None], -1e9)), 0.0)
-        da = tl.dot(g_ctx_tile, tl.trans(v_tile), input_precision="ieee")
+        da = tl.dot(g_ctx_tile, tl.trans(v_tile), input_precision="tf32")
         if HAS_Y:
             match_y = legal & (src_k[None, :] == y_q[:, None])
             da = da + tl.where(match_y, g_mass_q[:, None], 0.0)
@@ -727,7 +727,7 @@ def _copydoc_bwd_dq_kernel(
         is_max = tl.where(is_unique, offs_n[None, :] == argmax_q[:, None], legal & (s1_tile == peak_q[:, None]))
         ds1 = ds1 + tl.where(legal & is_max, peak_grad_unit[:, None], 0.0)
 
-        acc_dq = acc_dq + tl.dot(ds1, k_tile, input_precision="ieee")
+        acc_dq = acc_dq + tl.dot(ds1, k_tile, input_precision="tf32")
         acc_db1 = acc_db1 + tl.sum(tl.where(same, ds1, 0.0))
         acc_db2 = acc_db2 + tl.sum(tl.where(two, ds1, 0.0))
         if HAS_DUAL:
@@ -740,7 +740,7 @@ def _copydoc_bwd_dq_kernel(
             d_diag = n_q[:, None] * d_ratio
             w_a = diag * d_diag
             acc_d0 = acc_d0 + tl.sum(w_a, axis=1)
-            acc_dq_prev = acc_dq_prev + tl.dot(w_a, kp_tile, input_precision="ieee")
+            acc_dq_prev = acc_dq_prev + tl.dot(w_a, kp_tile, input_precision="tf32")
             acc_db1 = acc_db1 + tl.sum(tl.where(same_p, w_a, 0.0))
             acc_db2 = acc_db2 + tl.sum(tl.where(two_p, w_a, 0.0))
             if HAS_DUAL:
@@ -880,7 +880,7 @@ def _copydoc_bwd_termb_dq_kernel(
         same = (x_q[:, None] == p1_k[None, :]) & p1_valid[None, :]
         two = same & (prev_q[:, None] == p2_k[None, :]) & (p2_k[None, :] != MISSING_ID)
 
-        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * gamma
+        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * gamma
         s0_tile += b1 * same.to(tl.float32) + b2 * two.to(tl.float32)
         if HAS_DUAL:
             dist = tl.maximum(offs_m[:, None] - offs_n[None, :], 0).to(tl.float32)
@@ -890,7 +890,7 @@ def _copydoc_bwd_termb_dq_kernel(
 
         raw = tl.where(legal, tl.exp(tl.where(legal, s0_tile - l0_safe[:, None], -1e9)), 0.0)
         w_b = -d0_q[:, None] * raw
-        acc_dq = acc_dq + tl.dot(w_b, k_tile, input_precision="ieee")
+        acc_dq = acc_dq + tl.dot(w_b, k_tile, input_precision="tf32")
         acc_db1 = acc_db1 + tl.sum(tl.where(same, w_b, 0.0))
         acc_db2 = acc_db2 + tl.sum(tl.where(two, w_b, 0.0))
         if HAS_DUAL:
@@ -1058,7 +1058,7 @@ def _copydoc_bwd_dkdv_fused_kernel(
         same = (x_q[:, None] == p1_k[None, :]) & p1_valid[None, :]
         two = same & (prev_q[:, None] == p2_k[None, :]) & (p2_k[None, :] != MISSING_ID)
 
-        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * gamma
+        s0_tile = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * gamma
         s0_tile += b1 * same.to(tl.float32) + b2 * two.to(tl.float32)
         if HAS_DUAL:
             dist = tl.maximum(offs_m[:, None] - offs_n[None, :], 0).to(tl.float32)
@@ -1088,7 +1088,7 @@ def _copydoc_bwd_dkdv_fused_kernel(
             )
             same_p = (x_qp[:, None] == p1_kp[None, :]) & p1_kp_valid[None, :]
             two_p = same_p & (prev_qp[:, None] == p2_kp[None, :]) & (p2_kp[None, :] != MISSING_ID)
-            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="ieee") * gamma
+            s0_prev = tl.dot(q_prev_tile, tl.trans(kp_tile), input_precision="tf32") * gamma
             s0_prev += b1 * same_p.to(tl.float32) + b2 * two_p.to(tl.float32)
             if HAS_DUAL:
                 rec_qp = tl.load(rec_ptr + pid_bh * stride_r_bh + offs_m_prev * stride_r_t, mask=mask_m, other=0.0).to(tl.float32)
@@ -1109,9 +1109,9 @@ def _copydoc_bwd_dkdv_fused_kernel(
             s1_tile = s0_tile
 
         alpha = tl.where(legal, tl.exp(tl.where(legal, s1_tile - l1_safe[:, None], -1e9)), 0.0)
-        acc_dv = acc_dv + tl.dot(tl.trans(alpha), g_ctx_tile, input_precision="ieee")
+        acc_dv = acc_dv + tl.dot(tl.trans(alpha), g_ctx_tile, input_precision="tf32")
 
-        da = tl.dot(g_ctx_tile, tl.trans(v_tile), input_precision="ieee")
+        da = tl.dot(g_ctx_tile, tl.trans(v_tile), input_precision="tf32")
         if HAS_Y:
             match_y = legal & (src_k[None, :] == y_q[:, None])
             da = da + tl.where(match_y, g_mass_q[:, None], 0.0)
@@ -1126,13 +1126,13 @@ def _copydoc_bwd_dkdv_fused_kernel(
             d0_q = tl.load(D0_ptr + l_off, mask=mask_m, other=0.0).to(tl.float32)
             raw = tl.where(legal, tl.exp(tl.where(legal, s0_tile - l0_safe[:, None], -1e9)), 0.0)
             ds_combined = ds1 - d0_q[:, None] * raw
-            acc_dk = acc_dk + tl.dot(tl.trans(ds_combined), q_tile, input_precision="ieee")
+            acc_dk = acc_dk + tl.dot(tl.trans(ds_combined), q_tile, input_precision="tf32")
 
             d_ratio = tl.where(a_loc, ds1 * credit_h / (1.0 + ratio), 0.0) + tl.where(hit, lift_term_q[:, None], 0.0)
             w_a = diag * (n_q[:, None] * d_ratio)
-            acc_dk_prev = acc_dk_prev + tl.dot(tl.trans(w_a), q_prev_tile, input_precision="ieee")
+            acc_dk_prev = acc_dk_prev + tl.dot(tl.trans(w_a), q_prev_tile, input_precision="tf32")
         else:
-            acc_dk = acc_dk + tl.dot(tl.trans(ds1), q_tile, input_precision="ieee")
+            acc_dk = acc_dk + tl.dot(tl.trans(ds1), q_tile, input_precision="tf32")
 
     dv_ptrs = dV_ptr + pid_bh * stride_v_bh + offs_n[:, None] * stride_v_t + offs_dv[None, :] * stride_v_d
     tl.store(dv_ptrs, acc_dv, mask=mask_n[:, None])

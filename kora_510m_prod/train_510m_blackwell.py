@@ -743,10 +743,12 @@ def main(argv=None):
     if device.type == "cuda":
         if not torch.cuda.is_available():
             raise RuntimeError("CUDA is unavailable. Use --dry-run-budget for CPU-only planning.")
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
         if args.blackwell_triton and not (ops.HAS_TRITON and flash.HAS_TRITON):
             raise RuntimeError("Missing Triton for --blackwell-triton")
-        if args.blackwell_triton and torch.cuda.get_device_capability() != (12, 0):
-            raise RuntimeError("Blackwell kernels are targeted at sm_120")
+        if args.blackwell_triton and torch.cuda.get_device_capability() < (8, 0):
+            raise RuntimeError("Triton BF16 kernels require sm_80 or newer (A100/H100/B200/G4)")
     stop = [False]
 
     def request_stop(*_):

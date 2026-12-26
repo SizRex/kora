@@ -607,7 +607,7 @@ class _Canon(torch.autograd.Function):
         m, t, d = rel.numel(), x.size(1), x.size(2)
         ctx.fast = HAS_TRITON and x.is_cuda and m > 0
         if ctx.fast:
-            y = torch.empty_like(x, dtype=torch.promote_types(x.dtype, weight.dtype))
+            y = torch.empty_like(x)
             _canon_fwd[(triton.cdiv(m, 16), triton.cdiv(d, 128))](x, weight, rel, y, m, t, d, 16, 128)
             return y
         hist = F.pad(x, (0, 0, 3, 0))
@@ -785,6 +785,26 @@ def _quantize(x, rowwise):
     return q.contiguous(), scale.contiguous()
 
 
+_COMPILED_RELU2 = None
+
+
+def _relu2_fast(z):
+    global _COMPILED_RELU2
+    if _COMPILED_RELU2 is None:
+        _COMPILED_RELU2 = torch.compile(
+            lambda t: F.relu(t).square(), dynamic=False, options={"triton.cudagraphs": False}
+        )
+    return _COMPILED_RELU2(z)
+
+
+def _supports_native_grouped_mm(device):
+    if not hasattr(F, "grouped_mm") or device.type != "cuda":
+        return False
+    # Native CUTLASS/cuBLASLt grouped_mm fast path is capture-safe on Hopper (sm_90) and Blackwell B-series (sm_100);
+    # sm_120 (RTX PRO 6000) stays on device-side Triton _RaggedLinear to avoid PyTorch D2H fallback.
+    return torch.cuda.get_device_capability(device)[0] in (9, 10)
+
+
 def grouped_relu2(rows, counts, up, down):
     """Two device-side ragged linear maps on contiguous expert-sorted rows."""
     if not HAS_TRITON or not rows.is_cuda:
@@ -792,8 +812,16 @@ def grouped_relu2(rows, counts, up, down):
     if up.shape != down.transpose(1, 2).shape or len(up) != counts.numel():
         raise ValueError("Invalid grouped ReLU-squared layout")
     ends = counts.cumsum(0, dtype=torch.int32)
+    if _supports_native_grouped_mm(rows.device):
+        with torch.autocast("cuda", enabled=False):
+            r = rows.contiguous()
+            dt = r.dtype
+            # Native grouped_mm expects (M, K) @ (E, K, N); transpose(1, 2) is zero-copy column-major.
+            h = F.grouped_mm(r, up.transpose(1, 2), offs=ends, out_dtype=dt)
+            h = _relu2_fast(h)
+            return F.grouped_mm(h, down.transpose(1, 2), offs=ends, out_dtype=dt)
     tiles = _tile_ends(counts)
     with torch.autocast("cuda", enabled=False):
         a = _RaggedLinear.apply(rows.contiguous(), up.contiguous(), ends, tiles, False)
-        return _RaggedLinear.apply(F.relu(a).square(), down.contiguous(), ends, tiles, False)
+        return _RaggedLinear.apply(_relu2_fast(a), down.contiguous(), ends, tiles, False)
 

@@ -103,6 +103,126 @@ def rotate(x, rope):
     return torch.cat((u*co - v*si, a[..., n:], v*co + u*si, b[..., n:]), -1).to(x.dtype)
 
 
+@lru_cache(maxsize=1)
+def _compiled_ops():
+    opts = {"triton.cudagraphs": False}
+
+    def _qkv_prep(q, k, v, qn_w, kn_w, rope, value0, value_logits):
+        q_n = F.rms_norm(q.float(), (q.size(-1),), qn_w.float(), EPS).to(v.dtype)
+        k_n = F.rms_norm(k.float(), (k.size(-1),), kn_w.float(), EPS).to(v.dtype)
+        co, si = rope
+        qa, qb = q_n.chunk(2, -1)
+        n = qa.size(-1)//2
+        q_rot = torch.cat((qa[..., :n]*co - qb[..., :n]*si, qa[..., n:],
+                           qb[..., :n]*co + qa[..., :n]*si, qb[..., n:]), -1).to(v.dtype).transpose(1, 2)
+        ka, kb = k_n.chunk(2, -1)
+        k_rot = torch.cat((ka[..., :n]*co - kb[..., :n]*si, ka[..., n:],
+                           kb[..., :n]*co + ka[..., :n]*si, kb[..., n:]), -1).to(v.dtype).transpose(1, 2)
+        v_t = v.transpose(1, 2)
+        if value0 is None:
+            return q_rot, k_rot, v_t, v_t
+        mix = value_logits.sigmoid().to(v.dtype).view(1, -1, 1, 1)
+        return q_rot, k_rot, torch.lerp(v_t, value0, mix), value0
+
+    def _relu2(z):
+        return F.relu(z).square()
+
+    def _gate_mul(a, g):
+        return a * g.sigmoid().unsqueeze(-1)
+
+    def _depth_route(h, anchors, query, identity_logit, log_k):
+        b, t, k, d = anchors.shape
+        score = F.linear(anchors, query[None]).squeeze(-1)
+        null = (identity_logit + log_k).expand(b, t, 1)
+        weight = torch.cat((null, score), -1).softmax(-1)
+        read = torch.bmm(weight[..., 1:].reshape(-1, 1, k), anchors.reshape(-1, k, d))
+        scale = (h.square().mean(-1, keepdim=True) + EPS).sqrt()
+        return h*weight[..., :1] + scale*read.reshape(b, t, d)
+
+    def _route_combine(probs, values):
+        return 2*(probs[..., None]*values.float()).sum(1)
+
+    def _sem_select_scores(a, b, k1, k2, u, log_tau, b1, b2, side, sem_lambda):
+        tau = log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
+        left = torch.bmm(a, F.normalize(k1, dim=-1).mT)*tau
+        right = torch.bmm(b, F.normalize(k2, dim=-1).mT)*tau
+        code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
+        term = torch.bmm(code, F.normalize(u, dim=-1).mT)
+        term = term - term.mean(-1, keepdim=True)
+        count = min(side, 8)
+        with torch.no_grad():
+            av, ai = (left + b1[:, None]).topk(count)
+            bv, bi = (right + b2[:, None]).topk(count)
+            score, pair = (av[..., :, None] + bv[..., None, :]).flatten(-2).topk(8)
+            i = ai.gather(-1, pair//count)
+            j = bi.gather(-1, pair % count)
+            order = (score + sem_lambda*term.gather(-1, i ^ j)).topk(4).indices
+            i, j = i.gather(-1, order), j.gather(-1, order)
+        raw = left.gather(-1, i) + right.gather(-1, j) + sem_lambda*term.gather(-1, i ^ j)
+        return i, j, raw.softmax(-1)
+
+    def _rms_norm_bf16(h, w):
+        return F.rms_norm(h.float(), (h.size(-1),), w.float(), EPS).to(torch.bfloat16)
+
+    def _route_top2(rows, router_w, bias, valid):
+        logits = F.linear(rows.float(), router_w.float())
+        ranked = logits.detach() + bias
+        first = ranked.argmax(-1, keepdim=True)
+        second = ranked.scatter(1, first, -torch.inf).argmax(-1, keepdim=True)
+        ids = torch.cat((first, second), 1)
+        probs = logits.gather(1, ids).softmax(-1)
+        valid_routes = valid.reshape(-1, 1).expand_as(ids).flatten().float()
+        counts = torch.zeros_like(bias).scatter_add_(0, ids.flatten(), valid_routes)
+        return ids, probs, counts
+
+    def _stream_mix(streams):
+        x0, x1 = streams.unbind(-2)
+        return 0.6*x0 + 0.4*x1
+
+    def _stream_update(streams, h, before):
+        return streams + (h - before).unsqueeze(-2)
+
+    def _engram_ids(a, b, x, bi, tri):
+        out = []
+        for i, size in enumerate((bi, tri)):
+            sequence = (b, x) if i == 0 else (a, b, x)
+            ids = [hash_ngram((a, x) if j == 3 else sequence, size, *salts) + j*size
+                   for j, salts in enumerate(HASHES[i])]
+            out.append(torch.stack(ids, -1))
+        return out[0], out[1]
+
+    depth_by_k = {}
+
+    def _depth_route_dispatch(h, anchors, query, identity_logit):
+        k = int(anchors.size(2))
+        fn = depth_by_k.get(k)
+        if fn is None:
+            lk = math.log(k)
+            def _make(log_k_const):
+                return torch.compile(
+                    lambda hh, aa, qq, ii: _depth_route(hh, aa, qq, ii, log_k_const),
+                    dynamic=False,
+                    options=opts,
+                )
+            fn = _make(lk)
+            depth_by_k[k] = fn
+        return fn(h, anchors, query, identity_logit)
+
+    return (
+        torch.compile(_qkv_prep, dynamic=False, options=opts),
+        torch.compile(_relu2, dynamic=False, options=opts),
+        torch.compile(_gate_mul, dynamic=False, options=opts),
+        _depth_route_dispatch,
+        torch.compile(_route_combine, dynamic=False, options=opts),
+        torch.compile(_sem_select_scores, dynamic=False, options=opts),
+        torch.compile(_rms_norm_bf16, dynamic=False, options=opts),
+        torch.compile(_route_top2, dynamic=False, options=opts),
+        torch.compile(_stream_mix, dynamic=False, options=opts),
+        torch.compile(_stream_update, dynamic=False, options=opts),
+        torch.compile(_engram_ids, dynamic=False, options=opts),
+    )
+
+
 class MHC2(nn.Module):
     def __init__(self, c):
         super().__init__()
@@ -157,6 +277,8 @@ class DepthRoute(nn.Module):
 
     def forward(self, h, anchors):
         with torch.autocast(h.device.type, enabled=False):
+            if h.is_cuda and ops.HAS_TRITON:
+                return _compiled_ops()[3](h, anchors, self.query, self.identity_logit)
             b, t, k, d = anchors.shape
             score = F.linear(anchors, self.query[None]).squeeze(-1)
             null = (self.identity_logit + math.log(k)).expand(b, t, 1)
@@ -189,12 +311,16 @@ class SkipHashEngram(nn.Module):
         self.register_buffer("drop_buf", torch.tensor(c.dropout), persistent=False)
 
     def forward(self, a, b, x):
-        features = []
-        for i, size in enumerate((self.c.bi, self.c.tri)):
-            sequence = (b, x) if i == 0 else (a, b, x)
-            ids = [hash_ngram((a, x) if j == 3 else sequence, size, *salts) + j*size
-                   for j, salts in enumerate(HASHES[i])]
-            features.append(self.tables[i](torch.stack(ids, -1)).flatten(-2))
+        if x.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton:
+            id0, id1 = _compiled_ops()[10](a, b, x, self.c.bi, self.c.tri)
+            features = [self.tables[0](id0).flatten(-2), self.tables[1](id1).flatten(-2)]
+        else:
+            features = []
+            for i, size in enumerate((self.c.bi, self.c.tri)):
+                sequence = (b, x) if i == 0 else (a, b, x)
+                ids = [hash_ngram((a, x) if j == 3 else sequence, size, *salts) + j*size
+                       for j, salts in enumerate(HASHES[i])]
+                features.append(self.tables[i](torch.stack(ids, -1)).flatten(-2))
         out = torch.cat(features, -1)
         if self.training:
             out = out * (torch.rand(len(x), 1, 1, device=x.device) >= self.drop_buf)
@@ -274,12 +400,18 @@ class Semantic(nn.Module):
         with torch.autocast(h.device.type, enabled=False):
             z = self.pre(h.float())
             a, b = self.spheres(z)
-            tau = self.log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
-            left = torch.bmm(a, F.normalize(bank.k1, dim=-1).mT)*tau
-            right = torch.bmm(b, F.normalize(bank.k2, dim=-1).mT)*tau
-            code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
-            term = torch.bmm(code, F.normalize(bank.u, dim=-1).mT)
-            i, j, prob = self.select(left, right, term - term.mean(-1, keepdim=True))
+            if h.is_cuda and ops.HAS_TRITON and self.c.blackwell_triton:
+                i, j, prob = _compiled_ops()[5](
+                    a, b, bank.k1, bank.k2, bank.u, self.log_tau, self.b1, self.b2,
+                    self.c.sem_side, self.c.sem_lambda,
+                )
+            else:
+                tau = self.log_tau.clamp(math.log(2.), math.log(32.)).exp()[:, None, None]
+                left = torch.bmm(a, F.normalize(bank.k1, dim=-1).mT)*tau
+                right = torch.bmm(b, F.normalize(bank.k2, dim=-1).mT)*tau
+                code = F.normalize(torch.cat((a[..., :8], b[..., :8]), -1), dim=-1)
+                term = torch.bmm(code, F.normalize(bank.u, dim=-1).mT)
+                i, j, prob = self.select(left, right, term - term.mean(-1, keepdim=True))
             # The auxiliary loss updates only the query matrix at this site.
             query = torch.cat(self.spheres(z.detach()), 0) if collect_sig else None
         values = bank.values(i*self.c.sem_side + j + self.offset)
@@ -346,16 +478,22 @@ class RoutedExperts(nn.Module):
     def forward(self, z, valid):
         rows = z.flatten(0, 1)
         with torch.autocast(z.device.type, enabled=False):
-            logits = self.router(rows.float())
-            ranked = logits.detach() + self.bias
-            first = ranked.argmax(-1, keepdim=True)
-            second = ranked.scatter(1, first, -torch.inf).argmax(-1, keepdim=True)
-            ids = torch.cat((first, second), 1)
-            probs = logits.gather(1, ids).softmax(-1)
-            valid_routes = valid.reshape(-1, 1).expand_as(ids).flatten().float()
-            counts = torch.zeros_like(self.bias).scatter_add_(0, ids.flatten(), valid_routes)
+            if self.fast and z.is_cuda and ops.HAS_TRITON:
+                ids, probs, counts = _compiled_ops()[7](rows, self.router.weight, self.bias, valid)
+            else:
+                logits = self.router(rows.float())
+                ranked = logits.detach() + self.bias
+                first = ranked.argmax(-1, keepdim=True)
+                second = ranked.scatter(1, first, -torch.inf).argmax(-1, keepdim=True)
+                ids = torch.cat((first, second), 1)
+                probs = logits.gather(1, ids).softmax(-1)
+                valid_routes = valid.reshape(-1, 1).expand_as(ids).flatten().float()
+                counts = torch.zeros_like(self.bias).scatter_add_(0, ids.flatten(), valid_routes)
         values = routed_values(rows, ids, self.up, self.down, self.fast)
-        routed = 2*(probs[..., None]*values.float()).sum(1)
+        if self.fast and z.is_cuda and ops.HAS_TRITON:
+            routed = _compiled_ops()[4](probs, values)
+        else:
+            routed = 2*(probs[..., None]*values.float()).sum(1)
         return routed.reshape_as(z), counts
 
 
@@ -377,14 +515,19 @@ class Transformer(nn.Module):
         c = self.c
         q = self.q(z).unflatten(-1, (c.heads, c.head))
         k, v = self.kv(z).unflatten(-1, (2, c.kv, c.head)).unbind(2)
-        q = rotate(self.qn(q.float()).to(v.dtype), rope).transpose(1, 2)
-        k = rotate(self.kn(k.float()).to(v.dtype), rope).transpose(1, 2)
-        v = v.transpose(1, 2)
-        if value0 is None:
-            value0 = v
+        if c.blackwell_triton and z.is_cuda and ops.HAS_TRITON:
+            q, k, v, value0 = _compiled_ops()[0](
+                q, k, v, self.qn.weight, self.kn.weight, rope, value0, value_logits
+            )
         else:
-            mix = value_logits.sigmoid().to(v.dtype).view(1, -1, 1, 1)
-            v = torch.lerp(v, value0, mix)
+            q = rotate(self.qn(q.float()).to(v.dtype), rope).transpose(1, 2)
+            k = rotate(self.kn(k.float()).to(v.dtype), rope).transpose(1, 2)
+            v = v.transpose(1, 2)
+            if value0 is None:
+                value0 = v
+            else:
+                mix = value_logits.sigmoid().to(v.dtype).view(1, -1, 1, 1)
+                v = torch.lerp(v, value0, mix)
         run, mask = layout
         if run == "causal":
             a = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
@@ -397,7 +540,9 @@ class Transformer(nn.Module):
         return a.transpose(1, 2), value0
 
     def mlp(self, z):
-        return self.down(F.relu(self.up(z)).square())
+        u = self.up(z)
+        act = _compiled_ops()[1](u) if (self.c.blackwell_triton and z.is_cuda and ops.HAS_TRITON) else F.relu(u).square()
+        return self.down(act)
 
     def forward(self, h, rope, layout):
         a, _ = self.attention(self.pre(h), rope, layout)
@@ -414,13 +559,17 @@ class Block(Transformer):
         self.experts = RoutedExperts(c) if routed else None
 
     def forward(self, x, rope, layout, rel, valid, value0, value_logits):
+        bf16_fast = self.c.blackwell_triton and x.is_cuda and torch.is_autocast_enabled("cuda")
         h, controls = self.hc[0](x)
-        z = self.canon[0](self.pre(h), rel)
+        pre_h = _compiled_ops()[6](h, self.pre.weight) if (bf16_fast and ops.HAS_TRITON) else self.pre(h)
+        z = self.canon[0](pre_h, rel)
         a, value0 = self.attention(z, rope, layout, value0, value_logits)
-        a = a * self.output_gate(z).sigmoid().unsqueeze(-1)
+        g = self.output_gate(z)
+        a = _compiled_ops()[2](a, g) if (bf16_fast and ops.HAS_TRITON) else a * g.sigmoid().unsqueeze(-1)
         x = self.hc[0].write(x, controls, self.out(a.flatten(2)))
         h, controls = self.hc[1](x)
-        z = self.canon[1](self.post(h), rel)
+        post_h = _compiled_ops()[6](h, self.post.weight) if (bf16_fast and ops.HAS_TRITON) else self.post(h)
+        z = self.canon[1](post_h, rel)
         delta, counts = self.mlp(z), None
         if self.experts is not None:
             routed, counts = self.experts(z, valid)
@@ -594,9 +743,13 @@ class Kora510M(nn.Module):
         anchors, routes, semantic, gates, queries, sig_queries = [], [], [], [], [], []
         collect_sem = (self.training and not self.mtp_only
                        and c.sigreg in ("sem", "both", "e2", "e2_depth"))
+        fast_stream = c.blackwell_triton and x.is_cuda and ops.HAS_TRITON
         for i, block in enumerate(self.layers):
-            x0, x1 = streams.unbind(-2)
-            before = h = 0.6*x0 + 0.4*x1
+            if fast_stream:
+                before = h = _compiled_ops()[8](streams)
+            else:
+                x0, x1 = streams.unbind(-2)
+                before = h = 0.6*x0 + 0.4*x1
             if i % c.depth_stride == 0:
                 anchors.append(F.rms_norm(h.float(), (c.d,), eps=EPS))
                 anchor_bank = torch.stack(anchors, -2)
@@ -615,7 +768,7 @@ class Kora510M(nn.Module):
                     queries.append(q)
                 if collect_sem:
                     sig_queries.append(sq)
-            streams = streams + (h-before).unsqueeze(-2)
+            streams = _compiled_ops()[9](streams, h, before) if fast_stream else streams + (h-before).unsqueeze(-2)
             args = streams, rope, layout, rel, valid, value0, value_logits
             if (c.checkpoint_blocks and torch.is_grad_enabled() and not self.mtp_only
                     and self.emb.weight.requires_grad):
