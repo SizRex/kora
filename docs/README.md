@@ -64,7 +64,7 @@ Open a figure link at full size for dense labels. Each figure lives in [`diagram
 
 | Figure | Shows | Used in |
 |---|---|---|
-| [Kora vs Transformer](diagrams/kora_vs_transformer_light.svg) · [dark](diagrams/kora_vs_transformer_dark.svg) | Kora v2 vs a matched Transformer at 60.31M active parameters and 131.8M tokens | Main README |
+| [Kora vs Transformer](diagrams/kora_vs_transformer_light.svg) · [dark](diagrams/kora_vs_transformer_dark.svg) | Full evolution through Kora v3.0-E (`−11.75%` at `65.83M` RX) alongside the `131.8M` G4 Blackwell matched Transformer ladder (`−10.01%`) | Main README |
 | [Kora v3.0 benchmarks](diagrams/kora_v30_benchmarks_light.svg) · [dark](diagrams/kora_v30_benchmarks_dark.svg) | Wave 14 two-seed proof (`4829` + `9059`), ROCm Pass 4 training speeds and `kora-rs-v27` CPU decode rates | Main README, Research log |
 | [Kora v3.0 decoder block](diagrams/kora_v30_decoder_block_light.svg) · [dark](diagrams/kora_v30_decoder_block_dark.svg) | Inside one sparse decoder layer: two-stream `mHC2`, 4-tap `CanonConv`, gated GQA with `V0` residual, parallel shared + Top-2 `ReLU²` MoE and stride-3 `DepthRoute` / `DepthBackout` | Main README |
 | [Tri-Memory mechanics](diagrams/kora_tri_memory_mechanics_light.svg) · [dark](diagrams/kora_tri_memory_mechanics_dark.svg) | Token flow through `SkipHashEngram`, `SharedSemBank` (`LatinXOR` product keys) and `DualCopyDoc` (`ConfidenceGuard` mixture) | Main README |

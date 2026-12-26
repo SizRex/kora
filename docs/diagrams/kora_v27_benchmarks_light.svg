@@ -1,180 +1,176 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="774" viewBox="0 0 1000 774" role="img" aria-labelledby="v27bench-t v27bench-d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="780" viewBox="0 0 1040 780" role="img" aria-labelledby="v27bench-t v27bench-d">
 <title id="v27bench-t">Kora v2.7 Benchmarks &amp; GPU Training Engines</title>
-<desc id="v27bench-d">RX 7900 XTX validation from a Pass 2 Transformer with draft at 1.1066 Mix BPB to Pass 3 v2.7 without draft at 0.9786. Probe curves compare steps 537 to 5,368. The raw v2.7 probe advantage narrows late. The legend distinguishes raw and averaged weights. Bars encode relative BPB change and labels give absolute differences. Engine tests used synthetic F0 on Blackwell and F0 or v2.5 on RX.</desc>
+<desc id="v27bench-d">Minimalist monograph four-panel Kora v2.7 benchmark figure on RX 7900 XTX at 65.83M targets: validation Mix BPB progression from Transformer (1.1066) to Kora v2.7 (0.9786, -11.56 percent), validation BPB learning curves from step 537 to 5,368 distinguishing raw v2.7 (0.99027) and Tri-SWA averaged weights (0.99007), relative BPB lifts vs RX v2.5, and Blackwell Pass 2 and ROCm Pass 3 BF16 training engine benchmarks.</desc>
 <defs>
-<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
+<style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.m{font-family:'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;font-variant-numeric:tabular-nums}.n{font-variant-numeric:tabular-nums}</style>
 </defs>
-<rect width="1000" height="774" fill="#ffffff"/>
-<text x="32" y="42" font-size="23" fill="#17212b" font-weight="700">Kora v2.7 Benchmarks &amp; GPU Training Engines</text>
-<text x="32" y="66" font-size="13" fill="#3b4855" class="n">65.83M targets · 56.64M active main parameters · RX 7900 XTX · ROCm Pass 2 and Pass 3 · seed 4829</text>
-<rect x="24" y="84" width="952" height="648" rx="8" fill="#f7f9fc"/>
-<text x="32" y="756" font-size="11.5" fill="#4e5e70">Wave 11 minus J3 · 95% document CI [−0.00881, −0.00677] · 5,000/5,000 Mix wins · validation overlaps with SWA selection</text>
-<rect x="40" y="98" width="218" height="86" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
-<rect x="40" y="108" width="4" height="66" rx="2" fill="#13865b"/>
-<text x="58" y="134" font-size="22.5" fill="#0c7450" font-weight="700" class="n">−11.56%</text>
-<text x="58" y="156" font-size="12.5" fill="#17212b" font-weight="600">vs Standard Transformer</text>
-<text x="58" y="175" font-size="11.5" fill="#4e5e70" class="n">1.1066 → 0.9786 Mix BPB</text>
-<rect x="274" y="98" width="218" height="86" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
-<rect x="274" y="108" width="4" height="66" rx="2" fill="#13865b"/>
-<text x="292" y="134" font-size="21" fill="#0c7450" font-weight="700" class="n">−0.0118 BPB</text>
-<text x="292" y="156" font-size="12.5" fill="#17212b" font-weight="600">vs RX Kora v2.5</text>
-<text x="292" y="175" font-size="11.5" fill="#4e5e70" class="n">0.9905 → 0.9786 · −0.0175 vs v2</text>
-<rect x="508" y="98" width="218" height="86" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
-<rect x="508" y="108" width="4" height="66" rx="2" fill="#b45309"/>
-<text x="526" y="134" font-size="21" fill="#984608" font-weight="700" class="n">0.6778 Rare</text>
-<text x="526" y="156" font-size="12.5" fill="#17212b" font-weight="600">Repeat-Rare · Tri-SWA on</text>
-<text x="526" y="175" font-size="11.5" fill="#4e5e70" class="n">−0.0196 vs v2.5 (−2.81%)</text>
-<rect x="742" y="98" width="218" height="86" rx="6" fill="#ffffff" stroke="#e4e9ef" stroke-width="1.2"/>
-<rect x="742" y="108" width="4" height="66" rx="2" fill="#1d74c6"/>
-<text x="760" y="134" font-size="19.5" fill="#185fa4" font-weight="700" class="n">185.3K / 67.1K</text>
-<text x="760" y="156" font-size="12.5" fill="#17212b" font-weight="600">G4 F0 / RX v2.5 · tok/s</text>
-<text x="760" y="175" font-size="11.5" fill="#4e5e70" class="n">1.394× G4 · +33.3% ROCm P3</text>
-<rect x="40" y="196" width="452" height="274" rx="5" fill="#e9eef4"/>
-<text x="476" y="220" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">lower is better</text>
-<text x="56" y="220" font-size="14" fill="#17212b" font-weight="600">RX validation Mix BPB</text>
-<rect x="54" y="232" width="424" height="224" rx="6" fill="#ffffff"/>
-<text x="66" y="252" font-size="11.5" fill="#4e5e70" font-weight="600">Model · ROCm pass</text>
-<text x="466" y="252" font-size="11.5" fill="#4e5e70" font-weight="600" text-anchor="end">Mix BPB (Δ vs Transf.)</text>
-<path d="M222,262 L222,426" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="222" y="442" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">0.95</text>
-<path d="M263.82,262 L263.82,426" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="263.82" y="442" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">1.00</text>
-<path d="M305.64,262 L305.64,426" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="305.64" y="442" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">1.05</text>
-<path d="M347.45,262 L347.45,426" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="347.45" y="442" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">1.10</text>
-<path d="M222,262 L222,426" fill="none" stroke="#aeb8c3" stroke-width="1.2"/>
-<text x="66" y="280" font-size="12" fill="#17212b" font-weight="500">Transformer · P2</text>
-<rect x="222" y="269" width="130.95" height="14" rx="3" fill="#3e4a57"/>
-<text x="466" y="280" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">1.1066 (base)</text>
-<text x="66" y="307" font-size="12" fill="#17212b" font-weight="500">+ Kora optimizer · P2</text>
-<rect x="222" y="296" width="85.32" height="14" rx="3" fill="#82b3e4"/>
-<text x="466" y="307" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">1.0520 (−4.93%)</text>
-<text x="66" y="334" font-size="12" fill="#17212b" font-weight="500">Frozen Kora v2 · P2</text>
-<rect x="222" y="323" width="38.55" height="14" rx="3" fill="#4a90d6"/>
-<text x="466" y="334" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">0.9961 (−9.98%)</text>
-<text x="66" y="361" font-size="12" fill="#17212b" font-weight="500">Kora v2.5 · P3</text>
-<rect x="222" y="350" width="33.84" height="14" rx="3" fill="#b45309"/>
-<text x="466" y="361" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">0.9905 (−10.49%)</text>
-<text x="66" y="388" font-size="12" fill="#17212b" font-weight="500">Kora v2.6 · P3</text>
-<rect x="222" y="377" width="30.45" height="14" rx="3" fill="#1d74c6"/>
-<text x="466" y="388" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">0.9864 (−10.86%)</text>
-<rect x="60" y="398" width="412" height="26" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="66" y="415" font-size="12" fill="#0c7450" font-weight="700">Kora v2.7 · P3</text>
-<rect x="222" y="404" width="23.94" height="14" rx="3" fill="#13865b"/>
-<text x="252.94" y="415" font-size="11.5" fill="#0c7450" font-weight="700" class="n">−0.0078 vs J3</text>
-<text x="466" y="415" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">0.9786 (−11.56%)</text>
-<rect x="508" y="196" width="452" height="274" rx="5" fill="#e9eef4"/>
-<text x="944" y="220" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">steps 537 → 5,368</text>
-<text x="524" y="220" font-size="14" fill="#17212b" font-weight="600">Validation BPB Learning Curves</text>
-<rect x="522" y="232" width="424" height="224" rx="6" fill="#ffffff"/>
-<rect x="864.66" y="250" width="57.34" height="170" rx="2" fill="#e9f6f0"/>
-<path d="M864.66,250 L864.66,420" fill="none" stroke="#13865b" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.7"/>
-<path d="M578,408.67 L922,408.67" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="570" y="412.67" font-size="11.5" fill="#4e5e70" text-anchor="end" class="n">1.00</text>
-<path d="M578,370.89 L922,370.89" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="570" y="374.89" font-size="11.5" fill="#4e5e70" text-anchor="end" class="n">1.10</text>
-<path d="M578,333.11 L922,333.11" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="570" y="337.11" font-size="11.5" fill="#4e5e70" text-anchor="end" class="n">1.20</text>
-<path d="M578,295.33 L922,295.33" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="570" y="299.33" font-size="11.5" fill="#4e5e70" text-anchor="end" class="n">1.30</text>
-<path d="M578,257.56 L922,257.56" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="570" y="261.56" font-size="11.5" fill="#4e5e70" text-anchor="end" class="n">1.40</text>
-<path d="M578,420 L922,420" fill="none" stroke="#aeb8c3" stroke-width="1.2"/>
-<path d="M578,420 L578,424" fill="none" stroke="#aeb8c3" stroke-width="1"/>
-<text x="578" y="437" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">537</text>
-<path d="M682.18,420 L682.18,424" fill="none" stroke="#aeb8c3" stroke-width="1"/>
-<text x="682.18" y="437" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">2K</text>
-<path d="M788.99,420 L788.99,424" fill="none" stroke="#aeb8c3" stroke-width="1"/>
-<text x="788.99" y="437" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">3.5K</text>
-<path d="M922,420 L922,424" fill="none" stroke="#aeb8c3" stroke-width="1"/>
-<text x="922" y="437" font-size="11.5" fill="#4e5e70" text-anchor="middle" class="n">5,368</text>
-<text x="750" y="451" font-size="11.5" fill="#3b4855" text-anchor="middle">Training steps (85–100% shaded = late-tail polish)</text>
-<path d="M578,258.06 L616.24,305.67 L654.4,333.58 L692.64,349.92 L730.88,363.31 L769.12,376.87 L807.36,388.17 L845.52,396.6 L883.76,402.99 L922,407.19" fill="none" stroke="#b45309" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="922" cy="407.19" r="5" fill="#ffffff"/>
-<circle cx="922" cy="407.19" r="3" fill="#b45309"/>
-<path d="M578,258.06 L616.24,305.67 L654.4,333.58 L692.64,349.92 L730.88,363.31 L769.12,376.87 L807.36,388.17 L845.52,396.6 L883.76,402.8 L922,408.84" fill="none" stroke="#1d74c6" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
-<circle cx="922" cy="408.84" r="5" fill="#ffffff"/>
-<circle cx="922" cy="408.84" r="3" fill="#1d74c6"/>
-<path d="M578,264.67 L616.24,315.65 L654.4,341.71 L692.64,357.67 L730.88,371.12 L769.12,382.56 L807.36,394.83 L845.52,402.52 L883.76,408.01 L922,412.34" fill="none" stroke="#13865b" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"/>
-<circle cx="922" cy="412.34" r="5" fill="#ffffff"/>
-<circle cx="922" cy="412.34" r="3" fill="#13865b"/>
-<rect x="698" y="244" width="224" height="102" rx="5" fill="#ffffff" stroke="#aeb8c3" stroke-width="1"/>
-<text x="708" y="262" font-size="11.5" fill="#17212b" font-weight="700">Final Probe (step 5,368)</text>
-<path d="M708,278 L726,278" fill="none" stroke="#b45309" stroke-width="2"/>
-<text x="732" y="282" font-size="11.5" fill="#3b4855" font-weight="500">Kora v2.5</text>
-<text x="912" y="282" font-size="11.5" fill="#17212b" font-weight="500" text-anchor="end" class="n">1.0039</text>
-<path d="M708,297 L726,297" fill="none" stroke="#1d74c6" stroke-width="2" stroke-dasharray="4 2.5"/>
-<text x="732" y="301" font-size="11.5" fill="#3b4855" font-weight="500">Kora v2.6</text>
-<text x="912" y="301" font-size="11.5" fill="#17212b" font-weight="500" text-anchor="end" class="n">0.9995</text>
-<path d="M708,316 L726,316" fill="none" stroke="#13865b" stroke-width="2.4"/>
-<text x="732" y="320" font-size="11.5" fill="#0c7450" font-weight="700">v2.7 raw</text>
-<text x="912" y="320" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">0.99027</text>
-<text x="708" y="338" font-size="11.5" fill="#0c7450" font-weight="600" class="n">After SWA: 0.99007 (−0.00020)</text>
-<rect x="40" y="482" width="452" height="244" rx="5" fill="#e9eef4"/>
-<text x="476" y="506" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">bar = relative %, number = ΔBPB</text>
-<text x="56" y="506" font-size="14" fill="#17212b" font-weight="600">v2.7 vs RX v2.5</text>
-<rect x="54" y="518" width="424" height="194" rx="6" fill="#ffffff"/>
-<text x="66" y="538" font-size="11.5" fill="#4e5e70" font-weight="600">BPB metric</text>
-<text x="392" y="538" font-size="11.5" fill="#4e5e70" font-weight="600" text-anchor="end">v2.7</text>
-<text x="466" y="538" font-size="11.5" fill="#4e5e70" font-weight="600" text-anchor="end">Δ vs v2.5</text>
-<text x="66" y="563" font-size="11.5" fill="#17212b" font-weight="600">MBPP BPB</text>
-<rect x="168" y="552" width="152" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="168" y="552" width="142.67" height="14" rx="3.5" fill="#13865b"/>
-<text x="392" y="563" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">1.1592</text>
-<text x="466" y="563" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.0523</text>
-<text x="66" y="587" font-size="11.5" fill="#17212b" font-weight="600">Repeat-Rare</text>
-<rect x="168" y="576" width="152" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="168" y="576" width="92.98" height="14" rx="3.5" fill="#13865b"/>
-<text x="392" y="587" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">0.6778</text>
-<text x="466" y="587" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.0196</text>
-<text x="66" y="611" font-size="11.5" fill="#17212b" font-weight="600">HumanEval</text>
-<rect x="168" y="600" width="152" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="168" y="600" width="90.48" height="14" rx="3.5" fill="#13865b"/>
-<text x="392" y="611" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">0.8233</text>
-<text x="466" y="611" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">−0.0232</text>
-<text x="66" y="635" font-size="11.5" fill="#17212b" font-weight="600">Code BPB</text>
-<rect x="168" y="624" width="152" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="168" y="624" width="68.19" height="14" rx="3.5" fill="#1d74c6"/>
-<text x="392" y="635" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">0.7101</text>
-<text x="466" y="635" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="n">−0.0150</text>
-<text x="66" y="659" font-size="11.5" fill="#17212b" font-weight="600">Held-Out Wiki</text>
-<rect x="168" y="648" width="152" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="168" y="648" width="45.48" height="14" rx="3.5" fill="#1d74c6"/>
-<text x="392" y="659" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="end" class="n">1.4359</text>
-<text x="466" y="659" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="n">−0.0200</text>
-<rect x="64" y="676" width="404" height="28" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="266" y="694" font-size="12" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">ARC raw 36.2%  ·  LAMBADA 15.87%  ·  Tri-SWA accepted</text>
-<rect x="508" y="482" width="452" height="244" rx="5" fill="#e9eef4"/>
-<text x="944" y="506" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">different models and timings</text>
-<text x="524" y="506" font-size="14" fill="#17212b" font-weight="600">BF16 training tests</text>
-<rect x="522" y="518" width="424" height="86" rx="6" fill="#ffffff"/>
-<text x="534" y="540" font-size="12.5" fill="#17212b" font-weight="700">G4 synthetic F0 · tolerance checked</text>
-<rect x="878.7" y="525" width="57.3" height="22" rx="11" fill="#edf4fc"/>
-<text x="907.35" y="540" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="middle">1.394×</text>
-<text x="534" y="569" font-size="11.5" fill="#3b4855" font-weight="500">BF16 Baseline</text>
-<rect x="636" y="558" width="174" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="636" y="558" width="124.8" height="14" rx="3.5" fill="#8a97a5"/>
-<text x="934" y="569" font-size="11.5" fill="#3b4855" font-weight="500" text-anchor="end" class="n">132.9K tok/s</text>
-<text x="534" y="593" font-size="11.5" fill="#185fa4" font-weight="700">Pass 2</text>
-<rect x="636" y="582" width="174" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="636" y="582" width="174" height="14" rx="3.5" fill="#1d74c6"/>
-<text x="934" y="593" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="n">185.3K tok/s</text>
-<rect x="522" y="614" width="424" height="98" rx="6" fill="#ffffff"/>
-<text x="534" y="636" font-size="12.5" fill="#17212b" font-weight="700">RX 7900 XTX ROCm Pass 3 (fast)</text>
-<rect x="815.69" y="621" width="120.31" height="22" rx="11" fill="#e9f6f0"/>
-<text x="875.85" y="636" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">+33.3% · 5.04 GiB</text>
-<text x="534" y="663" font-size="11.5" fill="#185fa4" font-weight="700">Kora v2</text>
-<rect x="622" y="652" width="128" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="622" y="652" width="124.47" height="14" rx="3.5" fill="#1d74c6"/>
-<rect x="622" y="652" width="96.77" height="14" rx="3.5" fill="#8a97a5"/>
-<path d="M718.77,652 L718.77,666" fill="none" stroke="#ffffff" stroke-width="1.5"/>
-<text x="934" y="663" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="n">52.9K → 68.1K (+28.6%)</text>
-<text x="534" y="687" font-size="11.5" fill="#0c7450" font-weight="700">Kora v2.5</text>
-<rect x="622" y="676" width="128" height="14" rx="3.5" fill="#e9eef4"/>
-<rect x="622" y="676" width="122.75" height="14" rx="3.5" fill="#13865b"/>
-<rect x="622" y="676" width="92.07" height="14" rx="3.5" fill="#8a97a5"/>
-<path d="M714.07,676 L714.07,690" fill="none" stroke="#ffffff" stroke-width="1.5"/>
-<text x="934" y="687" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="n">50.4K → 67.1K (+33.3%)</text>
-<text x="534" y="703" font-size="11.5" fill="#4e5e70" class="n">Wave 11 v2.7 steady: 66.3K tok/s · 5.037 GiB reserved</text>
+<rect x="0" y="0" width="1040" height="780" fill="#FFFFFF"/>
+<text x="28" y="42" font-size="21.5" fill="#1F2328" font-weight="700">Kora v2.7 Benchmarks &amp; GPU Training Engines</text>
+<text x="28" y="64" font-size="12.5" fill="#424A53">65.83M targets · 56.64M active main parameters · RX 7900 XTX · ROCm Pass 2 &amp; Pass 3 · seed 4829</text>
+<rect x="28" y="80" width="984" height="86" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="44" y="112" font-size="20.5" fill="#0c7450" font-weight="700" class="m">−11.56%</text>
+<text x="44" y="133" font-size="12" fill="#1F2328" font-weight="600">vs Standard Transformer</text>
+<text x="44" y="151" font-size="11" fill="#4e5e70" class="n">1.1066 → 0.9786 Mix BPB</text>
+<line x1="274" y1="94" x2="274" y2="152" stroke="#E6EAEF" stroke-width="1"/>
+<text x="290" y="112" font-size="20" fill="#0c7450" font-weight="700" class="m">−0.0118 BPB</text>
+<text x="290" y="133" font-size="12" fill="#1F2328" font-weight="600">vs RX Kora v2.5</text>
+<text x="290" y="151" font-size="11" fill="#4e5e70" class="n">0.9905 → 0.9786 · −0.0175 vs v2</text>
+<line x1="520" y1="94" x2="520" y2="152" stroke="#E6EAEF" stroke-width="1"/>
+<text x="536" y="112" font-size="20" fill="#984608" font-weight="700" class="m">0.6778 Rare</text>
+<text x="536" y="133" font-size="12" fill="#1F2328" font-weight="600">Repeat-Rare · Tri-SWA on</text>
+<text x="536" y="151" font-size="11" fill="#4e5e70" class="n">−0.0196 vs v2.5 (−2.81%)</text>
+<line x1="766" y1="94" x2="766" y2="152" stroke="#E6EAEF" stroke-width="1"/>
+<text x="782" y="112" font-size="19" fill="#185fa4" font-weight="700" class="m">185.3K / 67.1K</text>
+<text x="782" y="133" font-size="12" fill="#1F2328" font-weight="600">G4 F0 / RX v2.5 · tok/s</text>
+<text x="782" y="151" font-size="11" fill="#4e5e70" class="n">1.394× G4 · +33.3% ROCm P3</text>
+<rect x="28" y="182" width="484" height="286" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="46" y="209" font-size="14" fill="#1F2328" font-weight="600">RX Validation Mix BPB</text>
+<text x="494" y="208" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">lower is better</text>
+<line x1="44" y1="222" x2="496" y2="222" stroke="#E6EAEF" stroke-width="1"/>
+<text x="46" y="242" font-size="11" fill="#4e5e70" font-weight="600" class="m">Model · ROCm pass</text>
+<text x="494" y="242" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB (Δ vs Transf.)</text>
+<line x1="214" y1="252" x2="214" y2="430" stroke="#E6EAEF" stroke-width="1"/>
+<text x="214" y="446" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.95</text>
+<line x1="260.67" y1="252" x2="260.67" y2="430" stroke="#E6EAEF" stroke-width="1"/>
+<text x="260.67" y="446" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.00</text>
+<line x1="307.33" y1="252" x2="307.33" y2="430" stroke="#E6EAEF" stroke-width="1"/>
+<text x="307.33" y="446" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.05</text>
+<line x1="354" y1="252" x2="354" y2="430" stroke="#E6EAEF" stroke-width="1"/>
+<text x="354" y="446" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.10</text>
+<line x1="214" y1="252" x2="214" y2="430" stroke="#D0D7DE" stroke-width="1.1"/>
+<text x="46" y="269" font-size="11.5" fill="#1F2328" font-weight="500">Transformer · P2</text>
+<rect x="214" y="260.5" width="146.13" height="9" rx="4" fill="#57606A"/>
+<text x="494" y="269" font-size="11" fill="#424A53" text-anchor="end" class="m">1.1066 (base)</text>
+<text x="46" y="297.5" font-size="11.5" fill="#1F2328" font-weight="500">+ Kora optimizer · P2</text>
+<rect x="214" y="289" width="95.21" height="9" rx="4" fill="#8AAEDB"/>
+<text x="494" y="297.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.0520 (−4.93%)</text>
+<text x="46" y="326" font-size="11.5" fill="#1F2328" font-weight="500">Frozen Kora v2 · P2</text>
+<rect x="214" y="317.5" width="43.02" height="9" rx="4" fill="#5689C6"/>
+<text x="494" y="326" font-size="11" fill="#424A53" text-anchor="end" class="m">0.9961 (−9.98%)</text>
+<text x="46" y="354.5" font-size="11.5" fill="#1F2328" font-weight="500">Kora v2.5 · P3</text>
+<rect x="214" y="346" width="37.77" height="9" rx="4" fill="#954713"/>
+<text x="494" y="354.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.9905 (−10.49%)</text>
+<text x="46" y="383" font-size="11.5" fill="#1F2328" font-weight="500">Kora v2.6 · P3</text>
+<rect x="214" y="374.5" width="33.98" height="9" rx="4" fill="#2563A8"/>
+<text x="494" y="383" font-size="11" fill="#424A53" text-anchor="end" class="m">0.9864 (−10.86%)</text>
+<rect x="38" y="395.5" width="464" height="24" rx="6" fill="#EFF7F3" stroke="#1A754E" stroke-width="1" stroke-opacity="0.55"/>
+<text x="46" y="411.5" font-size="11.5" fill="#0c7450" font-weight="700">Kora v2.7 · P3</text>
+<rect x="214" y="403" width="26.71" height="9" rx="4" fill="#1A754E"/>
+<text x="248.71" y="411.5" font-size="11" fill="#0c7450" font-weight="700" class="m">−0.0078 vs v2.6</text>
+<text x="494" y="411.5" font-size="11" fill="#0c7450" font-weight="700" text-anchor="end" class="m">0.9786 (−11.56%)</text>
+<rect x="528" y="182" width="484" height="286" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="546" y="209" font-size="14" fill="#1F2328" font-weight="600">Validation BPB Learning Curves</text>
+<text x="994" y="208" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">steps 537 → 5,368</text>
+<line x1="544" y1="222" x2="996" y2="222" stroke="#E6EAEF" stroke-width="1"/>
+<rect x="923.33" y="238" width="66.67" height="186" rx="3" fill="#EFF7F3"/>
+<line x1="923.33" y1="238" x2="923.33" y2="424" stroke="#1A754E" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.7"/>
+<line x1="590" y1="411.6" x2="990" y2="411.6" stroke="#E6EAEF" stroke-width="1"/>
+<text x="582" y="415.6" font-size="11" fill="#4e5e70" text-anchor="end" class="m">1.00</text>
+<line x1="590" y1="370.27" x2="990" y2="370.27" stroke="#E6EAEF" stroke-width="1"/>
+<text x="582" y="374.27" font-size="11" fill="#4e5e70" text-anchor="end" class="m">1.10</text>
+<line x1="590" y1="328.93" x2="990" y2="328.93" stroke="#E6EAEF" stroke-width="1"/>
+<text x="582" y="332.93" font-size="11" fill="#4e5e70" text-anchor="end" class="m">1.20</text>
+<line x1="590" y1="287.6" x2="990" y2="287.6" stroke="#E6EAEF" stroke-width="1"/>
+<text x="582" y="291.6" font-size="11" fill="#4e5e70" text-anchor="end" class="m">1.30</text>
+<line x1="590" y1="246.27" x2="990" y2="246.27" stroke="#E6EAEF" stroke-width="1"/>
+<text x="582" y="250.27" font-size="11" fill="#4e5e70" text-anchor="end" class="m">1.40</text>
+<line x1="590" y1="424" x2="990" y2="424" stroke="#D0D7DE" stroke-width="1.1"/>
+<line x1="590" y1="424" x2="590" y2="428" stroke="#D0D7DE" stroke-width="1"/>
+<text x="590" y="441" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">537</text>
+<line x1="711.13" y1="424" x2="711.13" y2="428" stroke="#D0D7DE" stroke-width="1"/>
+<text x="711.13" y="441" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">2K</text>
+<line x1="835.33" y1="424" x2="835.33" y2="428" stroke="#D0D7DE" stroke-width="1"/>
+<text x="835.33" y="441" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">3.5K</text>
+<line x1="990" y1="424" x2="990" y2="428" stroke="#D0D7DE" stroke-width="1"/>
+<text x="990" y="441" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">5,368</text>
+<text x="790" y="458" font-size="11" fill="#4e5e70" text-anchor="middle">Training steps (85–100% shaded = late-tail polish)</text>
+<path d="M590,246.81 L634.46,298.91 L678.84,329.44 L723.31,347.32 L767.77,361.97 L812.23,376.81 L856.69,389.17 L901.07,398.4 L945.54,405.39 L990,409.99" fill="none" stroke="#954713" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="990" cy="409.99" r="5" fill="#EFF7F3"/>
+<circle cx="990" cy="409.99" r="3.2" fill="#954713"/>
+<path d="M590,246.81 L634.46,298.91 L678.84,329.44 L723.31,347.32 L767.77,361.97 L812.23,376.81 L856.69,389.17 L901.07,398.4 L945.54,405.19 L990,411.79" fill="none" stroke="#2563A8" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<circle cx="990" cy="411.79" r="5" fill="#EFF7F3"/>
+<circle cx="990" cy="411.79" r="3.2" fill="#2563A8"/>
+<path d="M590,254.05 L634.46,309.83 L678.84,338.34 L723.31,355.8 L767.77,370.52 L812.23,383.04 L856.69,396.46 L901.07,404.88 L945.54,410.88 L990,415.62" fill="none" stroke="#1A754E" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="990" cy="415.62" r="5" fill="#EFF7F3"/>
+<circle cx="990" cy="415.62" r="3.2" fill="#1A754E"/>
+<rect x="754" y="234" width="236" height="104" rx="8" fill="#FFFFFF" stroke="#D0D7DE" stroke-width="1"/>
+<text x="766" y="253" font-size="11.5" fill="#1F2328" font-weight="600">Final Probe (step 5,368)</text>
+<line x1="766" y1="268" x2="784" y2="268" stroke="#954713" stroke-width="1.8"/>
+<text x="792" y="272" font-size="11.5" fill="#424A53">Kora v2.5</text>
+<text x="978" y="272" font-size="11.5" fill="#1F2328" text-anchor="end" class="m">1.0039</text>
+<line x1="766" y1="285.5" x2="784" y2="285.5" stroke="#2563A8" stroke-width="1.8" stroke-dasharray="4 2.5"/>
+<text x="792" y="289.5" font-size="11.5" fill="#424A53">Kora v2.6</text>
+<text x="978" y="289.5" font-size="11.5" fill="#1F2328" text-anchor="end" class="m">0.9995</text>
+<line x1="766" y1="303" x2="784" y2="303" stroke="#1A754E" stroke-width="2.3"/>
+<text x="792" y="307" font-size="11.5" fill="#0c7450" font-weight="700">v2.7 raw</text>
+<text x="978" y="307" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">0.99027</text>
+<line x1="764" y1="315" x2="980" y2="315" stroke="#E6EAEF" stroke-width="1"/>
+<text x="766" y="330" font-size="11" fill="#0c7450" font-weight="600" class="m">After SWA: 0.99007 (−0.00020)</text>
+<rect x="28" y="484" width="484" height="256" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="46" y="511" font-size="14" fill="#1F2328" font-weight="600">v2.7 vs RX v2.5</text>
+<text x="494" y="510" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">bar = relative %, number = ΔBPB</text>
+<line x1="44" y1="524" x2="496" y2="524" stroke="#E6EAEF" stroke-width="1"/>
+<text x="46" y="544" font-size="11" fill="#4e5e70" font-weight="600" class="m">BPB metric</text>
+<text x="408" y="544" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">v2.7</text>
+<text x="494" y="544" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Δ vs v2.5</text>
+<text x="46" y="572" font-size="11.5" fill="#1F2328" font-weight="600">MBPP BPB</text>
+<rect x="160" y="563.5" width="184" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="160" y="563.5" width="172.71" height="9" rx="4" fill="#1A754E"/>
+<text x="408" y="572" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">1.1592</text>
+<text x="494" y="572" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−0.0523</text>
+<text x="46" y="598" font-size="11.5" fill="#1F2328" font-weight="600">Repeat-Rare</text>
+<rect x="160" y="589.5" width="184" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="160" y="589.5" width="112.56" height="9" rx="4" fill="#1A754E"/>
+<text x="408" y="598" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.6778</text>
+<text x="494" y="598" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−0.0196</text>
+<text x="46" y="624" font-size="11.5" fill="#1F2328" font-weight="600">HumanEval</text>
+<rect x="160" y="615.5" width="184" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="160" y="615.5" width="109.53" height="9" rx="4" fill="#1A754E"/>
+<text x="408" y="624" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.8233</text>
+<text x="494" y="624" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−0.0232</text>
+<text x="46" y="650" font-size="11.5" fill="#1F2328" font-weight="600">Code BPB</text>
+<rect x="160" y="641.5" width="184" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="160" y="641.5" width="82.55" height="9" rx="4" fill="#2563A8"/>
+<text x="408" y="650" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.7101</text>
+<text x="494" y="650" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="m">−0.0150</text>
+<text x="46" y="676" font-size="11.5" fill="#1F2328" font-weight="600">Held-Out Wiki</text>
+<rect x="160" y="667.5" width="184" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="160" y="667.5" width="55.06" height="9" rx="4" fill="#2563A8"/>
+<text x="408" y="676" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">1.4359</text>
+<text x="494" y="676" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="m">−0.0200</text>
+<line x1="44" y1="694" x2="496" y2="694" stroke="#E6EAEF" stroke-width="1"/>
+<text x="270" y="720" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="middle" class="m">ARC raw 36.2%  ·  LAMBADA 15.87%  ·  Tri-SWA accepted</text>
+<rect x="528" y="484" width="484" height="256" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="546" y="511" font-size="14" fill="#1F2328" font-weight="600">BF16 Training Tests</text>
+<text x="994" y="510" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">different models &amp; timings</text>
+<line x1="544" y1="524" x2="996" y2="524" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="548" font-size="12" fill="#1F2328" font-weight="600">G4 synthetic F0 · tolerance checked</text>
+<rect x="937.08" y="533" width="58.92" height="22" rx="11" fill="#F2F6FC"/>
+<text x="966.54" y="547.8" font-size="11" fill="#185fa4" font-weight="600" text-anchor="middle" class="m">1.394×</text>
+<text x="546" y="578" font-size="11.5" fill="#424A53">BF16 Baseline</text>
+<rect x="660" y="569.5" width="214" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="569.5" width="153.49" height="9" rx="4" fill="#8C959F"/>
+<text x="994" y="578" font-size="11.5" fill="#424A53" text-anchor="end" class="m">132.9K tok/s</text>
+<text x="546" y="604" font-size="11.5" fill="#185fa4" font-weight="700">Pass 2</text>
+<rect x="660" y="595.5" width="214" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="595.5" width="214" height="9" rx="4" fill="#2563A8"/>
+<text x="994" y="604" font-size="11.5" fill="#185fa4" font-weight="700" text-anchor="end" class="m">185.3K tok/s</text>
+<line x1="544" y1="620" x2="996" y2="620" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="642" font-size="12" fill="#1F2328" font-weight="600">RX 7900 XTX ROCm Pass 3 (fast)</text>
+<rect x="862.06" y="627" width="133.94" height="22" rx="11" fill="#EFF7F3"/>
+<text x="929.03" y="641.8" font-size="11" fill="#0c7450" font-weight="600" text-anchor="middle" class="m">+33.3% · 5.04 GiB</text>
+<text x="546" y="672" font-size="11.5" fill="#185fa4" font-weight="700">Kora v2</text>
+<rect x="634" y="663.5" width="152" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="634" y="663.5" width="147.8" height="9" rx="4" fill="#2563A8"/>
+<rect x="634" y="663.5" width="114.92" height="9" rx="4" fill="#8C959F"/>
+<line x1="748.92" y1="663.5" x2="748.92" y2="672.5" stroke="#F6F8FA" stroke-width="1.6"/>
+<text x="994" y="672" font-size="11" fill="#185fa4" font-weight="700" text-anchor="end" class="m">52.9K → 68.1K (+28.6%)</text>
+<text x="546" y="698" font-size="11.5" fill="#0c7450" font-weight="700">Kora v2.5</text>
+<rect x="634" y="689.5" width="152" height="9" rx="4" fill="#E6EAEF"/>
+<rect x="634" y="689.5" width="145.77" height="9" rx="4" fill="#1A754E"/>
+<rect x="634" y="689.5" width="109.33" height="9" rx="4" fill="#8C959F"/>
+<line x1="743.33" y1="689.5" x2="743.33" y2="698.5" stroke="#F6F8FA" stroke-width="1.6"/>
+<text x="994" y="698" font-size="11" fill="#0c7450" font-weight="700" text-anchor="end" class="m">50.4K → 67.1K (+33.3%)</text>
+<text x="546" y="722" font-size="11" fill="#4e5e70" class="m">Wave 11 v2.7 steady: 66.3K tok/s · 5.037 GiB reserved</text>
+<text x="28" y="762" font-size="11" fill="#4e5e70">Wave 11 minus v2.6 · 95% document CI [−0.00881, −0.00677] · 5,000/5,000 Mix wins · validation overlaps with SWA selection</text>
 </svg>

@@ -1,154 +1,148 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="682" viewBox="0 0 1000 682" role="img" aria-labelledby="curves-t curves-d">
-<title id="curves-t">Training Efficiency: Equal Tokens &amp; Equal GPU Wall-Clock (131.8M Tokens)</title>
-<desc id="curves-d">Validation bits per byte on a fixed probe for the Standard Transformer and four Kora runs, against training tokens and against elapsed GPU time, with two equal-time comparisons marked.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="576" viewBox="0 0 1040 576" role="img" aria-labelledby="curves-dark-t curves-dark-d">
+<title id="curves-dark-t">Training Efficiency: Tokens &amp; GPU Wall-Clock (131.8M Tokens)</title>
+<desc id="curves-dark-d">Minimalist two-panel learning curves comparing validation Mix BPB on a fixed probe for the Standard Transformer and four Kora runs against training tokens (0 to 131.8M) and elapsed G4 Blackwell wall-clock time, with equal-time callouts at 477.6 s and 995.9 s.</desc>
 <defs>
-<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
-<clipPath id="curves-c0"><rect x="102" y="191" width="271" height="291"/></clipPath>
-<clipPath id="curves-c1"><rect x="496" y="191" width="431" height="291"/></clipPath>
+<style>text{font-family:'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace}.n{font-variant-numeric:tabular-nums}</style>
+<clipPath id="curves-l-dark"><rect x="96" y="186" width="330" height="226"/></clipPath>
+<clipPath id="curves-r-dark"><rect x="560" y="186" width="430" height="226"/></clipPath>
 </defs>
-<rect width="1000" height="682" fill="#0d1117"/>
-<text x="32" y="45" font-size="22" fill="#e6edf3" font-weight="700">Training Efficiency: Equal Tokens &amp; Equal GPU Wall-Clock (131.8M Tokens)</text>
-<text x="32" y="68" font-size="13" fill="#b6c0ca">Lower is better. Probe every 5% (full validation scores are lower). Lines interpolate between probes.</text>
-<rect x="24" y="84" width="952" height="552" rx="8" fill="#10161e"/>
-<text x="32" y="665" font-size="11" fill="#8b98a6">Data: benchmarks/kora_v23_512, kora_v2_frontier_512 and kora_v2_freeze_512 (summary.json train.validation, wall_clock.json)  ·  kora_v2_preflight (510M-A160M throughput)</text>
-<path d="M42,107 L64,107" fill="none" stroke="#b1bac4" stroke-width="2"/>
-<text x="72" y="111" font-size="11.5" fill="#b6c0ca">Standard Transformer</text>
-<path d="M214.57,107 L236.57,107" fill="none" stroke="#2f66a0" stroke-width="2"/>
-<text x="244.57" y="111" font-size="11.5" fill="#b6c0ca">Kora Dense (v2.3)</text>
-<path d="M364.27,107 L386.27,107" fill="none" stroke="#3e87d6" stroke-width="2"/>
-<text x="394.27" y="111" font-size="11.5" fill="#b6c0ca">Kora Dense + FastWeight</text>
-<path d="M557.6,107 L579.6,107" fill="none" stroke="#58a6ff" stroke-width="2.6"/>
-<text x="587.6" y="111" font-size="11.5" fill="#b6c0ca">Kora v2 MoE (Joint MTP)</text>
-<path d="M747.75,107 L769.75,107" fill="none" stroke="#3fb978" stroke-width="2.4" stroke-dasharray="6 3.5"/>
-<text x="777.75" y="111" font-size="11.5" fill="#b6c0ca">Kora v2 MoE (No-MTP / KoraFlash)</text>
-<rect x="42" y="128" width="408" height="412" rx="5" fill="#161c26"/>
-<text x="434" y="152" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">131.8M tokens each</text>
-<text x="58" y="152" font-size="14" fill="#e6edf3" font-weight="600">Equal training tokens</text>
-<rect x="56" y="166" width="380" height="360" rx="4" fill="#0f141b"/>
-<path d="M102,482 L372,482" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,437.38 L372,437.38" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,392.77 L372,392.77" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,348.15 L372,348.15" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,303.54 L372,303.54" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,258.92 L372,258.92" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M102,214.31 L372,214.31" fill="none" stroke="#1f2731" stroke-width="1"/>
-<text x="62" y="183" font-size="11" fill="#8b98a6">Validation BPB</text>
-<text x="94" y="485.5" font-size="11" fill="#8b98a6" text-anchor="end" class="n">0.90</text>
-<text x="94" y="440.88" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.00</text>
-<text x="94" y="396.27" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.10</text>
-<text x="94" y="351.65" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.20</text>
-<text x="94" y="307.04" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.30</text>
-<text x="94" y="262.42" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.40</text>
-<text x="94" y="217.81" font-size="11" fill="#8b98a6" text-anchor="end" class="n">1.50</text>
-<path d="M102,482 L372,482" fill="none" stroke="#3b4654" stroke-width="1"/>
-<path d="M102,482 L102,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="102" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">0</text>
-<path d="M153.23,482 L153.23,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="153.23" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">25M</text>
-<path d="M204.46,482 L204.46,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="204.46" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">50M</text>
-<path d="M255.69,482 L255.69,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="255.69" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">75M</text>
-<path d="M306.92,482 L306.92,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="306.92" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">100M</text>
-<path d="M358.15,482 L358.15,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="358.15" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">125M</text>
-<text x="237" y="517" font-size="11" fill="#b6c0ca" text-anchor="middle">Training tokens</text>
-<g clip-path="url(#curves-c0)">
-<path d="M115.5,212.12 L129.02,288.41 L142.51,322.9 L156.01,342.76 L169.53,352.2 L183.03,362.29 L196.53,373.88 L210.05,378.76 L223.54,388.15 L237.07,394.05 L250.56,399.08 L264.06,408 L277.58,413.47 L291.08,417.9 L304.57,423.88 L318.1,428.61 L331.59,432 L345.09,435.85 L358.61,438.63 L372,439.75" fill="none" stroke="#2f66a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M115.5,243.67 L129.02,306.3 L142.51,334.05 L156.01,352.31 L169.53,358.43 L183.03,369.68 L196.53,382.89 L210.05,386.46 L223.54,397.46 L237.07,403.58 L250.56,407.78 L264.06,417.16 L277.58,425.18 L291.08,428.73 L304.57,435.66 L318.1,441.41 L331.59,445.75 L345.09,449.72 L358.61,453.03 L372,454" fill="none" stroke="#3e87d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M127.73,192 L129.02,206.49 L142.51,260.28 L156.01,287.11 L169.53,297.25 L183.03,310.45 L196.53,324.6 L210.05,328.71 L223.54,341.9 L237.07,349.29 L250.56,353.83 L264.06,364.62 L277.58,374.29 L291.08,378.96 L304.57,388.45 L318.1,394.95 L331.59,400.39 L345.09,405.5 L358.61,411.27 L372,412.13" fill="none" stroke="#b1bac4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M115.5,245.61 L129.02,307.83 L142.51,335.03 L156.01,356.31 L169.53,363.98 L183.03,375.2 L196.53,387.77 L210.05,392.71 L223.54,402.05 L237.07,407.96 L250.56,415.14 L264.06,424.93 L277.58,432.42 L291.08,435.98 L304.57,443.67 L318.1,448.62 L331.59,453.75 L345.09,457.83 L358.61,460.01 L372,462.22" fill="none" stroke="#3fb978" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 3.5"/>
-<path d="M115.5,247.16 L129.02,308.79 L142.51,336.53 L156.01,357.85 L169.53,364.82 L183.03,376.05 L196.53,388.71 L210.05,393.05 L223.54,402.89 L237.07,410.98 L250.56,416.13 L264.06,426.05 L277.58,431.94 L291.08,435.68 L304.57,444.79 L318.1,450.39 L331.59,454.65 L345.09,458.76 L358.61,461.87 L372,463.75" fill="none" stroke="#58a6ff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
-</g>
-<path d="M377,463.75 L382,463.75 L388,463.75" fill="none" stroke="#58a6ff" stroke-width="1" stroke-linejoin="round"/>
-<circle cx="372" cy="463.75" r="5.5" fill="#0f141b"/>
-<circle cx="372" cy="463.75" r="3.5" fill="#58a6ff"/>
-<text x="391" y="467.25" font-size="11" fill="#b6c0ca" font-weight="600" class="n">0.9409</text>
-<path d="M377,462.22 L382,462.22 L388,450.75" fill="none" stroke="#3fb978" stroke-width="1" stroke-linejoin="round"/>
-<circle cx="372" cy="462.22" r="5.5" fill="#0f141b"/>
-<circle cx="372" cy="462.22" r="3.5" fill="#3fb978"/>
-<text x="391" y="454.25" font-size="11" fill="#b6c0ca" class="n">0.9443</text>
-<path d="M377,454 L382,454 L388,437.75" fill="none" stroke="#3e87d6" stroke-width="1" stroke-linejoin="round"/>
-<circle cx="372" cy="454" r="5.5" fill="#0f141b"/>
-<circle cx="372" cy="454" r="3.5" fill="#3e87d6"/>
-<text x="391" y="441.25" font-size="11" fill="#b6c0ca" class="n">0.9628</text>
-<path d="M377,439.75 L382,439.75 L388,424.75" fill="none" stroke="#2f66a0" stroke-width="1" stroke-linejoin="round"/>
-<circle cx="372" cy="439.75" r="5.5" fill="#0f141b"/>
-<circle cx="372" cy="439.75" r="3.5" fill="#2f66a0"/>
-<text x="391" y="428.25" font-size="11" fill="#b6c0ca" class="n">0.9947</text>
-<path d="M377,412.13 L382,412.13 L388,411.75" fill="none" stroke="#b1bac4" stroke-width="1" stroke-linejoin="round"/>
-<circle cx="372" cy="412.13" r="5.5" fill="#0f141b"/>
-<circle cx="372" cy="412.13" r="3.5" fill="#b1bac4"/>
-<text x="391" y="415.25" font-size="11" fill="#b6c0ca" font-weight="600" class="n">1.0566</text>
-<rect x="470" y="128" width="488" height="412" rx="5" fill="#161c26"/>
-<text x="942" y="152" font-size="11.5" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">one G4 Blackwell GPU</text>
-<text x="486" y="152" font-size="14" fill="#e6edf3" font-weight="600">Equal GPU wall-clock time</text>
-<rect x="484" y="166" width="460" height="360" rx="4" fill="#0f141b"/>
-<path d="M496,482 L926,482" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,437.38 L926,437.38" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,392.77 L926,392.77" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,348.15 L926,348.15" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,303.54 L926,303.54" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,258.92 L926,258.92" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,214.31 L926,214.31" fill="none" stroke="#1f2731" stroke-width="1"/>
-<path d="M496,482 L926,482" fill="none" stroke="#3b4654" stroke-width="1"/>
-<path d="M496,482 L496,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="496" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">0</text>
-<path d="M576.88,482 L576.88,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="576.88" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">200</text>
-<path d="M657.76,482 L657.76,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="657.76" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">400</text>
-<path d="M738.64,482 L738.64,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="738.64" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">600</text>
-<path d="M819.52,482 L819.52,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="819.52" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">800</text>
-<path d="M900.4,482 L900.4,486" fill="none" stroke="#3b4654" stroke-width="1"/>
-<text x="900.4" y="499" font-size="11" fill="#8b98a6" text-anchor="middle" class="n">1,000</text>
-<text x="711" y="517" font-size="11" fill="#b6c0ca" text-anchor="middle">Elapsed G4 Blackwell time (s)</text>
-<path d="M689.13,276 L689.13,482" fill="none" stroke="#8b98a6" stroke-width="1.5" stroke-dasharray="6 4"/>
-<path d="M898.73,276 L898.73,482" fill="none" stroke="#8b98a6" stroke-width="1.5" stroke-dasharray="6 4"/>
-<g clip-path="url(#curves-c1)">
-<path d="M512.59,212.12 L526.9,288.41 L541.17,322.9 L555.44,342.76 L569.75,352.2 L584.03,362.29 L598.3,373.88 L612.6,378.76 L626.88,388.15 L641.18,394.05 L655.45,399.08 L669.72,408 L684.02,413.47 L698.29,417.9 L712.56,423.88 L726.86,428.61 L741.14,432 L755.41,435.85 L769.71,438.63 L783.98,439.75" fill="none" stroke="#2f66a0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M513.22,243.67 L528.07,306.3 L542.88,334.05 L557.69,352.31 L572.54,358.43 L587.36,369.68 L602.17,382.89 L617.01,386.46 L631.82,397.46 L646.67,403.58 L661.53,407.78 L676.36,417.16 L691.2,425.18 L706.01,428.73 L720.82,435.66 L735.67,441.41 L750.48,445.75 L765.3,449.72 L780.15,453.03 L794.96,454" fill="none" stroke="#3e87d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M516.2,192 L517.11,206.49 L526.65,260.28 L536.2,287.11 L545.77,297.25 L555.33,310.45 L564.88,324.6 L574.45,328.71 L584,341.9 L593.57,349.29 L603.12,353.83 L612.67,364.62 L622.24,374.29 L631.79,378.96 L641.34,388.45 L650.91,394.95 L660.46,400.39 L670.02,405.5 L679.58,411.27 L689.13,412.13" fill="none" stroke="#b1bac4" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M518.54,245.61 L538.57,307.83 L558.55,335.03 L578.55,356.31 L598.58,363.98 L618.58,375.2 L638.57,387.77 L658.61,392.71 L678.6,402.05 L698.64,407.96 L718.63,415.14 L738.64,424.93 L758.7,432.42 L778.7,435.98 L798.69,443.67 L818.72,448.62 L838.72,453.75 L858.72,457.83 L878.74,460.01 L898.73,462.22" fill="none" stroke="#3fb978" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 3.5"/>
-<path d="M520.07,247.16 L541.46,308.79 L562.81,336.53 L584.16,357.85 L605.55,364.82 L626.9,376.05 L648.25,388.71 L669.64,393.05 L691,402.89 L712.39,410.98 L733.74,416.13 L755.1,426.05 L776.49,431.94 L797.83,435.68 L819.18,444.79 L840.56,450.39 L861.92,454.65 L883.27,458.76 L904.65,461.87 L926,463.75" fill="none" stroke="#58a6ff" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
-</g>
-<circle cx="689.13" cy="412.13" r="5.5" fill="#0f141b"/>
-<circle cx="689.13" cy="412.13" r="3.5" fill="#b1bac4"/>
-<circle cx="783.98" cy="439.75" r="5.5" fill="#0f141b"/>
-<circle cx="783.98" cy="439.75" r="3.5" fill="#2f66a0"/>
-<circle cx="794.96" cy="454" r="5.5" fill="#0f141b"/>
-<circle cx="794.96" cy="454" r="3.5" fill="#3e87d6"/>
-<circle cx="926" cy="463.75" r="5.5" fill="#0f141b"/>
-<circle cx="926" cy="463.75" r="3.5" fill="#58a6ff"/>
-<circle cx="898.73" cy="462.22" r="5.5" fill="#0f141b"/>
-<circle cx="898.73" cy="462.22" r="3.5" fill="#3fb978"/>
-<circle cx="689.13" cy="424.06" r="5.5" fill="#0f141b"/>
-<circle cx="689.13" cy="424.06" r="3.5" fill="#3e87d6"/>
-<circle cx="898.73" cy="461.01" r="5.5" fill="#0f141b"/>
-<circle cx="898.73" cy="461.01" r="3.5" fill="#58a6ff"/>
-<rect x="542" y="196" width="188" height="80" rx="4" fill="#0f141b" stroke="#3b4654" stroke-width="1"/>
-<text x="552" y="214" font-size="11" fill="#e6edf3" font-weight="600">477.6 s: Transformer done</text>
-<path d="M552,228 L566,228" fill="none" stroke="#b1bac4" stroke-width="2"/>
-<text x="572" y="232" font-size="11" fill="#b6c0ca">Transformer</text>
-<text x="720" y="232" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="end" class="n">1.0566</text>
-<path d="M552,244 L566,244" fill="none" stroke="#3e87d6" stroke-width="2"/>
-<text x="572" y="248" font-size="11" fill="#b6c0ca">FastWeight (D4)</text>
-<text x="720" y="248" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="end" class="n">1.0299</text>
-<text x="552" y="267" font-size="11" fill="#8b98a6" class="n">−0.0267 after 84.8M tokens</text>
-<rect x="738" y="196" width="188" height="80" rx="4" fill="#0f141b" stroke="#3b4654" stroke-width="1"/>
-<text x="748" y="214" font-size="11" fill="#e6edf3" font-weight="600">995.9 s: No-MTP done</text>
-<path d="M748,228 L762,228" fill="none" stroke="#3fb978" stroke-width="2.4" stroke-dasharray="6 3.5"/>
-<text x="768" y="232" font-size="11" fill="#b6c0ca">No-MTP</text>
-<text x="916" y="232" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="end" class="n">0.9443</text>
-<path d="M748,244 L762,244" fill="none" stroke="#58a6ff" stroke-width="2.6"/>
-<text x="768" y="248" font-size="11" fill="#b6c0ca">Joint MTP</text>
-<text x="916" y="248" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="end" class="n">0.9470</text>
-<text x="748" y="267" font-size="11" fill="#8b98a6" class="n">−0.0027 Mix  ·  −0.011 Wiki</text>
-<rect x="42" y="556" width="916" height="64" rx="5" fill="#1d2531"/>
-<text x="58" y="575" font-size="12.5" fill="#e6edf3" font-weight="600">Why the MoE trails on wall-clock at this scale</text>
-<text x="58" y="592" font-size="11" fill="#b6c0ca">At 60M scale (12K tokens per step) the joint-MTP MoE spends 28% of each step in its optimizer (per-expert NorMuon + CWD).</text>
-<text x="58" y="608" font-size="11" fill="#b6c0ca">G4 proxy · 4K, 131K positions/step. Sparse B16×A2 vs dense 238.61M B4×A8: +37.6–52.9% (109.9K–122.1K vs 79.9K positions/s).</text>
+<rect x="0" y="0" width="1040" height="576" fill="#0D1117"/>
+<text x="32" y="38" font-size="20.5" fill="#E6EDF3" font-weight="700">Training Efficiency: Tokens &amp; GPU Wall-Clock (131.8M Tokens)</text>
+<text x="32" y="60" font-size="12" fill="#8B949E">Lower is better · fixed validation probe every 5%, linear interpolation between probes</text>
+<path d="M32,80 L54,80" fill="none" stroke="#8B949E" stroke-width="2" stroke-linejoin="round"/>
+<text x="62" y="84" font-size="11" fill="#C9D1D9" font-weight="500">Standard Transformer</text>
+<path d="M226,80 L248,80" fill="none" stroke="#476A94" stroke-width="2" stroke-linejoin="round"/>
+<text x="256" y="84" font-size="11" fill="#C9D1D9" font-weight="500">Kora Dense (v2.3)</text>
+<path d="M399.6,80 L421.6,80" fill="none" stroke="#5F8AC0" stroke-width="2" stroke-linejoin="round"/>
+<text x="429.6" y="84" font-size="11" fill="#C9D1D9" font-weight="500">Kora Dense + FastWeight</text>
+<path d="M32,101 L54,101" fill="none" stroke="#79A8E8" stroke-width="2.6" stroke-linejoin="round"/>
+<text x="62" y="105" font-size="11" fill="#79A8E8" font-weight="500">Kora v2 MoE (Joint MTP)</text>
+<path d="M246.4,101 L268.4,101" fill="none" stroke="#5BB88A" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="6 3.5"/>
+<text x="276.4" y="105" font-size="11" fill="#5BB88A" font-weight="500">Kora v2 MoE (No-MTP / KoraFlash)</text>
+<rect x="32" y="126" width="476" height="332" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="488" y="153" font-size="11.5" fill="#8B949E" text-anchor="end" class="n">131.8M each</text>
+<text x="52" y="153" font-size="13.5" fill="#E6EDF3" font-weight="600">Validation Mix BPB vs Tokens (0 → 131.8M)</text>
+<line x1="52" y1="168" x2="488" y2="168" stroke="#21262D" stroke-width="1"/>
+<line x1="96" y1="410" x2="424" y2="410" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="414" font-size="11" fill="#8B949E" text-anchor="end" class="n">0.90</text>
+<line x1="96" y1="375.85" x2="424" y2="375.85" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="379.85" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.00</text>
+<line x1="96" y1="341.69" x2="424" y2="341.69" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="345.69" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.10</text>
+<line x1="96" y1="307.54" x2="424" y2="307.54" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="311.54" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.20</text>
+<line x1="96" y1="273.38" x2="424" y2="273.38" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="277.38" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.30</text>
+<line x1="96" y1="239.23" x2="424" y2="239.23" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="243.23" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.40</text>
+<line x1="96" y1="205.08" x2="424" y2="205.08" stroke="#21262D" stroke-width="1"/>
+<text x="88" y="209.08" font-size="11" fill="#8B949E" text-anchor="end" class="n">1.50</text>
+<line x1="96" y1="410" x2="424" y2="410" stroke="#30363D" stroke-width="1.1"/>
+<line x1="96" y1="410" x2="96" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="96" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">0</text>
+<line x1="158.23" y1="410" x2="158.23" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="158.23" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">25M</text>
+<line x1="220.47" y1="410" x2="220.47" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="220.47" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">50M</text>
+<line x1="282.7" y1="410" x2="282.7" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="282.7" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">75M</text>
+<line x1="344.94" y1="410" x2="344.94" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="344.94" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">100M</text>
+<line x1="407.17" y1="410" x2="407.17" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="407.17" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">125M</text>
+<text x="260" y="446" font-size="11" fill="#C9D1D9" text-anchor="middle">Training tokens</text>
+<path d="M112.4,203.4 L128.82,261.81 L145.22,288.2 L161.61,303.41 L178.04,310.64 L194.44,318.36 L210.83,327.24 L227.26,330.97 L243.65,338.15 L260.08,342.67 L276.48,346.53 L292.87,353.35 L309.3,357.54 L325.69,360.93 L342.09,365.51 L358.52,369.13 L374.91,371.73 L391.31,374.67 L407.73,376.8 L424,377.66" fill="none" stroke="#476A94" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-l-dark)"/>
+<path d="M112.4,227.55 L128.82,275.5 L145.22,296.74 L161.61,310.72 L178.04,315.4 L194.44,324.02 L210.83,334.13 L227.26,336.87 L243.65,345.28 L260.08,349.97 L276.48,353.18 L292.87,360.36 L309.3,366.5 L325.69,369.22 L342.09,374.53 L358.52,378.93 L374.91,382.25 L391.31,385.29 L407.73,387.82 L424,388.56" fill="none" stroke="#5F8AC0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-l-dark)"/>
+<path d="M127.26,188 L128.82,199.09 L145.22,240.27 L161.61,260.81 L178.04,268.57 L194.44,278.68 L210.83,289.51 L227.26,292.65 L243.65,302.75 L260.08,308.4 L276.48,311.89 L292.87,320.14 L309.3,327.55 L325.69,331.12 L342.09,338.38 L358.52,343.36 L374.91,347.52 L391.31,351.44 L407.73,355.85 L424,356.51" fill="none" stroke="#8B949E" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-l-dark)"/>
+<path d="M112.4,229.04 L128.82,276.67 L145.22,297.49 L161.61,313.78 L178.04,319.66 L194.44,328.24 L210.83,337.86 L227.26,341.65 L243.65,348.79 L260.08,353.32 L276.48,358.82 L292.87,366.31 L309.3,372.04 L325.69,374.77 L342.09,380.66 L358.52,384.45 L374.91,388.38 L391.31,391.5 L407.73,393.16 L424,394.86" fill="none" stroke="#5BB88A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 3.5" clip-path="url(#curves-l-dark)"/>
+<path d="M112.4,230.23 L128.82,277.4 L145.22,298.64 L161.61,314.96 L178.04,320.3 L194.44,328.9 L210.83,338.58 L227.26,341.91 L243.65,349.44 L260.08,355.63 L276.48,359.58 L292.87,367.17 L309.3,371.68 L325.69,374.54 L342.09,381.52 L358.52,385.8 L374.91,389.06 L391.31,392.21 L407.73,394.59 L424,396.03" fill="none" stroke="#79A8E8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-l-dark)"/>
+<path d="M428,396.03 L434,396.03 L440,396.03" fill="none" stroke="#79A8E8" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="424" cy="396.03" r="5.6" fill="#131922"/>
+<circle cx="424" cy="396.03" r="3.6" fill="#79A8E8"/>
+<text x="443" y="400.03" font-size="11" fill="#79A8E8" font-weight="600" class="n">0.9409</text>
+<path d="M428,394.86 L434,394.86 L440,380.03" fill="none" stroke="#5BB88A" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="424" cy="394.86" r="5.6" fill="#131922"/>
+<circle cx="424" cy="394.86" r="3.6" fill="#5BB88A"/>
+<text x="443" y="384.03" font-size="11" fill="#5BB88A" font-weight="600" class="n">0.9443</text>
+<path d="M428,388.56 L434,388.56 L440,364.03" fill="none" stroke="#5F8AC0" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="424" cy="388.56" r="5.6" fill="#131922"/>
+<circle cx="424" cy="388.56" r="3.6" fill="#5F8AC0"/>
+<text x="443" y="368.03" font-size="11" fill="#C9D1D9" class="n">0.9628</text>
+<path d="M428,377.66 L434,377.66 L440,348.03" fill="none" stroke="#476A94" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="424" cy="377.66" r="5.6" fill="#131922"/>
+<circle cx="424" cy="377.66" r="3.6" fill="#476A94"/>
+<text x="443" y="352.03" font-size="11" fill="#C9D1D9" class="n">0.9947</text>
+<path d="M428,356.51 L434,356.51 L440,332.03" fill="none" stroke="#8B949E" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="424" cy="356.51" r="5.6" fill="#131922"/>
+<circle cx="424" cy="356.51" r="3.6" fill="#8B949E"/>
+<text x="443" y="336.03" font-size="11" fill="#C9D1D9" font-weight="600" class="n">1.0566</text>
+<rect x="526" y="126" width="482" height="332" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="988" y="153" font-size="11.5" fill="#8B949E" text-anchor="end" class="n">G4 Blackwell</text>
+<text x="546" y="153" font-size="13.5" fill="#E6EDF3" font-weight="600">Validation Mix BPB vs GPU Wall-Clock</text>
+<line x1="546" y1="168" x2="988" y2="168" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="410" x2="988" y2="410" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="375.85" x2="988" y2="375.85" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="341.69" x2="988" y2="341.69" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="307.54" x2="988" y2="307.54" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="273.38" x2="988" y2="273.38" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="239.23" x2="988" y2="239.23" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="205.08" x2="988" y2="205.08" stroke="#21262D" stroke-width="1"/>
+<line x1="560" y1="410" x2="988" y2="410" stroke="#30363D" stroke-width="1.1"/>
+<line x1="560" y1="410" x2="560" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="560" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">0</text>
+<line x1="640.5" y1="410" x2="640.5" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="640.5" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">200</text>
+<line x1="721.01" y1="410" x2="721.01" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="721.01" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">400</text>
+<line x1="801.51" y1="410" x2="801.51" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="801.51" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">600</text>
+<line x1="882.02" y1="410" x2="882.02" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="882.02" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">800</text>
+<line x1="962.52" y1="410" x2="962.52" y2="414" stroke="#30363D" stroke-width="1"/>
+<text x="962.52" y="428" font-size="11" fill="#8B949E" text-anchor="middle" class="n">1,000</text>
+<text x="774" y="446" font-size="11" fill="#C9D1D9" text-anchor="middle">Elapsed G4 Blackwell time (s)</text>
+<line x1="752.23" y1="254" x2="752.23" y2="410" stroke="#8B949E" stroke-width="1.2" stroke-dasharray="5 4"/>
+<line x1="960.86" y1="254" x2="960.86" y2="410" stroke="#8B949E" stroke-width="1.2" stroke-dasharray="5 4"/>
+<path d="M576.52,203.4 L590.75,261.81 L604.96,288.2 L619.17,303.41 L633.41,310.64 L647.62,318.36 L661.83,327.24 L676.06,330.97 L690.27,338.15 L704.5,342.67 L718.71,346.53 L732.92,353.35 L747.15,357.54 L761.35,360.93 L775.56,365.51 L789.79,369.13 L804,371.73 L818.2,374.67 L832.44,376.8 L846.64,377.66" fill="none" stroke="#476A94" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-r-dark)"/>
+<path d="M577.14,227.55 L591.92,275.5 L606.66,296.74 L621.41,310.72 L636.18,315.4 L650.93,324.02 L665.68,334.13 L680.45,336.87 L695.19,345.28 L709.97,349.97 L724.76,353.18 L739.52,360.36 L754.29,366.5 L769.04,369.22 L783.78,374.53 L798.55,378.93 L813.3,382.25 L828.05,385.29 L842.83,387.82 L857.57,388.56" fill="none" stroke="#5F8AC0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-r-dark)"/>
+<path d="M580.1,188 L581.01,199.09 L590.51,240.27 L600.01,260.81 L609.54,268.57 L619.06,278.68 L628.56,289.51 L638.08,292.65 L647.59,302.75 L657.12,308.4 L666.62,311.89 L676.13,320.14 L685.66,327.55 L695.16,331.12 L704.66,338.38 L714.19,343.36 L723.7,347.52 L733.21,351.44 L742.73,355.85 L752.23,356.51" fill="none" stroke="#8B949E" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-r-dark)"/>
+<path d="M582.43,229.04 L602.37,276.67 L622.26,297.49 L642.17,313.78 L662.11,319.66 L682.01,328.24 L701.91,337.86 L721.85,341.65 L741.75,348.79 L761.69,353.32 L781.59,358.82 L801.51,366.31 L821.48,372.04 L841.38,374.77 L861.28,380.66 L881.22,384.45 L901.12,388.38 L921.03,391.5 L940.96,393.16 L960.86,394.86" fill="none" stroke="#5BB88A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 3.5" clip-path="url(#curves-r-dark)"/>
+<path d="M583.96,230.23 L605.25,277.4 L626.5,298.64 L647.75,314.96 L669.04,320.3 L690.29,328.9 L711.54,338.58 L732.84,341.91 L754.09,349.44 L775.38,355.63 L796.63,359.58 L817.89,367.17 L839.18,371.68 L860.43,374.54 L881.67,381.52 L902.96,385.8 L924.21,389.06 L945.46,392.21 L966.75,394.59 L988,396.03" fill="none" stroke="#79A8E8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" clip-path="url(#curves-r-dark)"/>
+<circle cx="752.23" cy="356.51" r="5.5" fill="#131922"/>
+<circle cx="752.23" cy="356.51" r="3.5" fill="#8B949E"/>
+<circle cx="846.64" cy="377.66" r="5.5" fill="#131922"/>
+<circle cx="846.64" cy="377.66" r="3.5" fill="#476A94"/>
+<circle cx="857.57" cy="388.56" r="5.5" fill="#131922"/>
+<circle cx="857.57" cy="388.56" r="3.5" fill="#5F8AC0"/>
+<circle cx="988" cy="396.03" r="5.5" fill="#131922"/>
+<circle cx="988" cy="396.03" r="3.5" fill="#79A8E8"/>
+<circle cx="960.86" cy="394.86" r="5.5" fill="#131922"/>
+<circle cx="960.86" cy="394.86" r="3.5" fill="#5BB88A"/>
+<circle cx="752.23" cy="365.65" r="6" fill="#131922"/>
+<circle cx="752.23" cy="365.65" r="4" fill="#5F8AC0"/>
+<circle cx="960.86" cy="393.93" r="6" fill="#131922"/>
+<circle cx="960.86" cy="393.93" r="4" fill="#79A8E8"/>
+<rect x="628" y="180" width="170" height="74" rx="8" fill="#161B22" stroke="#262C36" stroke-width="1"/>
+<text x="638" y="198" font-size="11" fill="#E6EDF3" font-weight="600" class="n">477.6 s: Transformer</text>
+<path d="M638,211 L652,211" fill="none" stroke="#8B949E" stroke-width="2" stroke-linejoin="round"/>
+<text x="656" y="215" font-size="11" fill="#C9D1D9">Transformer</text>
+<text x="788" y="215" font-size="11" fill="#E6EDF3" font-weight="600" text-anchor="end" class="n">1.0566</text>
+<path d="M638,226 L652,226" fill="none" stroke="#5F8AC0" stroke-width="2" stroke-linejoin="round"/>
+<text x="656" y="230" font-size="11" fill="#C9D1D9">FastWeight</text>
+<text x="788" y="230" font-size="11" fill="#E6EDF3" font-weight="600" text-anchor="end" class="n">1.0299</text>
+<text x="638" y="246" font-size="11" fill="#8B949E" class="n">−0.0267 @ 84.8M tok</text>
+<rect x="806" y="180" width="184" height="74" rx="8" fill="#161B22" stroke="#262C36" stroke-width="1"/>
+<text x="816" y="198" font-size="11" fill="#E6EDF3" font-weight="600" class="n">995.9 s: No-MTP done</text>
+<path d="M816,211 L830,211" fill="none" stroke="#5BB88A" stroke-width="2.4" stroke-linejoin="round" stroke-dasharray="6 3.5"/>
+<text x="834" y="215" font-size="11" fill="#C9D1D9">No-MTP</text>
+<text x="980" y="215" font-size="11" fill="#E6EDF3" font-weight="600" text-anchor="end" class="n">0.9443</text>
+<path d="M816,226 L830,226" fill="none" stroke="#79A8E8" stroke-width="2.6" stroke-linejoin="round"/>
+<text x="834" y="230" font-size="11" fill="#C9D1D9">Joint MTP</text>
+<text x="980" y="230" font-size="11" fill="#E6EDF3" font-weight="600" text-anchor="end" class="n">0.9470</text>
+<text x="816" y="246" font-size="11" fill="#8B949E" class="n">−0.0027 Mix · −0.011 Wiki</text>
+<rect x="32" y="474" width="976" height="72" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="52" y="496" font-size="12" fill="#E6EDF3" font-weight="600">Why MoE trails on wall-clock at 60M scale</text>
+<text x="52" y="515" font-size="11" fill="#C9D1D9">At 60M (12K tok/step), joint-MTP MoE spends 28% of each step in optimizer (per-expert NorMuon + CWD).</text>
+<text x="52" y="533" font-size="11" fill="#8B949E" class="n">G4 4K proxy (131K pos/step): sparse B16×A2 +37.6–52.9% vs dense (109.9K–122.1K vs 79.9K pos/s).</text>
+<text x="32" y="564" font-size="11" fill="#8B949E">Data: benchmarks/kora_v23_512, kora_v2_frontier_512, kora_v2_freeze_512 &amp; kora_v2_preflight</text>
 </svg>
