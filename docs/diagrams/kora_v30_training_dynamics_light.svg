@@ -1,118 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="760" viewBox="0 0 1000 760" role="img" aria-labelledby="v30train-t v30train-d">
-<title id="v30train-t">How Kora v3.0-E Achieves Gains at Zero Inference Cost</title>
-<desc id="v30train-d">Two-zone systems diagram showing how Kora v3.0-E improves quality at zero inference cost. On the left, four interacting training-time controllers — Adaptive Semantic Regularizer with 5% delay, 5-15% sin-squared ramp, softplus hinge ECF and EMA reader weighting [0.20, 1.50]; 4-Bucket Spike-Only Clipping plus Pointer Head-Muon (2, 32, d); Hash-Collision Guard plus BOS-Safe Vocab Centering; and Per-Head Q/KV Orthogonalization, soft 0.50 mHC2 stream ceiling, and scale-safe 3% [128, 4096] Tri-SWA — form a super-additive loop (-0.00344 BPB net synergy, 2.97x tighter seed spread) that trains the Sparse MoE Decoder while curing SharedSemBank key collapse (22.4 to 63.8 of 64), lifting L9 gate 3.4x, cutting hash norm noise ~10x, clearing L10 ceiling saturation (100% to 0%), and eliminating late-tail erosion (0.0000). Across the vertical Export Boundary, all four controllers are discarded, leaving an identical KORA2 inference model (510.4M / 160.1M active prod or 103.8M / 56.6M active pilot) with +0 parameters, +0 FLOPs/token, +0 B KV cache, drop-in kora-rs-v27 compatibility (4,248 tok/s Q4_0 B1, 64/64 parity), and 2-seed verified gains of -0.00352 BPB Mix, -0.0081 Wiki OOD, and +0.65 pp LAMBADA.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="640" viewBox="0 0 1040 640" role="img" aria-labelledby="kora-v30-dynamics-title-light kora-v30-dynamics-desc-light">
+<title id="kora-v30-dynamics-title-light">How Kora v3.0-E trains at zero inference cost</title>
+<desc id="kora-v30-dynamics-desc-light">Minimalist monograph systems diagram showing how Kora v3.0-E improves quality at zero inference cost. On the left, four interacting training-time controllers — Adaptive Semantic Regularizer (22.4 to 63.8/64 keys), 4-Bucket ZClip plus Pointer Head-Muon (L9 gate 3.4x), Hash-Collision Guard plus BOS-Safe Vocab (~10x lower hash norm), and Per-Head Q/KV Orthogonalization plus mHC2 ceiling guard and Scale-Safe Tri-SWA (L10 saturation 100% to 0%) — form a super-additive training loop (-0.00344 BPB synergy, 0.0000 erosion, 2.97x tighter seed spread). Across the dashed export boundary, all four controllers are discarded, leaving an identical KORA2 inference binary (+0 parameters, +0 FLOPs/token, +0 B KV cache) delivering 4,248 tok/s AVX-512 Q4_0 CPU decode with 64/64 parity and two-seed verified gains of -0.00352 BPB Mix, -0.0081 OOD Wiki, and +0.65 pp LAMBADA.</desc>
 <defs>
-<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
-<marker id="v30train-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="v30train-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="v30train-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#1d74c6"/></marker>
-<marker id="v30train-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#b45309"/></marker>
-<marker id="v30train-a4" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="v30train-a5" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#1d74c6"/></marker>
-<marker id="v30train-a6" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="v30train-a7" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5B6472"/>
+  </marker>
+  <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#195AC7"/>
+  </marker>
+  <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B94E0E"/>
+  </marker>
+  <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0C7A4B"/>
+  </marker>
+  <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6239CC"/>
+  </marker>
 </defs>
-<rect width="1000" height="760" fill="#ffffff"/>
-<text x="32" y="42" font-size="22" fill="#17212b" font-weight="700">How Kora v3.0-E Achieves Gains at Zero Inference Cost</text>
-<text x="32" y="66" font-size="13" fill="#3b4855">Four interacting training-time controllers cure representation collapse and late-tail erosion — then drop away cleanly at export</text>
-<rect x="24" y="84" width="952" height="634" rx="8" fill="#f7f9fc"/>
-<text x="32" y="742" font-size="11.5" fill="#4e5e70" class="n">Wave 14 256 MiB paired validation (65.83M tokens/seed, seeds 4829 &amp; 9059) · 510.4M / 160.1M active &amp; 103.8M / 56.6M active topologies · zero inference overhead</text>
-<text x="44" y="109" font-size="11.5" fill="#185fa4" font-weight="700">TRAINING ONLY · 4 INTERACTING CONTROLLERS</text>
-<rect x="627.08" y="95" width="113.84" height="22" rx="11" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>
-<text x="684" y="109.8" font-size="11" fill="#984608" font-weight="700" text-anchor="middle">Export Boundary</text>
-<text x="956" y="109" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end">INFERENCE · ZERO EXTRA COST</text>
-<path d="M684,120 L684,712" fill="none" stroke="#b45309" stroke-width="1.8" stroke-dasharray="6 4"/>
-<rect x="38" y="126" width="614" height="586" rx="5" fill="#e9eef4"/>
-<text x="636" y="150" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">active only in backprop &amp; step</text>
-<text x="54" y="150" font-size="14" fill="#17212b" font-weight="600">Training-Time Optimization Loop</text>
-<rect x="52" y="162" width="286" height="160" rx="6" fill="#ffffff" stroke="#13865b" stroke-width="1.5"/>
-<rect x="259.52" y="173" width="68.48" height="20" rx="10" fill="#e9f6f0" stroke="#13865b" stroke-width="1"/>
-<text x="293.76" y="186.8" font-size="11" fill="#0c7450" font-weight="700" text-anchor="middle">SemBank</text>
-<text x="64" y="187" font-size="12" fill="#0c7450" font-weight="700">1. Adaptive Semantic Reg.</text>
-<path d="M64,200 L326,200" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="64" y="219" font-size="11.5" fill="#17212b" font-weight="600">5% delay → 5–15% sin² ramp (λ=0.006)</text>
-<text x="64" y="238" font-size="11.5" fill="#3b4855">Softplus hinge ECF (16 slices) + EMA</text>
-<text x="64" y="257" font-size="11.5" fill="#3b4855">reader weights [0.20, 1.50] + bias decay</text>
-<rect x="62" y="276" width="266" height="34" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="195" y="297" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">SemBank: 22.4 → 63.8 / 64 (64 peak)</text>
-<rect x="354" y="162" width="286" height="160" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.5"/>
-<rect x="563.97" y="173" width="66.03" height="20" rx="10" fill="#edf4fc" stroke="#1d74c6" stroke-width="1"/>
-<text x="596.99" y="186.8" font-size="11" fill="#185fa4" font-weight="700" text-anchor="middle">4-Bucket</text>
-<text x="366" y="187" font-size="12" fill="#185fa4" font-weight="700">2. Spike Clip + Head-Muon</text>
-<path d="M366,200 L628,200" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="366" y="219" font-size="11.5" fill="#17212b" font-weight="600">Decouples vocab / trunk / ptr / hc_route</text>
-<text x="366" y="238" font-size="11.5" fill="#3b4855">Zero-sync spike ceiling + per-head</text>
-<text x="366" y="257" font-size="11.5" fill="#3b4855">(2, 32, d) orthogonal copy-value Muon</text>
-<rect x="364" y="276" width="266" height="34" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="497" y="297" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">L9 gate 3.4× · copy PR 11.5 → 23.5</text>
-<rect x="52" y="480" width="286" height="160" rx="6" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/>
-<rect x="268.91" y="491" width="59.09" height="20" rx="10" fill="#fef3c7" stroke="#b45309" stroke-width="1"/>
-<text x="298.45" y="504.8" font-size="11" fill="#984608" font-weight="700" text-anchor="middle">Engram</text>
-<text x="64" y="505" font-size="12" fill="#984608" font-weight="700">3. Hash Guard + BOS-Safe</text>
-<path d="M64,518 L326,518" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="64" y="537" font-size="11.5" fill="#17212b" font-weight="600">Hit-normalized SNR collision decay</text>
-<text x="64" y="556" font-size="11.5" fill="#3b4855">per 65K slice on SkipHashEngram</text>
-<text x="64" y="575" font-size="11.5" fill="#3b4855">Zero-drift &lt;|bos|&gt; in BalancedNesterov</text>
-<rect x="62" y="594" width="266" height="34" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="195" y="615" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">Cuts hash norm noise ~10× (2.59 → 0.25)</text>
-<rect x="354" y="480" width="286" height="160" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.5"/>
-<rect x="579.92" y="491" width="50.08" height="20" rx="10" fill="#edf4fc" stroke="#1d74c6" stroke-width="1"/>
-<text x="604.96" y="504.8" font-size="11" fill="#185fa4" font-weight="700" text-anchor="middle">mHC2</text>
-<text x="366" y="505" font-size="12" fill="#185fa4" font-weight="700">4. Q/KV Ortho + Ceiling + SWA</text>
-<path d="M366,518 L628,518" fill="none" stroke="#e4e9ef" stroke-width="1"/>
-<text x="366" y="537" font-size="11.5" fill="#17212b" font-weight="600">Per-head Q &amp; K/V polar5 ortho splits</text>
-<text x="366" y="556" font-size="11.5" fill="#3b4855">Soft 0.50 row-norm guard on mHC2</text>
-<text x="366" y="575" font-size="11.5" fill="#3b4855">Scale-safe 3% [128, 4096] Tri-SWA</text>
-<rect x="364" y="594" width="266" height="34" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="497" y="615" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">L10 sat. 100% → 0% · erosion 0.0000</text>
-<path d="M338,236 L354,236" fill="none" stroke="#13865b" stroke-width="1.3" marker-end="url(#v30train-a0)"/>
-<path d="M354,244 L338,244" fill="none" stroke="#13865b" stroke-width="1.3" marker-end="url(#v30train-a0)"/>
-<path d="M338,554 L354,554" fill="none" stroke="#13865b" stroke-width="1.3" marker-end="url(#v30train-a0)"/>
-<path d="M354,562 L338,562" fill="none" stroke="#13865b" stroke-width="1.3" marker-end="url(#v30train-a0)"/>
-<rect x="52" y="356" width="346" height="92" rx="6" fill="#e9f6f0" stroke="#13865b" stroke-width="1.8"/>
-<text x="225" y="380" font-size="14" fill="#0c7450" font-weight="700" text-anchor="middle">Super-Additive Loop</text>
-<text x="225" y="402" font-size="11.5" fill="#17212b" font-weight="700" text-anchor="middle" class="n">−0.00344 BPB net synergy · 2.97× tighter seed spread</text>
-<text x="225" y="423" font-size="11" fill="#3b4855" text-anchor="middle" class="n">Solo arms lose (+0.00280) → stack wins (−0.00064)</text>
-<rect x="420" y="356" width="220" height="92" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.7"/>
-<text x="530" y="380" font-size="13.5" fill="#185fa4" font-weight="700" text-anchor="middle">Sparse MoE Decoder</text>
-<text x="530" y="403" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle">12L / 14L Trunk + Tri-Memory</text>
-<text x="530" y="423" font-size="11" fill="#3b4855" text-anchor="middle">DualCopyDoc · DepthRoute</text>
-<path d="M195,322 L195,356" fill="none" stroke="#13865b" stroke-width="1.5" marker-end="url(#v30train-a1)"/>
-<path d="M497,322 L497,338 L318,338 L318,356" fill="none" stroke="#1d74c6" stroke-width="1.5" marker-end="url(#v30train-a2)"/>
-<path d="M195,480 L195,448" fill="none" stroke="#b45309" stroke-width="1.5" marker-end="url(#v30train-a3)"/>
-<path d="M497,480 L497,464 L318,464 L318,448" fill="none" stroke="#1d74c6" stroke-width="1.5" marker-end="url(#v30train-a2)"/>
-<path d="M398,402 L420,402" fill="none" stroke="#13865b" stroke-width="1.7" marker-end="url(#v30train-a4)"/>
-<path d="M539,322 L539,356" fill="none" stroke="#1d74c6" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#v30train-a5)"/>
-<path d="M539,480 L539,448" fill="none" stroke="#1d74c6" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#v30train-a5)"/>
-<rect x="52" y="652" width="588" height="46" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>
-<text x="346" y="670" font-size="11.5" fill="#984608" font-weight="700" text-anchor="middle">Discarded at Export (All 4 Training-Only Controllers Dropped):</text>
-<text x="346" y="688" font-size="11" fill="#3b4855" text-anchor="middle">ECF projections · EMA readers · ZClip-4 stats · NorMuon · SNR decay · mHC guard · Tri-SWA</text>
-<rect x="716" y="126" width="246" height="586" rx="5" fill="#e9eef4"/>
-<text x="732" y="150" font-size="14" fill="#17212b" font-weight="600">Identical Inference Artifact</text>
-<rect x="730" y="162" width="218" height="124" rx="6" fill="#212b34" stroke="#212b34" stroke-width="1.2"/>
-<text x="839" y="192" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">KORA2 Model</text>
-<text x="839" y="217" font-size="11.5" fill="#b9c4ce" font-weight="600" text-anchor="middle" class="n">510.4M / 160.1M active (prod)</text>
-<text x="839" y="238" font-size="11.5" fill="#b9c4ce" text-anchor="middle" class="n">103.8M / 56.6M active (pilot)</text>
-<text x="839" y="264" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">Identical topology to baseline</text>
-<path d="M640,402 L700,402 L700,224 L730,224" fill="none" stroke="#13865b" stroke-width="2" marker-end="url(#v30train-a6)"/>
-<rect x="730" y="302" width="218" height="120" rx="6" fill="#e9f6f0" stroke="#13865b" stroke-width="1.5"/>
-<text x="839" y="326" font-size="13" fill="#0c7450" font-weight="700" text-anchor="middle">Zero Inference Overhead</text>
-<text x="839" y="351" font-size="12" fill="#17212b" font-weight="700" text-anchor="middle" class="n">+0 parameters</text>
-<text x="839" y="372" font-size="12" fill="#17212b" font-weight="700" text-anchor="middle" class="n">+0 FLOPs / token</text>
-<text x="839" y="393" font-size="12" fill="#17212b" font-weight="700" text-anchor="middle" class="n">+0 B KV cache</text>
-<rect x="730" y="438" width="218" height="114" rx="6" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.4"/>
-<text x="839" y="462" font-size="13" fill="#185fa4" font-weight="700" text-anchor="middle">Drop-In kora-rs-v27</text>
-<text x="839" y="486" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle" class="n">4,248 tok/s Q4_0 B1 (103M)</text>
-<text x="839" y="506" font-size="11.5" fill="#3b4855" text-anchor="middle" class="n">2,024 tok/s Q4_0 B1 (510M)</text>
-<text x="839" y="528" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">64/64 greedy CPU parity</text>
-<rect x="730" y="568" width="218" height="130" rx="6" fill="#ffffff" stroke="#13865b" stroke-width="1.8"/>
-<rect x="730" y="578" width="4" height="110" rx="2" fill="#13865b"/>
-<text x="744" y="592" font-size="13" fill="#0c7450" font-weight="700">2-Seed Verified Gains</text>
-<text x="744" y="616" font-size="11.5" fill="#17212b" font-weight="700" class="n">−0.00352 BPB Mix (p = 1.000)</text>
-<text x="744" y="637" font-size="11.5" fill="#0c7450" font-weight="700" class="n">−0.0081 Wiki OOD (114/124)</text>
-<text x="744" y="658" font-size="11.5" fill="#984608" font-weight="700" class="n">+0.65 pp LAMBADA (p=0.0093)</text>
-<text x="744" y="680" font-size="11" fill="#3b4855" class="n">0.0000 erosion · 2.97× tighter</text>
-<path d="M839,286 L839,302" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#v30train-a7)"/>
-<path d="M839,422 L839,438" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#v30train-a1)"/>
-<path d="M839,552 L839,568" fill="none" stroke="#1d74c6" stroke-width="1.4" marker-end="url(#v30train-a2)"/>
+<rect x="0" y="0" width="1040" height="640" fill="#FAFAFB"/>
+<text x="58" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#505968">TRAINING ONLY · 4 INTERACTING CONTROLLERS</text>
+<text x="720" y="54" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#0C7A4B">INFERENCE · ZERO OVERHEAD</text>
+<rect x="430" y="166" width="214" height="198" rx="18" fill="#ECEEF3" stroke="#C4CBD6" stroke-width="1.2"/>
+<rect x="422" y="172" width="214" height="198" rx="18" fill="#F4F5F8" stroke="#8C95A4" stroke-width="1.25"/>
+<rect x="414" y="178" width="214" height="198" rx="18" fill="#FFFFFF" stroke="#1E232B" stroke-width="1.4"/>
+<text x="521.0" y="250" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15.5" font-weight="600" fill="#14181F">Kora Sparse MoE</text>
+<text x="521.0" y="274" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#505968">510M / 160M active</text>
+<text x="521.0" y="294" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" fill="#505968">103M / 56M arena</text>
+<rect x="438.0" y="314.0" width="166.0" height="36.0" rx="9" fill="#EAF7F1" stroke="#0C7A4B" stroke-width="1.35"/>
+<text x="521.0" y="336.3" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" font-weight="500" fill="#14181F">−0.00344 synergy</text>
+<rect x="58.0" y="104.0" width="286.0" height="62.0" rx="12" fill="#EAF7F1" stroke="#0C7A4B" stroke-width="1.35"/>
+<text x="201.0" y="132.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Adaptive SemReg</text>
+<text x="201.0" y="149.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">keys 22.4 -&gt; 63.8/64 · 64 peak</text>
+<path d="M 344 135.0 L 376 135.0 L 376 216.0 L 408 216.0" fill="none" stroke="#0C7A4B" stroke-width="1.35" marker-end="url(#arr-green)"/>
+<rect x="58.0" y="194.0" width="286.0" height="62.0" rx="12" fill="#ECF3FE" stroke="#195AC7" stroke-width="1.35"/>
+<text x="201.0" y="222.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">4-Bucket ZClip + HeadMuon</text>
+<text x="201.0" y="239.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">decoupled clip · L9 gate 3.4×</text>
+<path d="M 344 225.0 L 376 225.0 L 376 256.7 L 408 256.7" fill="none" stroke="#195AC7" stroke-width="1.35" marker-end="url(#arr-blue)"/>
+<rect x="58.0" y="284.0" width="286.0" height="62.0" rx="12" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35"/>
+<text x="201.0" y="312.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">HashGuard + BOS-Safe</text>
+<text x="201.0" y="329.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">SNR decay · zero BOS drift</text>
+<path d="M 344 315.0 L 376 315.0 L 376 297.3 L 408 297.3" fill="none" stroke="#B94E0E" stroke-width="1.35" marker-end="url(#arr-amber)"/>
+<rect x="58.0" y="374.0" width="286.0" height="62.0" rx="12" fill="#F3EEFE" stroke="#6239CC" stroke-width="1.35"/>
+<text x="201.0" y="402.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">HeadKV + Cap + Tri-SWA</text>
+<text x="201.0" y="419.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">L10 cap 100% -&gt; 0% · 0 erosion</text>
+<path d="M 344 405.0 L 376 405.0 L 376 338.0 L 408 338.0" fill="none" stroke="#6239CC" stroke-width="1.35" marker-end="url(#arr-violet)"/>
+<line x1="521.0" y1="376.0" x2="479.0" y2="496.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="521.0" cy="376.0" r="3.3" fill="#195AC7"/>
+<text x="467.0" y="501.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#195AC7">2.97× tighter seed spread</text>
+<text x="467.0" y="519.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">0.0000 erosion across seeds 4829 &amp; 9059</text>
+<line x1="678" y1="78" x2="678" y2="578" stroke="#626C7D" stroke-width="1.3" stroke-dasharray="6 5"/>
+<line x1="646" y1="277.0" x2="712" y2="277.0" stroke="#0C7A4B" stroke-width="1.6" marker-end="url(#arr-green)"/>
+<circle cx="678" cy="277.0" r="4.2" fill="#0C7A4B"/>
+<text x="678" y="604" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#505968">export boundary · controllers dropped</text>
+<rect x="722" y="134" width="260" height="286" rx="20" fill="#FFFFFF" stroke="#0C7A4B" stroke-width="1.5"/>
+<text x="852.0" y="174" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="16" font-weight="600" fill="#14181F">KORA2 Binary</text>
+<text x="852.0" y="195" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#505968">identical inference graph</text>
+<rect x="746.0" y="218.0" width="212.0" height="34.0" rx="9" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="852.0" y="239.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#14181F">+0 parameters</text>
+<rect x="746.0" y="264.0" width="212.0" height="34.0" rx="9" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="852.0" y="285.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#14181F">+0 FLOPs / token</text>
+<rect x="746.0" y="310.0" width="212.0" height="34.0" rx="9" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="852.0" y="331.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#14181F">+0 B KV cache</text>
+<rect x="746.0" y="360.0" width="212.0" height="40.0" rx="10" fill="#EAF7F1" stroke="#0C7A4B" stroke-width="1.35"/>
+<text x="852.0" y="377.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">4,248 tok/s CPU Q4_0</text>
+<text x="852.0" y="394.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">64/64 exact parity</text>
+<line x1="852.0" y1="420.0" x2="742.0" y2="496.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="852.0" cy="420.0" r="3.3" fill="#0C7A4B"/>
+<text x="754.0" y="501.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#0C7A4B">−0.00352 BPB Mix</text>
+<text x="754.0" y="519.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">−0.0081 Wiki · +0.65 pp LAMBADA</text>
 </svg>

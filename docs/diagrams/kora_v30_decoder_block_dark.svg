@@ -1,199 +1,106 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="824" viewBox="0 0 1000 824" role="img" aria-labelledby="v30block-t v30block-d">
-<title id="v30block-t">Inside a Kora v3.0 Sparse Decoder Block</title>
-<desc id="v30block-d">Architectural diagram tracing exact top-to-bottom two-stream tensor flow inside one Kora v3.0 sparse decoder block, annotated with 510M-A160M flagship (14 layers, width 768) and 103.8M arena (12 layers, width 512) shapes. On the left, two parallel residual rails (Stream 0 Local/Syntax and Stream 1 Deep/Semantic, tensor shape [B, T, 2, d]) pass through Sinkhorn-exact doubly-stochastic mHC2 read and mix-write gates at each sub-block without residual collapse. In the center, a pre-block hook injects DepthRoute, SkipHashEngram (L1, L10), and SharedSemBank; Sub-Block 1 runs RMSNorm, 4-tap BOS-reset causal CanonConv, and Grouped-Query Attention (12Q:4KV at 510M or 8Q:4KV at 103M, head width 64) with Q/K RMSNorm, 50% Partial RoPE, Layer-0 V0 value residual, and per-head sigmoid OutputGate; Sub-Block 2 runs RMSNorm, 4-tap CanonConv, and a parallel split summing an always-on shared ReLU-squared FFN with a loss-free EMA-biased Top-2 sparse ReLU-squared MoE (2 of 24 experts width 864 at 510M, or 2 of 12 width 576 at 103M). On the right, the DepthRoute bus maintains stride-3 RMS-normalized anchors (L0, L3, L6, L9, plus L12 at 510M) for attention-over-depth and feeds DepthBackout, which subtracts early-layer unigram drift right before final RMSNorm and the tied LM head. A bottom summary strip compares active versus stored parameters and BF16 KV-cache size for 510M-A160M (160.1M active, 510.4M stored, 59.8 MB at 4K) and 103.8M-A56.6M (56.6M active, 103.8M stored, 12.8 MB at 1K).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="710" viewBox="0 0 1040 710" role="img" aria-labelledby="kora-v30-decoder-title-dark kora-v30-decoder-desc-dark">
+<title id="kora-v30-decoder-title-dark">Kora v3.0 sparse decoder block</title>
+<desc id="kora-v30-decoder-desc-dark">Minimalist monograph schematic of the Kora v3.0 sparse decoder stack (14 layers at 510M-A160M, 12 layers at 103.8M-A56.6M). Concrete bottom tokens feed Embedding plus O(1) SkipHashEngram (8 n-gram hash tables at L1 and L10) into a stacked block frame containing CanonConv to GQA with Layer-0 V0 value residual, two-stream mHC2 residual mixing (x0 syntax and x1 semantic) with RMSNorm, parallel shared ReLU-squared FFN and sparse Top-2 of 24 ReLU-squared MoE (160M active of 510M stored), and SharedSemBank plus DepthRoute hooks, exiting into Linear plus DualCopyDoc pointer mixture and softmax.</desc>
 <defs>
-<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
-<marker id="v30block-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#58a6ff"/></marker>
-<marker id="v30block-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5.5" markerHeight="5.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#f0a73a"/></marker>
-<marker id="v30block-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#3fb978"/></marker>
-<marker id="v30block-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#58a6ff"/></marker>
-<marker id="v30block-a4" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#8e9bab"/></marker>
-<marker id="v30block-a5" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#f0a73a"/></marker>
-<marker id="v30block-a6" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#58a6ff"/></marker>
-<marker id="v30block-a7" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#f0a73a"/></marker>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9DA4B2"/>
+  </marker>
+  <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#66A3FA"/>
+  </marker>
+  <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#EE8B42"/>
+  </marker>
+  <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#47D193"/>
+  </marker>
+  <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#AE91FC"/>
+  </marker>
 </defs>
-<rect width="1000" height="824" fill="#0d1117"/>
-<text x="32" y="41" font-size="22" fill="#e6edf3" font-weight="700">Inside a Kora v3.0 Sparse Decoder Block</text>
-<text x="968" y="39" font-size="11.5" fill="#b6c0ca" font-weight="600" text-anchor="end">Stream 1 / MoE</text>
-<circle cx="869.47" cy="35" r="4.2" fill="#f0a73a"/>
-<text x="851.47" y="39" font-size="11.5" fill="#b6c0ca" font-weight="600" text-anchor="end">Memory / Depth</text>
-<circle cx="748.92" cy="35" r="4.2" fill="#3fb978"/>
-<text x="730.92" y="39" font-size="11.5" fill="#b6c0ca" font-weight="600" text-anchor="end">Compute</text>
-<circle cx="670" cy="35" r="4.2" fill="#58a6ff"/>
-<text x="32" y="65" font-size="12.5" fill="#b6c0ca">Exact two-stream tensor flow through one routed layer — shown with 510M-A160M flagship and 103.8M arena shapes</text>
-<rect x="24" y="82" width="952" height="706" rx="8" fill="#10161e"/>
-<text x="32" y="809" font-size="11" fill="#8b98a6">Verified against model_510m.py (510.4M/A160.1M, 14L) and v11_frontier.py (103.8M/A56.6M, 12L) · zero inference overhead from v3.0 dynamics</text>
-<rect x="40" y="94" width="178" height="610" rx="6" fill="#161c26"/>
-<text x="54" y="117" font-size="13.5" fill="#e6edf3" font-weight="700">Two-Stream mHC2</text>
-<text x="129" y="133" font-size="11" fill="#b6c0ca" font-weight="500" text-anchor="middle">Residual rails [B, T, 2, d]</text>
-<path d="M84,186 L84,668" fill="none" stroke="#58a6ff" stroke-width="2.6"/>
-<path d="M174,186 L174,668" fill="none" stroke="#f0a73a" stroke-width="2.6"/>
-<path d="M84,292 L84,304" fill="none" stroke="#58a6ff" stroke-width="2.2" marker-end="url(#v30block-a0)"/>
-<path d="M174,292 L174,304" fill="none" stroke="#f0a73a" stroke-width="2.2" marker-end="url(#v30block-a1)"/>
-<path d="M84,428 L84,440" fill="none" stroke="#58a6ff" stroke-width="2.2" marker-end="url(#v30block-a0)"/>
-<path d="M174,428 L174,440" fill="none" stroke="#f0a73a" stroke-width="2.2" marker-end="url(#v30block-a1)"/>
-<path d="M84,542 L84,554" fill="none" stroke="#58a6ff" stroke-width="2.2" marker-end="url(#v30block-a0)"/>
-<path d="M174,542 L174,554" fill="none" stroke="#f0a73a" stroke-width="2.2" marker-end="url(#v30block-a1)"/>
-<rect x="48" y="142" width="162" height="46" rx="5" fill="#0f141b" stroke="#8e9bab" stroke-width="1.5"/>
-<text x="129" y="161.42" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="middle">Input x<tspan dy="3.6" font-size="9.6">0</tspan><tspan dy="-3.6">, x</tspan><tspan dy="3.6" font-size="9.6">1</tspan></text>
-<text x="129" y="177.22" font-size="11" fill="#b6c0ca" text-anchor="middle">510M: 768 · 103M: 512</text>
-<rect x="56.62" y="192.5" width="54.75" height="19" rx="9.5" fill="#0f2238" stroke="#58a6ff" stroke-width="1"/>
-<text x="84" y="205.8" font-size="11" fill="#58a6ff" font-weight="600" text-anchor="middle">x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3"> Local</tspan></text>
-<rect x="147.48" y="192.5" width="53.05" height="19" rx="9.5" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1"/>
-<text x="174" y="205.8" font-size="11" fill="#f0a73a" font-weight="600" text-anchor="middle">x<tspan dy="3.3" font-size="8.8">1</tspan><tspan dy="-3.3"> Deep</tspan></text>
-<rect x="48" y="670" width="162" height="28" rx="5" fill="#29323f" stroke="#3c4757" stroke-width="1.2"/>
-<text x="129" y="688.14" font-size="11.5" fill="#f0f6fc" font-weight="700" text-anchor="middle">Out x<tspan dy="3.45" font-size="9.2">0</tspan><tspan dy="-3.45">, x</tspan><tspan dy="3.45" font-size="9.2">1</tspan><tspan dy="-3.45"> [B, T, 2, d]</tspan></text>
-<rect x="234" y="94" width="490" height="64" rx="6" fill="#0f211b" stroke="#3fb978" stroke-width="1.5"/>
-<text x="248" y="114" font-size="12.5" fill="#3fb978" font-weight="700">Pre-Block Depth &amp; Memory Hook</text>
-<rect x="614.3" y="101" width="99.7" height="20" rx="10" fill="#0f141b" stroke="#3fb978" stroke-width="1"/>
-<text x="664.15" y="114.8" font-size="11" fill="#3fb978" font-weight="700" text-anchor="middle">adds Δ to x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3">, x</tspan><tspan dy="3.3" font-size="8.8">1</tspan></text>
-<text x="248" y="132" font-size="11" fill="#e6edf3" font-weight="500">Reads h = 0.6·x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3"> + 0.4·x</tspan><tspan dy="3.3" font-size="8.8">1</tspan><tspan dy="-3.3"> → DepthRoute (L1+) + SkipHashEngram (L1, L10)</tspan></text>
-<text x="248" y="147" font-size="11" fill="#b6c0ca">+ SharedSemBank (510M: L3, L7, L10 · 103M: L3, L6, L9) → broadcast to rails</text>
-<path d="M740,148 L724,148" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v30block-a2)"/>
-<path d="M234,152 L210,152" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v30block-a2)"/>
-<rect x="234" y="170" width="490" height="242" rx="6" fill="#161c26"/>
-<text x="710" y="193" font-size="11" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">d<tspan dy="3.3" font-size="8.8">h</tspan><tspan dy="-3.3"> = 64 · BOS-isolated</tspan></text>
-<text x="248" y="193" font-size="13.5" fill="#e6edf3" font-weight="700">Sub-Block 1 · Attention Branch</text>
-<rect x="48" y="218" width="162" height="46" rx="5" fill="#0f141b" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="129" y="237.42" font-size="12" fill="#58a6ff" font-weight="700" text-anchor="middle">mHC2 Read</text>
-<text x="129" y="253.22" font-size="11" fill="#b6c0ca" text-anchor="middle">h = a·x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3"> + (1−a)·x</tspan><tspan dy="3.3" font-size="8.8">1</tspan></text>
-<path d="M210,241 L248,241" fill="none" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#v30block-a3)"/>
-<rect x="248" y="218" width="92" height="46" rx="5" fill="#0f141b" stroke="#5d6a79" stroke-width="1.4"/>
-<text x="294" y="237.42" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="middle">RMSNorm</text>
-<text x="294" y="253.22" font-size="11" fill="#8b98a6" text-anchor="middle">pre-attn</text>
-<path d="M340,241 L358,241" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v30block-a4)"/>
-<rect x="358" y="218" width="352" height="46" rx="5" fill="#0f141b" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="534" y="237.6" font-size="12.5" fill="#58a6ff" font-weight="700" text-anchor="middle">4-Tap Causal CanonConv</text>
-<text x="534" y="253.4" font-size="11" fill="#b6c0ca" text-anchor="middle">Lags (t, t−1, t−2, t−3) · reset at &lt;|bos|&gt;</text>
-<path d="M534,264 L534,276" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v30block-a4)"/>
-<rect x="248" y="276" width="462" height="126" rx="6" fill="#0f141b" stroke="#58a6ff" stroke-width="1.6"/>
-<text x="260" y="296" font-size="12.5" fill="#58a6ff" font-weight="700">Grouped-Query Attention (GQA)</text>
-<text x="698" y="296" font-size="11" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">510M: 12Q:4KV · 103M: 8Q:4KV</text>
-<path d="M258,304 L700,304" fill="none" stroke="#1f2731" stroke-width="1"/>
-<rect x="258" y="311" width="215" height="39" rx="4" fill="#0f2238" stroke="#58a6ff" stroke-width="1.1"/>
-<text x="365.5" y="327.44" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">Q / K RMSNorm</text>
-<text x="365.5" y="341.84" font-size="11" fill="#b6c0ca" text-anchor="middle">Stabilizes attention logits</text>
-<rect x="485" y="311" width="215" height="39" rx="4" fill="#0f2238" stroke="#58a6ff" stroke-width="1.1"/>
-<text x="592.5" y="327.44" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">50% Partial RoPE</text>
-<text x="592.5" y="341.84" font-size="11" fill="#b6c0ca" text-anchor="middle">50% rotary + 50% NoPE dims</text>
-<rect x="258" y="358" width="215" height="39" rx="4" fill="#0f211b" stroke="#3fb978" stroke-width="1.1"/>
-<text x="365.5" y="374.44" font-size="11.5" fill="#3fb978" font-weight="700" text-anchor="middle">V0 Value Residual</text>
-<text x="365.5" y="388.84" font-size="11" fill="#b6c0ca" text-anchor="middle">V = lerp(V<tspan dy="3.3" font-size="8.8">l</tspan><tspan dy="-3.3">, V</tspan><tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3">) from L0</tspan></text>
-<rect x="485" y="358" width="215" height="39" rx="4" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.1"/>
-<text x="592.5" y="374.44" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">Sigmoid OutputGate</text>
-<text x="592.5" y="388.84" font-size="11" fill="#b6c0ca" text-anchor="middle">g = σ(W<tspan dy="3.3" font-size="8.8">g</tspan><tspan dy="-3.3">z) · suppresses sinks</tspan></text>
-<path d="M248,373 L210,373" fill="none" stroke="#58a6ff" stroke-width="1.6" marker-end="url(#v30block-a3)"/>
-<text x="226" y="366" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">Δ</text>
-<rect x="48" y="343" width="162" height="60" rx="5" fill="#0f2238" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="129" y="361.74" font-size="11.5" fill="#58a6ff" font-weight="700" text-anchor="middle">mHC2 Mix &amp; Write</text>
-<text x="129" y="377.14" font-size="11" fill="#b6c0ca" text-anchor="middle">Sinkhorn 2×2 H<tspan dy="3.3" font-size="8.8">res</tspan><tspan dy="-3.3"> (p, 1−p)</tspan></text>
-<text x="129" y="392.54" font-size="11" fill="#b6c0ca" text-anchor="middle">+ w<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3">Δ, w</tspan><tspan dy="3.3" font-size="8.8">1</tspan><tspan dy="-3.3">Δ · ‖H</tspan><tspan dy="3.3" font-size="8.8">res</tspan><tspan dy="-3.3">‖</tspan><tspan dy="3.3" font-size="8.8">2</tspan><tspan dy="-3.3">≤1</tspan></text>
-<rect x="234" y="424" width="490" height="280" rx="6" fill="#161c26"/>
-<text x="710" y="447" font-size="11" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">510M: L2–L13 · 103M: L2–L9</text>
-<text x="248" y="447" font-size="13.5" fill="#e6edf3" font-weight="700">Sub-Block 2 · Shared FFN + Top-2 MoE</text>
-<rect x="48" y="458" width="162" height="46" rx="5" fill="#0f141b" stroke="#f0a73a" stroke-width="1.5"/>
-<text x="129" y="477.42" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="middle">mHC2 Read</text>
-<text x="129" y="493.22" font-size="11" fill="#b6c0ca" text-anchor="middle">h = a·x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3"> + (1−a)·x</tspan><tspan dy="3.3" font-size="8.8">1</tspan></text>
-<path d="M210,481 L248,481" fill="none" stroke="#f0a73a" stroke-width="1.6" marker-end="url(#v30block-a5)"/>
-<rect x="248" y="458" width="92" height="46" rx="5" fill="#0f141b" stroke="#5d6a79" stroke-width="1.4"/>
-<text x="294" y="477.42" font-size="12" fill="#e6edf3" font-weight="700" text-anchor="middle">RMSNorm</text>
-<text x="294" y="493.22" font-size="11" fill="#8b98a6" text-anchor="middle">pre-FFN</text>
-<path d="M340,481 L358,481" fill="none" stroke="#8e9bab" stroke-width="1.5" marker-end="url(#v30block-a4)"/>
-<rect x="358" y="458" width="352" height="46" rx="5" fill="#0f141b" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="534" y="477.6" font-size="12.5" fill="#58a6ff" font-weight="700" text-anchor="middle">4-Tap Causal CanonConv</text>
-<text x="534" y="493.4" font-size="11" fill="#b6c0ca" text-anchor="middle">Lags (t, t−1, t−2, t−3) · reset at &lt;|bos|&gt;</text>
-<path d="M534,504 L534,515" fill="none" stroke="#8e9bab" stroke-width="1.5"/>
-<path d="M340,515 L579,515" fill="none" stroke="#8e9bab" stroke-width="1.5"/>
-<circle cx="534" cy="515" r="2.6" fill="#8e9bab"/>
-<path d="M340,515 L340,524" fill="none" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#v30block-a6)"/>
-<path d="M579,515 L579,524" fill="none" stroke="#f0a73a" stroke-width="1.5" marker-end="url(#v30block-a7)"/>
-<rect x="248" y="524" width="184" height="92" rx="5" fill="#0f2238" stroke="#58a6ff" stroke-width="1.5"/>
-<text x="340" y="552.3" font-size="12.5" fill="#58a6ff" font-weight="700" text-anchor="middle">Shared Dense FFN</text>
-<text x="340" y="567.1" font-size="11" fill="#58a6ff" font-weight="600" text-anchor="middle">Always-on ReLU² baseline</text>
-<text x="340" y="581.9" font-size="11" fill="#e6edf3" text-anchor="middle">ReLU²(z W<tspan dy="3.3" font-size="8.8">up</tspan><tspan dy="-3.3">) W</tspan><tspan dy="3.3" font-size="8.8">down</tspan></text>
-<text x="340" y="596.7" font-size="11" fill="#b6c0ca" text-anchor="middle">510M: 1,440 · 103M: 1,152</text>
-<rect x="448" y="524" width="262" height="38" rx="5" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
-<text x="579" y="540.42" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="middle">Sparse Top-2 MoE Router</text>
-<text x="579" y="554.22" font-size="11" fill="#b6c0ca" text-anchor="middle">Loss-free EMA bias · 0 aux loss</text>
-<path d="M579,562 L579,571" fill="none" stroke="#f0a73a" stroke-width="1.5" marker-end="url(#v30block-a7)"/>
-<rect x="448" y="571" width="262" height="46" rx="5" fill="#0f141b" stroke="#f0a73a" stroke-width="1.5"/>
-<text x="579" y="591.22" font-size="12" fill="#f0a73a" font-weight="700" text-anchor="middle">Top-2 Routed Experts · ReLU²</text>
-<text x="579" y="605.42" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="middle">510M: 2/24×864 · 103M: 2/12×576</text>
-<path d="M340,616 L340,626" fill="none" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#v30block-a0)"/>
-<path d="M579,617 L579,636 L350,636" fill="none" stroke="#f0a73a" stroke-width="1.5" marker-end="url(#v30block-a1)"/>
-<circle cx="340" cy="636" r="10" fill="#0f141b" stroke="#8e9bab" stroke-width="1.5"/>
-<path d="M334.2,636 L345.8,636" fill="none" stroke="#8e9bab" stroke-width="1.5"/>
-<path d="M340,630.2 L340,641.8" fill="none" stroke="#8e9bab" stroke-width="1.5"/>
-<text x="464.5" y="629" font-size="11" fill="#b6c0ca" font-weight="500" text-anchor="middle">2·∑ p<tspan dy="3.3" font-size="8.8">k</tspan><tspan dy="-3.3"> E</tspan><tspan dy="3.3" font-size="8.8">k</tspan><tspan dy="-3.3">(z)  (weighted sum)</tspan></text>
-<path d="M330,636 L210,636" fill="none" stroke="#f0a73a" stroke-width="1.6" marker-end="url(#v30block-a5)"/>
-<text x="226" y="629" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">Δ</text>
-<rect x="48" y="605" width="162" height="58" rx="5" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
-<text x="129" y="622.94" font-size="11.5" fill="#f0a73a" font-weight="700" text-anchor="middle">mHC2 Mix &amp; Write</text>
-<text x="129" y="638.14" font-size="11" fill="#b6c0ca" text-anchor="middle">Doubly-stochastic 2×2 mix</text>
-<text x="129" y="653.34" font-size="11" fill="#b6c0ca" text-anchor="middle">+ w<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3">Δ, w</tspan><tspan dy="3.3" font-size="8.8">1</tspan><tspan dy="-3.3">Δ · no collapse</tspan></text>
-<rect x="248" y="666" width="462" height="28" rx="4" fill="#0f141b" stroke="#1f2731" stroke-width="1.1"/>
-<text x="479" y="684" font-size="11" fill="#b6c0ca" font-weight="500" text-anchor="middle">Dense prelude L0–L1 (3,168 / 2,304) omits router · L2+ runs Shared + Top-2 MoE</text>
-<rect x="740" y="94" width="220" height="610" rx="6" fill="#161c26"/>
-<text x="946" y="117" font-size="11" fill="#8b98a6" font-weight="500" text-anchor="end" class="n">stride 3</text>
-<text x="754" y="117" font-size="13.5" fill="#e6edf3" font-weight="700">Cross-Layer Depth</text>
-<text x="754" y="134" font-size="11" fill="#b6c0ca" font-weight="500">RMS-normalized depth anchors</text>
-<path d="M766,148 L766,330" fill="none" stroke="#3fb978" stroke-width="2"/>
-<path d="M740,148 L766,148" fill="none" stroke="#3fb978" stroke-width="1.6"/>
-<circle cx="766" cy="148" r="3" fill="#3fb978"/>
-<circle cx="766" cy="162" r="3.6" fill="#3fb978"/>
-<path d="M766,162 L778,162" fill="none" stroke="#3fb978" stroke-width="1.4"/>
-<rect x="778" y="146" width="168" height="32" rx="4" fill="#0f211b" stroke="#3fb978" stroke-width="1.2"/>
-<text x="788" y="166" font-size="11.5" fill="#3fb978" font-weight="700">L0</text>
-<text x="820" y="166" font-size="11" fill="#b6c0ca">Embed + V0 source</text>
-<circle cx="766" cy="204" r="3.6" fill="#3fb978"/>
-<path d="M766,204 L778,204" fill="none" stroke="#3fb978" stroke-width="1.4"/>
-<rect x="778" y="188" width="168" height="32" rx="4" fill="#0f211b" stroke="#3fb978" stroke-width="1.2"/>
-<text x="788" y="208" font-size="11.5" fill="#3fb978" font-weight="700">L3</text>
-<text x="820" y="208" font-size="11" fill="#b6c0ca">Early-mid anchor</text>
-<circle cx="766" cy="246" r="3.6" fill="#3fb978"/>
-<path d="M766,246 L778,246" fill="none" stroke="#3fb978" stroke-width="1.4"/>
-<rect x="778" y="230" width="168" height="32" rx="4" fill="#0f211b" stroke="#3fb978" stroke-width="1.2"/>
-<text x="788" y="250" font-size="11.5" fill="#3fb978" font-weight="700">L6</text>
-<text x="820" y="250" font-size="11" fill="#b6c0ca">Mid-depth anchor</text>
-<circle cx="766" cy="288" r="3.6" fill="#3fb978"/>
-<path d="M766,288 L778,288" fill="none" stroke="#3fb978" stroke-width="1.4"/>
-<rect x="778" y="272" width="168" height="32" rx="4" fill="#0f211b" stroke="#3fb978" stroke-width="1.2"/>
-<text x="788" y="292" font-size="11.5" fill="#3fb978" font-weight="700">L9</text>
-<text x="820" y="292" font-size="11" fill="#b6c0ca">Upper-mid anchor</text>
-<circle cx="766" cy="330" r="3.6" fill="#3fb978"/>
-<path d="M766,330 L778,330" fill="none" stroke="#3fb978" stroke-width="1.4"/>
-<rect x="778" y="314" width="168" height="32" rx="4" fill="#0f141b" stroke="#3fb978" stroke-width="1.2" stroke-dasharray="4 3"/>
-<text x="788" y="334" font-size="11.5" fill="#3fb978" font-weight="700">L12</text>
-<text x="820" y="334" font-size="11" fill="#b6c0ca">510M 5th anchor</text>
-<path d="M766,330 L766,360" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v30block-a2)"/>
-<rect x="754" y="360" width="192" height="104" rx="5" fill="#0f141b" stroke="#3fb978" stroke-width="1.5"/>
-<text x="850" y="386.72" font-size="12" fill="#3fb978" font-weight="700" text-anchor="middle">DepthRoute Attention</text>
-<text x="850" y="401.52" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="middle">Attends over saved anchors</text>
-<text x="850" y="416.32" font-size="11" fill="#b6c0ca" text-anchor="middle">+ learned identity/null lane</text>
-<text x="850" y="431.12" font-size="11" fill="#3fb978" font-weight="600" text-anchor="middle">h ← w<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3">·h + ‖h‖·∑ w</tspan><tspan dy="3.3" font-size="8.8">k</tspan><tspan dy="-3.3">a</tspan><tspan dy="3.3" font-size="8.8">k</tspan></text>
-<text x="850" y="445.92" font-size="11" fill="#8b98a6" text-anchor="middle">Feeds deeper blocks L1+</text>
-<path d="M850,464 L850,484" fill="none" stroke="#3fb978" stroke-width="1.6" marker-end="url(#v30block-a2)"/>
-<rect x="754" y="484" width="192" height="136" rx="6" fill="#2a1f0d" stroke="#f0a73a" stroke-width="1.5"/>
-<text x="764" y="505" font-size="12.5" fill="#f0a73a" font-weight="700">DepthBackout</text>
-<rect x="883.43" y="491" width="54.57" height="20" rx="10" fill="#0f141b" stroke="#f0a73a" stroke-width="1"/>
-<text x="910.72" y="504.8" font-size="11" fill="#f0a73a" font-weight="700" text-anchor="middle">pre-LM</text>
-<text x="850" y="526" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="middle">Subtracts early-layer</text>
-<text x="850" y="544" font-size="11" fill="#e6edf3" font-weight="600" text-anchor="middle">unigram drift before head:</text>
-<text x="850" y="562" font-size="11" fill="#b6c0ca" font-weight="500" text-anchor="middle">h = β·x<tspan dy="3.3" font-size="8.8">0</tspan><tspan dy="-3.3"> + (1−β)·x</tspan><tspan dy="3.3" font-size="8.8">1</tspan></text>
-<text x="850" y="580" font-size="11" fill="#f0a73a" font-weight="700" text-anchor="middle">RMSNorm(h − ρ·∑ λ<tspan dy="3.3" font-size="8.8">k</tspan><tspan dy="-3.3">a</tspan><tspan dy="3.3" font-size="8.8">k</tspan><tspan dy="-3.3">)</tspan></text>
-<text x="850" y="598" font-size="11" fill="#b6c0ca" text-anchor="middle">3 taps (L3, L6, L9) + 1 β</text>
-<path d="M850,620 L850,640" fill="none" stroke="#8e9bab" stroke-width="1.6" marker-end="url(#v30block-a4)"/>
-<rect x="754" y="640" width="192" height="56" rx="5" fill="#29323f" stroke="#3c4757" stroke-width="1.2"/>
-<text x="850" y="658.1" font-size="12.5" fill="#f0f6fc" font-weight="700" text-anchor="middle">Tied LM Head</text>
-<text x="850" y="672.5" font-size="11" fill="#a9b5c1" text-anchor="middle">510M: 32,768 vocab</text>
-<text x="850" y="686.9" font-size="11" fill="#a9b5c1" text-anchor="middle">103M: 16,384 vocab</text>
-<rect x="40" y="716" width="920" height="60" rx="6" fill="#1d2531"/>
-<rect x="50" y="723" width="444" height="46" rx="5" fill="#0f141b" stroke="#1f2731" stroke-width="1.1"/>
-<rect x="50" y="729" width="4" height="34" rx="2" fill="#58a6ff"/>
-<text x="64" y="742" font-size="12" fill="#58a6ff" font-weight="700" class="n">510M-A160M Flagship  (14L · d=768 · 12Q:4KV)</text>
-<text x="64" y="760" font-size="11" fill="#b6c0ca" font-weight="500" class="n">160.1M active / 510.4M stored · 24 experts (top-2) · 59.8 MB KV @ 4K</text>
-<rect x="506" y="723" width="444" height="46" rx="5" fill="#0f141b" stroke="#1f2731" stroke-width="1.1"/>
-<rect x="506" y="729" width="4" height="34" rx="2" fill="#3fb978"/>
-<text x="520" y="742" font-size="12" fill="#3fb978" font-weight="700" class="n">103.8M-A56.6M Arena  (12L · d=512 · 8Q:4KV)</text>
-<text x="520" y="760" font-size="11" fill="#b6c0ca" font-weight="500" class="n">56.6M active / 103.8M stored · 12 experts (top-2) · 12.8 MB KV @ 1K</text>
+<rect x="0" y="0" width="1040" height="710" fill="#0D0E10"/>
+<rect x="335.0" y="40.0" width="350.0" height="42.0" rx="13" fill="#16181D" stroke="#D0D4DC" stroke-width="1.35"/>
+<text x="510.0" y="66.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14" font-weight="500" fill="#F0F2F5">Linear + DualCopyDoc + softmax</text>
+<line x1="685.0" y1="61.0" x2="768.0" y2="50.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="685.0" cy="61.0" r="3.3" fill="#EE8B42"/>
+<text x="780.0" y="55.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#EE8B42">Pointer copy mix</text>
+<text x="780.0" y="73.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">(1 - λ) P_vocab + λ P_copy</text>
+<rect x="320" y="112" width="420" height="354" rx="20" fill="#0F1013" stroke="#343840" stroke-width="1.2"/>
+<rect x="310" y="120" width="420" height="354" rx="20" fill="#111317" stroke="#585E6A" stroke-width="1.25"/>
+<rect x="300" y="128" width="420" height="354" rx="20" fill="#14161A" stroke="#D0D4DC" stroke-width="1.4"/>
+<text x="750" y="126" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#9AA2B1">×14</text>
+<line x1="510" y1="128" x2="510" y2="88" stroke="#9DA4B2" stroke-width="1.4" marker-end="url(#arr)"/>
+<line x1="510" y1="512" x2="510" y2="452" stroke="#9DA4B2" stroke-width="1.4" marker-end="url(#arr)"/>
+<rect x="365.0" y="406.0" width="290.0" height="40.0" rx="11" fill="#121E30" stroke="#66A3FA" stroke-width="1.35"/>
+<text x="510.0" y="430.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">CanonConv -&gt; GQA + V0</text>
+<line x1="510" y1="406" x2="510" y2="386" stroke="#9DA4B2" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="365.0" y="346.0" width="290.0" height="34.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
+<text x="510.0" y="367.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">mHC2 mix &amp; RMSNorm</text>
+<path d="M 510 462 L 682 462 L 682 363 L 661 363" fill="none" stroke="#66A3FA" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+<path d="M 510 469 L 692 469 L 692 356 L 661 356" fill="none" stroke="#AE91FC" stroke-width="1.3" stroke-dasharray="4 3"/>
+<line x1="510" y1="346" x2="510" y2="326" stroke="#9DA4B2" stroke-width="1.3"/>
+<path d="M 510 326 L 432 326 L 432 314" fill="none" stroke="#9DA4B2" stroke-width="1.25" marker-end="url(#arr)"/>
+<path d="M 510 326 L 586 326 L 586 314" fill="none" stroke="#EE8B42" stroke-width="1.25" marker-end="url(#arr-amber)"/>
+<rect x="362.0" y="258.0" width="140.0" height="50.0" rx="11" fill="#16181D" stroke="#D0D4DC" stroke-width="1.35"/>
+<text x="432.0" y="280.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">Shared FFN</text>
+<text x="432.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">ReLU² dense</text>
+<rect x="514.0" y="258.0" width="144.0" height="50.0" rx="11" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
+<text x="586.0" y="280.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">Top-2 MoE</text>
+<text x="586.0" y="297.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#9AA2B1">2 of 24 · ReLU²</text>
+<path d="M 432 258 L 432 245 L 510 245 L 510 235" fill="none" stroke="#9DA4B2" stroke-width="1.25" marker-end="url(#arr)"/>
+<path d="M 586 258 L 586 245 L 510 245" fill="none" stroke="#EE8B42" stroke-width="1.25"/>
+<rect x="365.0" y="195.0" width="290.0" height="34.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
+<text x="510.0" y="216.7" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13" font-weight="500" fill="#F0F2F5">mHC2 mix &amp; RMSNorm</text>
+<path d="M 510 334 L 682 334 L 682 212 L 661 212" fill="none" stroke="#66A3FA" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+<path d="M 510 340 L 692 340 L 692 205 L 661 205" fill="none" stroke="#AE91FC" stroke-width="1.3" stroke-dasharray="4 3"/>
+<line x1="510" y1="195" x2="510" y2="184" stroke="#9DA4B2" stroke-width="1.25"/>
+<path d="M 510 184 L 434 184 L 434 176" fill="none" stroke="#47D193" stroke-width="1.2" marker-end="url(#arr-green)"/>
+<path d="M 510 184 L 586 184 L 586 176" fill="none" stroke="#AE91FC" stroke-width="1.2" marker-end="url(#arr-violet)"/>
+<rect x="365.0" y="144.0" width="138.0" height="28.0" rx="9" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
+<text x="434.0" y="162.1" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="500" fill="#F0F2F5">SharedSemBank</text>
+<rect x="517.0" y="144.0" width="138.0" height="28.0" rx="9" fill="#1C172B" stroke="#AE91FC" stroke-width="1.35"/>
+<text x="586.0" y="162.1" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="500" fill="#F0F2F5">DepthRoute</text>
+<path d="M 434 144 L 434 135 L 510 135" fill="none" stroke="#47D193" stroke-width="1.2"/>
+<path d="M 586 144 L 586 135 L 510 135" fill="none" stroke="#AE91FC" stroke-width="1.2"/>
+<line x1="300.0" y1="158.0" x2="252.0" y2="146.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="300.0" cy="158.0" r="3.3" fill="#47D193"/>
+<text x="240.0" y="151.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#47D193">Memory hooks</text>
+<text x="240.0" y="169.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">SemBank + DepthRoute</text>
+<line x1="300.0" y1="283.0" x2="252.0" y2="283.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="300.0" cy="283.0" r="3.3" fill="#EE8B42"/>
+<text x="240.0" y="288.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#EE8B42">Sparse compute</text>
+<text x="240.0" y="306.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">160M active / 510M</text>
+<line x1="300.0" y1="426.0" x2="252.0" y2="432.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="300.0" cy="426.0" r="3.3" fill="#66A3FA"/>
+<text x="240.0" y="437.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#66A3FA">Local + global</text>
+<text x="240.0" y="455.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">4-tap Canon · QK-Norm</text>
+<line x1="720.0" y1="212.0" x2="776.0" y2="212.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="720.0" cy="212.0" r="3.3" fill="#AE91FC"/>
+<text x="788.0" y="217.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#AE91FC">2-stream mHC2</text>
+<text x="788.0" y="235.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">x₀ syntax · x₁ semantic</text>
+<line x1="730.0" y1="334.0" x2="776.0" y2="350.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="730.0" cy="334.0" r="3.3" fill="#F0F2F5"/>
+<text x="788.0" y="355.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">Kora v3.0 block</text>
+<text x="788.0" y="373.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">0-cost training loop</text>
+<rect x="355.0" y="512.0" width="310.0" height="38.0" rx="12" fill="#10261D" stroke="#47D193" stroke-width="1.35"/>
+<text x="510.0" y="535.9" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#F0F2F5">Embedding + SkipHashEngram</text>
+<line x1="665.0" y1="531.0" x2="768.0" y2="531.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="665.0" cy="531.0" r="3.3" fill="#47D193"/>
+<text x="780.0" y="536.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#47D193">O(1) n-gram hash</text>
+<text x="780.0" y="554.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#9AA2B1">8 tables · L1 &amp; L10</text>
+<rect x="357.0" y="590.0" width="68.0" height="40.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
+<text x="391.0" y="615.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#9AA2B1">def</text>
+<line x1="391.0" y1="590" x2="391.0" y2="558" stroke="#9DA4B2" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="435.0" y="590.0" width="76.0" height="40.0" rx="10" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
+<text x="473.0" y="615.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">_fib</text>
+<line x1="473.0" y1="590" x2="473.0" y2="558" stroke="#9DA4B2" stroke-width="1.3" marker-end="url(#arr)"/>
+<line x1="473.0" y1="630.0" x2="559.0" y2="664.0" stroke="#727986" stroke-width="1.1"/>
+<circle cx="473.0" cy="630.0" r="3.3" fill="#EE8B42"/>
+<text x="571.0" y="669.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#EE8B42">hashed as 2..3-grams</text>
+<rect x="521.0" y="590.0" width="76.0" height="40.0" rx="10" fill="#2A1B10" stroke="#EE8B42" stroke-width="1.35"/>
+<text x="559.0" y="615.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#F0F2F5">(n):</text>
+<line x1="559.0" y1="590" x2="559.0" y2="558" stroke="#9DA4B2" stroke-width="1.3" marker-end="url(#arr)"/>
+<rect x="607.0" y="590.0" width="56.0" height="40.0" rx="10" fill="#16181D" stroke="#727986" stroke-width="1.35"/>
+<text x="635.0" y="615.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#9AA2B1">...</text>
+<line x1="635.0" y1="590" x2="635.0" y2="558" stroke="#9DA4B2" stroke-width="1.3" marker-end="url(#arr)"/>
 </svg>

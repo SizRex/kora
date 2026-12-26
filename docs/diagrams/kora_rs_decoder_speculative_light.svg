@@ -1,133 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="780" viewBox="0 0 1000 780" role="img" aria-labelledby="krsdec-t krsdec-d">
-<title id="krsdec-t">Native Rust CPU Decoder (kora-rs-v27) &amp; KoraFlash Speculation</title>
-<desc id="krsdec-d">Two-band architecture diagram of the kora-rs-v27 native Rust CPU decoder and KoraFlash speculative execution. Top band: zero-allocation AVX-512 decode pipeline from KORA2 v2.0 memory-mapped weights with 64-byte header, SHA-256, per-tensor CRC32, and private 16-channel transposed Q4_0 pages (zero Python, BLAS, or GPU); through native ByteLevel BPE and pre-allocated lane state (KV slabs, 3-lag FP32 Canon ring, Witness copy history, Depth anchors, &lt;|bos|&gt; rewind, 0 heap allocations in decode); to Dual-Mode Sparse MoE execution (Batch 1 fused Shared plus Top-2 at 4,248 tok/s 103M and 2,024 tok/s 510M Q4_0, vs Batch 8-32 expert-grouped dispatch at 5,482 tok/s 103M B16 Q4_0); and final Tied LM plus DualCopyDoc ConfidenceGuard mix feeding greedy/top-p sampling and CLI or OpenAI HTTP/1.1 SSE transport. Bottom band: KoraFlash lossless speculative decode (--spec) where 5 pre-route RMS anchors and at most 256 committed history rows propose one draft token, a 2-slot masked verify island runs both tokens in one target pass using a 4th temporary Canon lag slot to protect the 3 committed lags, and exact target sampling either accepts both rows (2 target tokens per forward pass) or rejects cleanly by discarding the 4th temporary slot and leaving KV and Witness untouched for 100% lossless seeded parity.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="700" viewBox="0 0 1040 700" role="img" aria-labelledby="kora-rs-spec-title-light kora-rs-spec-desc-light">
+<title id="kora-rs-spec-title-light">kora-rs-v27 native Rust CPU decoder and KoraFlash speculation</title>
+<desc id="kora-rs-spec-desc-light">Minimalist monograph decoder diagram of kora-rs-v27 and KoraFlash lossless speculative decoding on a concrete token sequence (The _cat _sat _on plus draft token _the). Target token _on and one KoraFlash draft token _the (proposed from 5 pre-route RMS anchors) enter the stacked 14-layer kora-rs-v27 CPU decoder (KORA2 mmap with SHA-256 and 16-channel AVX-512 Q4_0, zero heap allocations, fused Shared plus Top-2 MoE at 4,248 tok/s B1 and 5,482 tok/s B16) in one parallel masked 2-slot pass using a 4th temporary Canon lag slot to protect the 3 committed lags. At the top, Accept commits KV, Canon and Witness to emit 2 exact tokens in 1 pass; Reject discards the 4th temporary slot for 100% lossless distribution and seed parity.</desc>
 <defs>
-<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Helvetica,Arial,sans-serif}.n{font-variant-numeric:tabular-nums}</style>
-<marker id="krsdec-a0" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
-<marker id="krsdec-a1" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#29343f"/></marker>
-<marker id="krsdec-a2" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="krsdec-a3" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#1d74c6"/></marker>
-<marker id="krsdec-a4" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#1d74c6"/></marker>
-<marker id="krsdec-a5" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#13865b"/></marker>
-<marker id="krsdec-a6" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6.5" markerHeight="6.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,1 L10,5 L0,9 Z" fill="#b45309"/></marker>
+  <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#5B6472"/>
+  </marker>
+  <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#195AC7"/>
+  </marker>
+  <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#B94E0E"/>
+  </marker>
+  <marker id="arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0C7A4B"/>
+  </marker>
+  <marker id="arr-violet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#6239CC"/>
+  </marker>
 </defs>
-<rect width="1000" height="780" fill="#ffffff"/>
-<text x="32" y="42" font-size="22" fill="#17212b" font-weight="700">Native Rust CPU Decoder (kora-rs-v27) &amp; KoraFlash Speculation</text>
-<text x="32" y="66" font-size="13" fill="#3b4855">Zero-allocation AVX-512 sparse MoE decode pipeline and exact lossless 1-proposal masked verification with rollback</text>
-<rect x="24" y="84" width="952" height="654" rx="8" fill="#f7f9fc"/>
-<text x="32" y="762" font-size="11.5" fill="#4e5e70" class="n">Ryzen 7 9800X3D (6 threads, AVX-512, Q4_0) · 0 heap allocations in 24 decode loops · 100% lossless distribution &amp; seeded parity</text>
-<rect x="38" y="98" width="924" height="304" rx="5" fill="#e9eef4"/>
-<text x="946" y="122" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">0 Python · 0 BLAS · 0 GPU</text>
-<text x="54" y="122" font-size="14" fill="#17212b" font-weight="600">Zero-Allocation Native CPU Decode Pipeline (kora-rs-v27)</text>
-<rect x="52" y="138" width="206" height="250" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.5"/>
-<text x="155" y="161" font-size="13" fill="#185fa4" font-weight="700" text-anchor="middle">1. KORA2 v2.0 mmap</text>
-<text x="155" y="182" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle">64B header + SHA-256</text>
-<text x="155" y="201" font-size="11" fill="#3b4855" text-anchor="middle">Per-tensor CRC32 checked</text>
-<text x="155" y="220" font-size="11" fill="#3b4855" text-anchor="middle">Immutable zero-copy map</text>
-<rect x="62" y="236" width="186" height="140" rx="5" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.1"/>
-<text x="155" y="258" font-size="12" fill="#185fa4" font-weight="700" text-anchor="middle">AVX-512 16-ch Q4_0</text>
-<text x="155" y="280" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle">Private CoW transpose</text>
-<text x="155" y="300" font-size="11" fill="#3b4855" text-anchor="middle">1 FP16 scale / 16 channels</text>
-<text x="155" y="320" font-size="11" fill="#3b4855" text-anchor="middle">FP32 activations kept</text>
-<text x="155" y="348" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">0 Python · 0 BLAS · 0 GPU</text>
-<rect x="282" y="138" width="206" height="250" rx="6" fill="#ffffff" stroke="#13865b" stroke-width="1.5"/>
-<text x="385" y="161" font-size="13" fill="#0c7450" font-weight="700" text-anchor="middle">2. BPE &amp; Lane State</text>
-<text x="385" y="182" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle">Native ByteLevel BPE (32K)</text>
-<text x="385" y="201" font-size="11" fill="#3b4855" text-anchor="middle">&lt;|bos|&gt; rewinds pos &amp; lags</text>
-<rect x="292" y="220" width="186" height="114" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="385" y="241" font-size="12" fill="#0c7450" font-weight="700" text-anchor="middle">Pre-Allocated Per-Lane</text>
-<text x="385" y="263" font-size="11.5" fill="#17212b" text-anchor="middle">KV cache slabs (FP32)</text>
-<text x="385" y="283" font-size="11.5" fill="#17212b" text-anchor="middle">3-lag FP32 Canon ring</text>
-<text x="385" y="303" font-size="11.5" fill="#17212b" text-anchor="middle">Witness copy history</text>
-<text x="385" y="323" font-size="11.5" fill="#3b4855" text-anchor="middle">5 DepthRoute anchors</text>
-<rect x="292" y="344" width="186" height="32" rx="16" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="385" y="364" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">0 heap allocs in decode</text>
-<rect x="512" y="138" width="206" height="250" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.5"/>
-<text x="615" y="161" font-size="12.5" fill="#185fa4" font-weight="700" text-anchor="middle">3. Dual-Mode Sparse MoE</text>
-<rect x="522" y="176" width="186" height="94" rx="5" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.1"/>
-<text x="615" y="195" font-size="12" fill="#185fa4" font-weight="700" text-anchor="middle">Batch = 1 (Fused)</text>
-<text x="615" y="214" font-size="11" fill="#3b4855" text-anchor="middle">Shared + Top-2 stacked</text>
-<text x="615" y="234" font-size="11.5" fill="#17212b" font-weight="700" text-anchor="middle" class="n">4,248 tok/s (103M Q4_0)</text>
-<text x="615" y="253" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle" class="n">2,024 tok/s (510M Q4_0)</text>
-<rect x="522" y="282" width="186" height="94" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="615" y="301" font-size="12" fill="#0c7450" font-weight="700" text-anchor="middle">Batch 8–32 (Grouped)</text>
-<text x="615" y="320" font-size="11" fill="#3b4855" text-anchor="middle">Expert-sorted + barriers</text>
-<text x="615" y="340" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle" class="n">5,482 tok/s B16 (103M)</text>
-<text x="615" y="359" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle" class="n">2,075 tok/s B32 (510M)</text>
-<rect x="742" y="138" width="206" height="250" rx="6" fill="#ffffff" stroke="#29343f" stroke-width="1.4"/>
-<text x="845" y="161" font-size="13" fill="#17212b" font-weight="700" text-anchor="middle">4. Output &amp; Transport</text>
-<rect x="752" y="176" width="186" height="82" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.1"/>
-<text x="845" y="195" font-size="11.5" fill="#984608" font-weight="700" text-anchor="middle">Tied LM + DualCopyDoc</text>
-<text x="845" y="215" font-size="11.5" fill="#17212b" text-anchor="middle">ConfidenceGuard λ mix</text>
-<text x="845" y="235" font-size="11" fill="#3b4855" text-anchor="middle">Greedy (T=0) / Top-p draw</text>
-<path d="M845,258 L845,276" fill="none" stroke="#29343f" stroke-width="1.4" marker-end="url(#krsdec-a0)"/>
-<rect x="752" y="276" width="186" height="100" rx="5" fill="#212b34" stroke="#212b34" stroke-width="1.1"/>
-<text x="845" y="299" font-size="12" fill="#ffffff" font-weight="700" text-anchor="middle">CLI &amp; OpenAI HTTP/1.1</text>
-<text x="845" y="321" font-size="11" fill="#b9c4ce" text-anchor="middle">completions &amp; chat API</text>
-<text x="845" y="341" font-size="11" fill="#b9c4ce" text-anchor="middle">SSE UTF-8 + stop buffer</text>
-<text x="845" y="362" font-size="11" fill="#ffffff" font-weight="600" text-anchor="middle">1.52 MB static binary</text>
-<path d="M258,263 L282,263" fill="none" stroke="#29343f" stroke-width="1.6" marker-end="url(#krsdec-a1)"/>
-<path d="M488,263 L512,263" fill="none" stroke="#29343f" stroke-width="1.6" marker-end="url(#krsdec-a1)"/>
-<path d="M718,263 L742,263" fill="none" stroke="#29343f" stroke-width="1.6" marker-end="url(#krsdec-a1)"/>
-<rect x="38" y="418" width="924" height="320" rx="5" fill="#e9eef4"/>
-<text x="946" y="442" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="n">1-proposal masked verify · exact parity</text>
-<text x="54" y="442" font-size="14" fill="#17212b" font-weight="600">KoraFlash Lossless Speculative Decode (--spec)</text>
-<rect x="52" y="456" width="232" height="268" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.5"/>
-<text x="168" y="479" font-size="13" fill="#185fa4" font-weight="700" text-anchor="middle">Step 1: Draft Proposal</text>
-<rect x="64" y="494" width="208" height="68" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.1"/>
-<text x="168" y="513" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">5 Pre-Route RMS Anchors</text>
-<text x="168" y="533" font-size="11.5" fill="#17212b" font-weight="600" text-anchor="middle" class="n">≤ 256 committed history rows</text>
-<text x="168" y="551" font-size="11" fill="#3b4855" text-anchor="middle">Rolling KoraFlash KV ring</text>
-<path d="M168,562 L168,580" fill="none" stroke="#13865b" stroke-width="1.4" marker-end="url(#krsdec-a2)"/>
-<rect x="64" y="580" width="208" height="72" rx="5" fill="#edf4fc" stroke="#1d74c6" stroke-width="1.1"/>
-<text x="168" y="600" font-size="12" fill="#185fa4" font-weight="700" text-anchor="middle">KoraFlash Head (6.89M)</text>
-<text x="168" y="620" font-size="11.5" fill="#17212b" text-anchor="middle">emb(x<tspan dy="3.45" font-size="9.2">t</tspan><tspan dy="-3.45">) + [MASK] token</tspan></text>
-<text x="168" y="639" font-size="11" fill="#3b4855" text-anchor="middle">1-layer ReLU² masked pass</text>
-<path d="M168,652 L168,668" fill="none" stroke="#1d74c6" stroke-width="1.4" marker-end="url(#krsdec-a3)"/>
-<rect x="64" y="668" width="208" height="46" rx="5" fill="#ffffff" stroke="#1d74c6" stroke-width="1.3"/>
-<text x="168" y="687" font-size="12" fill="#185fa4" font-weight="700" text-anchor="middle">Proposes x̂<tspan dy="3.6" font-size="9.6">t+1</tspan><tspan dy="-3.6"> (argmax)</tspan></text>
-<text x="168" y="705" font-size="11" fill="#4e5e70" text-anchor="middle">&lt;|bos|&gt; falls back safely</text>
-<path d="M284,590 L312,590" fill="none" stroke="#1d74c6" stroke-width="1.7" marker-end="url(#krsdec-a4)"/>
-<rect x="312" y="456" width="266" height="268" rx="6" fill="#ffffff" stroke="#1d74c6" stroke-width="1.6"/>
-<text x="445" y="479" font-size="13" fill="#185fa4" font-weight="700" text-anchor="middle">Step 2: 2-Slot Verify Island</text>
-<text x="445" y="498" font-size="11" fill="#3b4855" text-anchor="middle">One batched target pass over [x<tspan dy="3.3" font-size="8.8">t</tspan><tspan dy="-3.3">, x̂</tspan><tspan dy="3.3" font-size="8.8">t+1</tspan><tspan dy="-3.3">]</tspan></text>
-<rect x="326" y="510" width="112" height="48" rx="5" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="382" y="530" font-size="12" fill="#0c7450" font-weight="700" text-anchor="middle">Row 0: x<tspan dy="3.6" font-size="9.6">t</tspan></text>
-<text x="382" y="548" font-size="11" fill="#3b4855" text-anchor="middle">Pending token</text>
-<rect x="452" y="510" width="112" height="48" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.3" stroke-dasharray="4 3"/>
-<text x="508" y="530" font-size="12" fill="#984608" font-weight="700" text-anchor="middle">Row 1: x̂<tspan dy="3.6" font-size="9.6">t+1</tspan></text>
-<text x="508" y="548" font-size="11" fill="#3b4855" text-anchor="middle">Draft proposal</text>
-<rect x="326" y="572" width="238" height="92" rx="5" fill="#fef3c7" stroke="#b45309" stroke-width="1.2"/>
-<text x="445" y="591" font-size="11.5" fill="#984608" font-weight="700" text-anchor="middle">4-Slot CanonConv Lag Ring</text>
-<rect x="336" y="601" width="50" height="30" rx="4" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="361" y="620" font-size="11" fill="#0c7450" font-weight="700" text-anchor="middle">Lag 3</text>
-<rect x="392" y="601" width="50" height="30" rx="4" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="417" y="620" font-size="11" fill="#0c7450" font-weight="700" text-anchor="middle">Lag 2</text>
-<rect x="448" y="601" width="50" height="30" rx="4" fill="#e9f6f0" stroke="#13865b" stroke-width="1.2"/>
-<text x="473" y="620" font-size="11" fill="#0c7450" font-weight="700" text-anchor="middle">Lag 1</text>
-<rect x="504" y="601" width="50" height="30" rx="4" fill="#ffffff" stroke="#b45309" stroke-width="1.2" stroke-dasharray="3 2"/>
-<text x="529" y="620" font-size="11" fill="#984608" font-weight="700" text-anchor="middle">Temp 4</text>
-<text x="445" y="650" font-size="11" fill="#17212b" font-weight="600" text-anchor="middle">4th temp slot shields 3 committed lags</text>
-<rect x="326" y="674" width="238" height="38" rx="5" fill="#ffffff" stroke="#29343f" stroke-width="1.3"/>
-<text x="445" y="697" font-size="11.5" fill="#17212b" font-weight="700" text-anchor="middle">Sample y<tspan dy="3.45" font-size="9.2">t+1</tspan><tspan dy="-3.45"> from Row 0 P</tspan><tspan dy="3.45" font-size="9.2">target</tspan></text>
-<path d="M578,590 L594,590" fill="none" stroke="#29343f" stroke-width="1.6"/>
-<circle cx="594" cy="590" r="3" fill="#29343f"/>
-<path d="M594,590 L594,519 L614,519" fill="none" stroke="#13865b" stroke-width="1.7" marker-end="url(#krsdec-a5)"/>
-<rect x="614" y="456" width="334" height="126" rx="6" fill="#e9f6f0" stroke="#13865b" stroke-width="1.7"/>
-<rect x="862.24" y="468" width="73.76" height="20" rx="10" fill="#ffffff" stroke="#13865b" stroke-width="1"/>
-<text x="899.12" y="481.8" font-size="11" fill="#0c7450" font-weight="700" text-anchor="middle">y<tspan dy="3.3" font-size="8.8">t+1</tspan><tspan dy="-3.3"> = x̂</tspan><tspan dy="3.3" font-size="8.8">t+1</tspan></text>
-<text x="628" y="482" font-size="13" fill="#0c7450" font-weight="700">Step 3A: ACCEPT</text>
-<text x="628" y="508" font-size="11.5" fill="#17212b" font-weight="600">Draw bonus token y<tspan dy="3.45" font-size="9.2">t+2</tspan><tspan dy="-3.45"> from Row 1 logits</tspan></text>
-<text x="628" y="528" font-size="11" fill="#3b4855">Commit 2 rows to KV, Canon ring, Witness &amp; Flash</text>
-<rect x="626" y="542" width="310" height="28" rx="5" fill="#ffffff" stroke="#13865b" stroke-width="1.1"/>
-<text x="781" y="560" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="middle">2 exact target tokens emitted in 1 forward pass</text>
-<path d="M594,590 L594,661 L614,661" fill="none" stroke="#b45309" stroke-width="1.7" marker-end="url(#krsdec-a6)"/>
-<rect x="614" y="598" width="334" height="126" rx="6" fill="#fef3c7" stroke="#b45309" stroke-width="1.7"/>
-<rect x="863.01" y="610" width="72.99" height="20" rx="10" fill="#ffffff" stroke="#b45309" stroke-width="1"/>
-<text x="899.51" y="623.8" font-size="11" fill="#984608" font-weight="700" text-anchor="middle">y<tspan dy="3.3" font-size="8.8">t+1</tspan><tspan dy="-3.3"> ≠ x̂</tspan><tspan dy="3.3" font-size="8.8">t+1</tspan></text>
-<text x="628" y="624" font-size="13" fill="#984608" font-weight="700">Step 3B: REJECT</text>
-<text x="628" y="650" font-size="11.5" fill="#17212b" font-weight="600">Discard 4th temp Canon slot; stop at Row 0</text>
-<text x="628" y="670" font-size="11" fill="#3b4855">KV slabs, Witness &amp; Flash ≤256 ring stay untouched</text>
-<rect x="626" y="684" width="310" height="28" rx="5" fill="#ffffff" stroke="#b45309" stroke-width="1.1"/>
-<text x="781" y="702" font-size="11.5" fill="#984608" font-weight="700" text-anchor="middle">Exact y<tspan dy="3.45" font-size="9.2">t+1</tspan><tspan dy="-3.45"> emitted · 100% lossless seeded parity</tspan></text>
+<rect x="0" y="0" width="1040" height="700" fill="#FAFAFB"/>
+<rect x="235.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#EAF7F1" stroke="#0C7A4B" stroke-width="1.35"/>
+<text x="342.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Accept -&gt; 2 tokens</text>
+<text x="342.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">commit KV + Canon + Copy</text>
+<rect x="490.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35"/>
+<text x="597.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Reject -&gt; drop [tmp]</text>
+<text x="597.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">100% lossless parity</text>
+<path d="M 470 142 L 470 114 L 343 114 L 343 96" fill="none" stroke="#0C7A4B" stroke-width="1.4" marker-end="url(#arr-green)"/>
+<path d="M 470 142 L 470 114 L 597 114 L 597 96" fill="none" stroke="#B94E0E" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+<rect x="275" y="126" width="430" height="326" rx="20" fill="#ECEEF3" stroke="#C4CBD6" stroke-width="1.2"/>
+<rect x="265" y="134" width="430" height="326" rx="20" fill="#F4F5F8" stroke="#8C95A4" stroke-width="1.25"/>
+<rect x="255" y="142" width="430" height="326" rx="20" fill="#FFFFFF" stroke="#1E232B" stroke-width="1.4"/>
+<text x="715" y="140" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="14.5" font-weight="500" fill="#505968">×14</text>
+<rect x="305.0" y="396.0" width="330.0" height="48.0" rx="11" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="470.0" y="417.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">KORA2 mmap · AVX-512 Q4_0</text>
+<text x="470.0" y="434.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">SHA-256 · CRC32 · 0 heap allocs</text>
+<line x1="470" y1="396" x2="470" y2="372" stroke="#5B6472" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="305.0" y="316.0" width="330.0" height="50.0" rx="11" fill="#ECF3FE" stroke="#195AC7" stroke-width="1.35"/>
+<text x="470.0" y="338.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">Fused Shared + Top-2 MoE</text>
+<text x="470.0" y="355.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">B1 4,248 tok/s · B16 5,482 tok/s</text>
+<line x1="470" y1="316" x2="470" y2="292" stroke="#5B6472" stroke-width="1.35" marker-end="url(#arr)"/>
+<rect x="305" y="168" width="330" height="118" rx="14" fill="#FFFFFF" stroke="#6239CC" stroke-width="1.35"/>
+<text x="470" y="194" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="600" fill="#6239CC">2-slot masked verify pass</text>
+<text x="470" y="213" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" fill="#505968">scores [_on] and [_the] together</text>
+<rect x="327.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="359.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-3</text>
+<rect x="401.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="433.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-2</text>
+<rect x="475.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="507.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#14181F">t-1</text>
+<rect x="549.0" y="232.0" width="64.0" height="34.0" rx="8" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35" stroke-dasharray="4 3"/>
+<text x="581.0" y="253.5" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12.5" font-weight="500" fill="#B94E0E">tmp</text>
+<line x1="255.0" y1="248.0" x2="209.0" y2="240.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="255.0" cy="248.0" r="3.3" fill="#B94E0E"/>
+<text x="197.0" y="245.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#B94E0E">4-slot Canon ring</text>
+<text x="197.0" y="263.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">4th slot guards lags</text>
+<line x1="255.0" y1="341.0" x2="209.0" y2="348.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="255.0" cy="341.0" r="3.3" fill="#195AC7"/>
+<text x="197.0" y="353.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#195AC7">Pure Rust CPU</text>
+<text x="197.0" y="371.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">0 Python · 0 GPU</text>
+<line x1="695.0" y1="226.0" x2="751.0" y2="220.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="695.0" cy="226.0" r="3.3" fill="#14181F"/>
+<text x="763.0" y="225.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">kora-rs-v27</text>
+<text x="763.0" y="243.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">1.51 MB · OpenAI SSE</text>
+<line x1="685.0" y1="341.0" x2="751.0" y2="348.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="685.0" cy="341.0" r="3.3" fill="#0C7A4B"/>
+<text x="763.0" y="353.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#0C7A4B">510M-A160M CPU</text>
+<text x="763.0" y="371.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#505968">2,024 tok/s Q4_0 B1</text>
+<rect x="766.0" y="488.0" width="212.0" height="54.0" rx="12" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35"/>
+<text x="872.0" y="512.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#14181F">KoraFlash head</text>
+<text x="872.0" y="529.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#505968">5 anchors · &lt;=256 ctx</text>
+<path d="M 685 420 L 872.0 420 L 872.0 482" fill="none" stroke="#B94E0E" stroke-width="1.3" stroke-dasharray="5 4" marker-end="url(#arr-amber)"/>
+<rect x="272.0" y="562.0" width="62.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="303.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">The</text>
+<rect x="344.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="381.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">_cat</text>
+<rect x="428.0" y="562.0" width="74.0" height="42.0" rx="10" fill="#FFFFFF" stroke="#626C7D" stroke-width="1.35"/>
+<text x="465.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#505968">_sat</text>
+<rect x="512.0" y="562.0" width="68.0" height="42.0" rx="10" fill="#ECF3FE" stroke="#195AC7" stroke-width="1.35"/>
+<text x="546.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">_on</text>
+<rect x="590.0" y="562.0" width="78.0" height="42.0" rx="10" fill="#FDF1E8" stroke="#B94E0E" stroke-width="1.35" stroke-dasharray="5 3"/>
+<text x="629.0" y="588.4" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#14181F">_the</text>
+<line x1="546.0" y1="562" x2="546.0" y2="474" stroke="#195AC7" stroke-width="1.45" marker-end="url(#arr-blue)"/>
+<line x1="629.0" y1="562" x2="629.0" y2="474" stroke="#B94E0E" stroke-width="1.45" stroke-dasharray="5 3" marker-end="url(#arr-amber)"/>
+<path d="M 766 515.0 L 687.0 515.0 L 687.0 583 L 673.0 583" fill="none" stroke="#B94E0E" stroke-width="1.35" marker-end="url(#arr-amber)"/>
+<line x1="546.0" y1="604.0" x2="456.0" y2="646.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="546.0" cy="604.0" r="3.3" fill="#195AC7"/>
+<text x="444.0" y="651.0" text-anchor="end" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#195AC7">target token</text>
+<line x1="629.0" y1="604.0" x2="707.0" y2="646.0" stroke="#626C7D" stroke-width="1.1"/>
+<circle cx="629.0" cy="604.0" r="3.3" fill="#B94E0E"/>
+<text x="719.0" y="651.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#B94E0E">1 draft proposal</text>
 </svg>
