@@ -11,6 +11,9 @@ venv/
 target/
 kora_rs_v27/target/
 kora_rs_v27/artifacts/
+kora_rs_burn/target/
+kora_rs_burn/artifacts/
+kora_rs_burn/runs/
 .work/
 **/*.rs.bk
 *.exe
@@ -28,6 +31,7 @@ kora_rs_v27/artifacts/
 *.pth
 *.safetensors
 *.bin
+*.kbin
 *.kora
 *.kora2
 *.gguf

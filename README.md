@@ -2,7 +2,7 @@
 
 Kora is an independent project: an original family of small language models plus native Rust inference engines (`kora-rs` for Kora v1 and `kora-rs-v27` for Kora v2.5–v3.0), built from scratch on single cloud GPUs (Google Colab A100/G4 Blackwell and Modal H100/B200) and a local AMD Radeon RX 7900 XTX. No cluster, no institutional compute budget.
 
-[Results](#kora-vs-a-standard-transformer) · [Kora v3.0](#kora-v30-two-seed-proof-wave-14) · [1 GiB Chinchilla Arena](#chinchilla-saturation-1-gib-unique-tournament-modal-b200) · [Architecture](#architecture-kora-v30-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [Docs](docs/README.md) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
+[Results](#kora-vs-a-standard-transformer) · [Kora v3.0](#kora-v30-two-seed-proof-wave-14) · [1 GiB Chinchilla Arena](#chinchilla-saturation-1-gib-unique-tournament-modal-b200) · [Architecture](#architecture-kora-v30-510m-a160m) · [Kora-150M](#kora-150m-shipped-weights-kora-v1) · [kora-rs](#kora-rs-native-inference-engine) · [kora-rs-burn (v4.0)](#kora-rs-burn-pure-rust-vulkan-trainer--kora-v40-hybrid-loop) · [Docs](docs/README.md) · [Research log](docs/RESEARCH_LOG.md) · [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0)
 
 ## At a glance
 
@@ -13,6 +13,7 @@ Kora is an independent project: an original family of small language models plus
 - **Chinchilla-saturated `1 GiB unique` tournament (`263.4M` targets, `19.32 tok/active_param`, Modal B200).** Scaling to true Chinchilla saturation (`25.4M` stored / `13.6M` active `direct` layout) exposed that `E3` `pointer.v` HeadMuon regresses on long horizons (`+0.00052` Mix, `KILL`), whereas removing it and pairing `E2+E4+E5+ZClip-4` with **`V5_BilinearCopyVerify`** (`Δ = 0` params/FLOPs/KV) won **11/11 metrics** (`−0.00163` Mix `p = 1.000`, `−0.00334` OOD Wiki with `75.8%` doc wins, `−0.00217` Rare, `+1.73 pp` ARC, `−0.01486` HumanEval BPB), and full **`EV_GrandStack`** (`E1–E5 + V1–V5`) flipped strongly positive for the lowest Mix BPB (**`0.94445`**, **`−0.00286`**, `p = 1.000`, leading all `12/12` trajectory checkpoints).
 - **Flagship `510M-A160M` Pass 5c live H100/B200 qualification.** Lossless BF16 + CUDA Graphs reached **`346.2K / 312.5K / 299.7K tok/s`** at `1K / 2K / 4K` (**`326.8K` WSD average**, `6.55×` vs baseline, `108.0 GiB` VRAM at `accum=1`) on **NVIDIA B200** and **`199.0K / 185.0K / 178.7K tok/s`** (**`190.5K` WSD average**, `3.82×` vs baseline, `56.8 GiB` VRAM at `accum=2`) on **NVIDIA H100**; live H100 post-training verified Stage 2 MTP, bit-exact Stage 3 SFT resume, Stage 4 Dr.GRPO RLVR (`0 / 7,824` expert flips, `5.25e-6` max logp replay diff, `13.46 GiB` VRAM), and Linux `libseccomp2` (`5/5 PASS`).
 - **ROCm Pass 4 (`gfx1100`).** Reached **95,298 tok/s** Turbo `graph4` on `V27` (`+40.8%` vs Pass 3, `+89%` vs Pass 2 Champion, 58 wave32 kernels, 0 TDR resets), **72,647 tok/s** Strict `graph8` (passing all four quality and speed gates), and **84,963 tok/s** Turbo `graph4` (`+30.0%` vs Pass 3 `65.4K`, `43.10 ms` max graph, 0 TDR resets) on full active-`E2+E3+E4+E5` `Kora v3.0-E`.
+- **Pure-Rust Burn/CubeCL Vulkan stack & Kora v4.0 Hybrid-Loop ([`kora_rs_burn/`](kora_rs_burn/README.md)).** Full pretraining, post-training (Stages 2–4), evaluation, OpenAI SSE serving, and `KORA2` export in pure Rust (**Burn `0.22.1` + CubeCL `0.11.4`**, zero PyTorch/ROCm/C++, **15/15** fused SPIR-V kernel families, **`287/287`** CPU tests, **4/4** PyTorch parity `train_loss diff = 0.000e0`). On RX 7900 XTX (`F16`, `0` overflow retries): **97.6K tok/s** peak synthetic (`6.72×` over baseline), **71.4–76.7K tok/s** on real `1 GiB unique` `V_Stack` (**`+43%` faster than PyTorch ROCm + HIP graphs** `49.8K`), and **20.5K tok/s** on Flagship `510M-A160M` @ 4K **without gradient checkpointing** (`13.80 GiB` VRAM). **Kora v4.0 Hybrid-Loop2-V4A** (`3:1` Grouped Gated DeltaNet + SiLU + Householder `beta in (0, 2)` + iso-stored `18L` recurrent core with `V4` value anchors) swept **12/12 metrics across two independent seeds** (`1.25955` vs `1.26370` Mix BPB, **`−0.01050` OOD Wiki**) while cutting 4K live KV cache by **`−57.5%`** (`−74.4%` for non-looped `12L` Hybrid).
 
 | Version | Status | Size | Evidence |
 |---|---|---|---|
@@ -24,6 +25,7 @@ Kora is an independent project: an original family of small language models plus
 | **Kora v3.0-E** | **Two-seed 103M arena champion** | **Same 12-layer inference graph (`0` cost)** | **`0.97798` (`4829`) & `0.97653` (`9059`); pooled `−0.00352 BPB`, `p = 1.000`** |
 | **Kora v3.0 Chinchilla (`1 GiB unique`)** | **Saturated-horizon (`19.32 t/a`) proof** | `25.43M` stored / `13.63M` active (`direct`) | **`ZC4+V5` wins 11/11 (`−0.00163`, `p=1.000`); `EV_GrandStack` `−0.00286` (`p=1.000`)** |
 | **Kora v3.0 (`510M-A160M`)** | Flagship stack (CPU + live H100/B200 qualified) | 14-layer sparse MoE (`510.42M` stored / `160.06M` active) | `35/35` pretrain + `9/9` post-train CPU PASS; `326.8K` B200 / `190.5K` H100 WSD; full pretraining pending |
+| **Kora v4.0 Hybrid-Loop (`kora_rs_burn`)** | **Two-seed 1 GiB probe champion (pure-Rust Burn/CubeCL)** | `25.44M` stored / `13.64M` active (`3:1` DeltaNet + `18L` loop, `−57.5%` 4K KV) | **`1.25955` vs `1.26370` v3.0 (`−0.00415` Mix, `−0.01050` OOD Wiki, 12/12 wins); `15/15` CubeCL kernels, `287/287` CPU tests** |
 
 Kora v2.6 (lower tail floor) and Kora v2.8 (semantic-bank SIGReg) were the stepping stones from v2.5 and v2.7 to v3.0. Kora v2 through v3.0 have not been pretrained at full 10B–45B scale yet; their empirical evidence comes from controlled small-scale and Chinchilla-saturated arenas plus live H100/B200 hardware qualification of the `510M-A160M` pretraining and post-training stacks.
 
@@ -335,12 +337,41 @@ cargo test --locked
 cargo build --release --locked
 ```
 
+### `kora-rs-burn`: pure-Rust Vulkan trainer & Kora v4.0 Hybrid-Loop
+
+[`kora_rs_burn/`](kora_rs_burn/README.md) ports the complete Kora v3.0 pretraining, Stage 2–4 post-training, 4-domain evaluation, OpenAI SSE streaming, and `KORA2` export stack to pure Rust (**Burn `0.22.1` + CubeCL `0.11.4`**, zero PyTorch/ROCm/C++) with **15 fused SPIR-V GPU kernel families** (including Wave64 F16 CMMA FlashGQA, streaming `O(B*T)` DualCopyDoc + Witness, zero-atomic MoE dispatch, factored Sinkhorn/NorMuon/AdamW, and a 12-kernel chunked WY Grouped Gated DeltaNet with `<= 15.38 KiB` LDS and exact `0.00e0` cross-BOS resets).
+
+On one RX 7900 XTX (`F16`, `0` overflow retries):
+- **Training throughput:** **`97.6K` peak** (`86.3K` avg) synthetic Arena25M (`6.72×` over baseline), **`71.4K–76.7K tok/s`** on real `1 GiB unique` `V_Stack` (**`+43%` faster than PyTorch ROCm + HIP graphs** `49.8K`), and **`20.5K` peak / `19.8K` E2-active** on Flagship `510M-A160M` @ 4K **without `--grad-ckpt`** (`13.80 GiB` in-use VRAM).
+- **Kora v4.0 Hybrid-Loop2-V4A (two-seed `1 GiB unique` probe, `600` steps = `19.66M` tokens, [`comparison.md`](benchmarks/kora_rs_burn_v40_report/comparison.md)):** combines `3:1` Grouped Gated DeltaNet (`SiLU` Q/K feature map + ICLR 2025 Householder `beta in (0, 2)`) with an iso-stored `2×` middle core (`18` effective layers at `25.44M` weights) reusing `V4` value anchors, beating `Kora v3.0` on **all 12/12 domain×seed checks** while shrinking 4K live KV cache by **`−57.5%`** (`−74.4%` for `12L` Hybrid, verified to `0.00e0–2.98e-8` in `KoraKvCache`).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_rs_burn_v40_report/eval4_comparison_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_rs_burn_v40_report/eval4_comparison_light.svg">
+  <img alt="Four-domain BPB comparison on 1 GiB unique (600 steps): Standard Dense Transformer (1.5195) vs Kora v3.0 Control (1.2637 two-seed mean) vs Kora v4.0 Hybrid-Loop2-V4A (1.25955 two-seed mean, -0.01050 OOD Wiki, -57.5% 4K KV cache)" src="benchmarks/kora_rs_burn_v40_report/eval4_comparison_light.svg">
+</picture>
+
+| Model (`1 GiB unique`, `600` steps, RX 7900 XTX) | Seed | 4K Trunk KV | Stored / Active | Mix BPB ↓ | Prod BPB ↓ | EN ↓ | Cosmo ↓ | Code ↓ | OOD Wiki ↓ |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Standard Dense Transformer (`12L`) | `4829` | `48.00 MiB` | `10.10M / 10.10M` | `1.5195` | `1.4714` | `1.6910` | `1.3487` | `1.4158` | `2.0866` |
+| `Kora v3.0 V_Stack` Control (`12L`) | `2-seed` | `48.00 MiB` | `25.43M / 13.63M` | `1.2637` | `1.2112` | `1.4742` | `1.1494` | `1.0221` | `1.6456` |
+| `Kora v4.0 Hybrid` (`12L`, `3:1` DeltaNet) | `2-seed` | **`12.28 MiB (−74.4%)`** | `25.44M / 13.64M` | `1.2631` | `1.2108` | `1.4729` | `1.1503` | `1.0209` | `1.6480` |
+| **`Kora v4.0 Hybrid-Loop2-V4A` (`18L`)** | **`2-seed`** | **`20.41 MiB (−57.5%)`** | **`25.44M / 13.64M`** | **`1.25955`** (`−0.00415`) | **`1.2071`** (`−0.00405`) | **`1.46925`** | **`1.14505`** | **`1.0195`** | **`1.63505`** (`−0.01050`) |
+
+```bash
+cd kora_rs_burn
+cargo test --release --lib
+cargo test --release --test integration_parity
+cargo run --release -- audit-kernels
+```
+
 ## Repository map
 
 - [`kora_150m/`](kora_150m/): Kora v1 model, data pipeline, pretraining and SFT trainer, evaluation suite and `libseccomp2` Python sandbox.
 - [`kora_rlvr/`](kora_rlvr/): RLVR post-training (Dr. GRPO + DAPO) with verifiable Python and math rewards.
 - [`kora_rs/`](kora_rs/): the Kora-150M Rust inference engine (CPU, Vulkan, CUDA) and its OpenAI-compatible server.
 - [`kora_rs_v27/`](kora_rs_v27/README.md): Phase 2 pure-Rust AVX-512/AVX2 Sparse-MoE engine for `KORA2` checkpoints (103M & 510M-A160M), native BPE, `KoraFlash --spec`, and OpenAI HTTP/SSE server.
+- [`kora_rs_burn/`](kora_rs_burn/README.md): pure-Rust Burn `0.22.1` + CubeCL `0.11.4` Vulkan/CPU pretrainer, post-trainer (Stages 2–4), O(1) DeltaNet KV-cache inference/SSE server, 15 fused SPIR-V kernel families, `Kora v4.0 Hybrid-Loop`, and [12 architecture & kernel design papers](kora_rs_burn/docs/architecture_proposals/README.md).
 - [`kora_v2/`](kora_v2/), [`kora_v21/`](kora_v21/), [`kora_v22/`](kora_v22/), [`kora_v23/`](kora_v23/): ablation waves 1–4, the dense architecture arenas and the matched Transformer control.
 - [`kora_moe/`](kora_moe/), [`kora_v2_frontier/`](kora_v2_frontier/), [`kora_v2_freeze/`](kora_v2_freeze/): waves 5–7, the sparse MoE, optimizer and FastWeight arenas and the Kora v2 freeze.
 - [`kora_v25/`](kora_v25/): wave 9, the Kora v2.5 arena and the Blackwell `sm_120` Triton training kernels.
@@ -349,7 +380,7 @@ cargo build --release --locked
 - [`kora_v30/`](kora_v30/README.md): wave 14 (`Kora v3.0`), two-seed `E1–E5` / `V1–V5` suite, `ZClip-4`, `AdaSemReg`, `HashGuard`, `HeadKV`, and `15/15` Stage-0 CPU audit (`audit_v30_cpu.json`).
 - [`kora_510m_prod/`](kora_510m_prod/README_510M.md): `510M-A160M` Hopper/Blackwell (`sm_90`/`sm_100`/`sm_120`) Pass 5c flagship pretrainer defaulting to `E2 + ZClip-4 + E4 + E5` zero-inference-cost dynamics (`35/35` CPU PASS; `326.8K` B200 / `190.5K` H100 WSD tok/s verified live).
 - [`kora_510m_posttrain/`](kora_510m_posttrain/README_POSTTRAIN.md): flagship post-training pipeline (Stage 2 `KoraFlash` MTP, Stage 3 SFT, Stage 4 Dr.GRPO RLVR, paired evaluation, `seccomp`/Windows Job sandbox; `9/9` CPU PASS + live H100 Stage 2–4 & `libseccomp2` verified).
-- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals, including [Wave 10–11 & Pass 3](benchmarks/kora_v27_wave10_11/) and [Wave 12–14, ROCm Pass 4, `1 GiB unique` Chinchilla & H100 audits](benchmarks/kora_v30_wave12_14/).
+- [`benchmarks/`](benchmarks/): raw JSON reports and paired bootstrap confidence intervals, including [Wave 10–11 & Pass 3](benchmarks/kora_v27_wave10_11/), [Wave 12–14, ROCm Pass 4, `1 GiB unique` Chinchilla & H100 audits](benchmarks/kora_v30_wave12_14/), and [Kora v4.0 Hybrid-Loop two-seed report & SVGs](benchmarks/kora_rs_burn_v40_report/comparison.md).
 - [`docs/`](docs/README.md): an [index](docs/README.md) of every design note, including the [research log](docs/RESEARCH_LOG.md), the [Wave 14 final report](docs/kora_v30_wave14_final_report.md), the [Kora v2 architecture freeze](docs/kora_v2_architecture_freeze.md), the [KoraFlash spec](docs/kora_v2_koraflash_spec.md), and the Blackwell kernel audits.
 
 ## Acknowledgments

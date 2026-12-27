@@ -51,6 +51,7 @@ Related notes elsewhere in the repository:
 - [`kora_v30/`](../kora_v30/README.md): Wave 14 (`Kora v3.0`), two-seed `E1–E5` / `V1–V5` suite and `15/15` Stage-0 CPU audit.
 - [`kora_v28/`](../kora_v28/): Wave 12, hinged tangential SIGReg (`SR1–SR3`) and CPU audit.
 - [`kora_rs_v27/`](../kora_rs_v27/README.md): Phase 2 pure-Rust AVX-512/AVX2 Sparse-MoE inference engine (`103M` & `510M-A160M`), native BPE, `KoraFlash --spec`, and OpenAI HTTP/SSE server.
+- [`kora_rs_burn/`](../kora_rs_burn/README.md): Pure-Rust Burn `0.22.1` + CubeCL `0.11.4` Vulkan/CPU trainer, post-trainer, O(1) DeltaNet KV-cache server, 15 fused SPIR-V kernel families, `Kora v4.0 Hybrid-Loop` two-seed proof ([comparison report](../benchmarks/kora_rs_burn_v40_report/comparison.md)), and [12 v3.1/v4.0 architecture & kernel design papers](../kora_rs_burn/docs/architecture_proposals/README.md).
 - [`kora_510m_prod/`](../kora_510m_prod/README_510M.md): `510M-A160M` Hopper/Blackwell (`sm_90`/`sm_100`/`sm_120`) Pass 5c flagship pretrainer (`35/35` CPU PASS; `326.8K` B200 / `190.5K` H100 WSD tok/s verified live).
 - [`kora_510m_posttrain/`](../kora_510m_posttrain/README_POSTTRAIN.md): Flagship post-training pipeline (Stage 2 `KoraFlash` MTP, Stage 3 SFT, Stage 4 Dr.GRPO RLVR, evaluation and `libseccomp2`/Windows Job sandbox; `9/9` CPU PASS + live H100 Stage 2–4 & seccomp verified).
 - [`kora_v27/`](../kora_v27/README.md): the Kora v2.6 and v2.7 package, with arms, runners and reproduction steps.

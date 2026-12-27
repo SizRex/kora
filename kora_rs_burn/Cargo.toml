@@ -1,0 +1,20 @@
+[package]
+name = "kora-rs-burn"
+version = "0.1.0"
+edition = "2024"
+description = "Pure-Rust Burn + CubeCL implementation of Kora v3.0 LLM architecture and trainer"
+publish = false
+
+[dependencies]
+burn = { version = "0.22.1", features = ["flex", "vulkan", "fusion", "autotune", "autodiff", "persistence", "cubecl", "extension", "template"] }
+
+[profile.release]
+opt-level = 3
+lto = false
+codegen-units = 16
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
