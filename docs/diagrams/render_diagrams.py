@@ -3583,10 +3583,11 @@ def inspect_svg(name, theme, source):
                                 "B1 4,248 · B16 5,482 tok/s", "B1 2,024 tok/s"),
         "kora_chinchilla_1gib_tournament": ("0.94445 BPB", "11 / 11 Wins", "326.8K tok/s",
                                             "190.5K tok/s", "75.8% OOD Wiki", "0 / 7,824 MoE flips"),
-        "kora_v40_hybrid_loop_architecture": ("RECURRENT CORE (2x PASS)", "Fused Chunked WY State Core",
-                                              "beta in (0,2)", "20.41 MiB", "12.28 MiB", "32.63 MiB"),
+        "kora_v40_hybrid_loop_architecture": ("×2 loop", "Canon -> 3:1 Gated DeltaNet",
+                                              "BOS resets S_t = 0", "−57.5% Loop · −74.4% Hybrid",
+                                              "12 CubeCL kernels", "Top-2 MoE"),
         "kora_v40_burn_benchmarks": ("1.2595 BPB", "−0.0105 BPB", "97.6K tok/s",
-                                     "20.5K tok/s", "12 / 12 WINS", "6.72x SPEEDUP"),
+                                     "20.5K tok/s", "12/12 wins", "6.72×"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):

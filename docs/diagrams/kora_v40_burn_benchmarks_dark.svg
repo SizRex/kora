@@ -1,189 +1,173 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="824" viewBox="0 0 1040 824" role="img" aria-labelledby="v4bench-t v4bench-d">
-<title id="v4bench-t">Kora v4.0 Hybrid-Loop &amp; Pure-Rust Burn / CubeCL Benchmarks</title>
-<desc id="v4bench-d">Minimalist monograph four-panel benchmark chart for Kora v4.0 Hybrid-Loop and the pure-Rust Burn 0.22.1 plus CubeCL 0.11.4 Vulkan stack on RX 7900 XTX. Shows two-seed 1 GiB unique probe results (1.25955 vs 1.26370 Mix BPB, -0.00415 delta, -0.01050 OOD Wikipedia, 12 of 12 wins, 57.5 percent smaller 4K KV cache), the 6.72x Vulkan optimization ladder from 14.5K to 97.6K tok/s (+43 percent faster than PyTorch ROCm on real 1 GiB V_Stack), and Flagship 510M-A160M scaling from 3.7K to 20.5K local Vulkan tok/s without gradient checkpointing alongside 190.5K H100 and 326.8K B200 Pass 5c cloud throughput.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="804" viewBox="0 0 1040 804" role="img" aria-labelledby="v4bench-t v4bench-d">
+<title id="v4bench-t">Kora v4.0 Hybrid-Loop &amp; Pure-Rust Burn Benchmarks</title>
+<desc id="v4bench-d">Minimalist monograph four-panel benchmark chart for Kora v4.0 Hybrid-Loop and the pure-Rust Burn 0.22.1 plus CubeCL 0.11.4 Vulkan stack on RX 7900 XTX. Shows two-seed 1 GiB unique replication across seeds 4829 and 9059 (1.2595 vs 1.2637 Mix BPB, -0.00419 delta, -0.01054 OOD Wikipedia, 12 of 12 wins, 57.5 percent smaller 4K KV cache), the 6.72x Vulkan optimization ladder from 14.5K to 97.6K tok/s (+43 percent over PyTorch ROCm on real 1 GiB V_Stack), and Flagship 510M-A160M scaling to 20.5K local Vulkan tok/s without gradient checkpointing alongside 190.5K H100 and 326.8K B200 Pass 5c throughput.</desc>
 <defs>
 <style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.m{font-family:'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;font-variant-numeric:tabular-nums}.n{font-variant-numeric:tabular-nums}</style>
 </defs>
-<rect x="0" y="0" width="1040" height="824" fill="#0D1117"/>
-<text x="28" y="40" font-size="20.5" fill="#E6EDF3" font-weight="700">Kora v4.0 Hybrid-Loop &amp; Pure-Rust Burn / CubeCL Benchmarks</text>
-<rect x="852.37" y="22" width="159.63" height="22" rx="11" fill="#111E1A" stroke="#262C36" stroke-width="1"/>
-<text x="932.19" y="36.8" font-size="11" fill="#5BB88A" font-weight="600" text-anchor="middle" class="m">15/15 VULKAN KERNELS</text>
-<text x="28" y="62" font-size="12.2" fill="#C9D1D9">RX 7900 XTX (Vulkan SPIR-V, zero PyTorch / ROCm) · Two-seed 1 GiB proof, optimization ladder &amp; 510M scaling</text>
-<rect x="28" y="78" width="984" height="90" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
-<text x="44" y="109" font-size="19.5" fill="#5BB88A" font-weight="700" class="m">1.2595 BPB</text>
-<text x="44" y="128" font-size="11.5" fill="#E6EDF3" font-weight="600">v4.0 Hybrid-Loop (2-seed)</text>
-<text x="44" y="145" font-size="11" fill="#C9D1D9" class="n">−0.00419 vs v3.0 (1.2637)</text>
-<text x="44" y="161" font-size="11" fill="#8B949E" class="n">−17.1% vs Dense (1.5195)</text>
-<line x1="274" y1="92" x2="274" y2="154" stroke="#21262D" stroke-width="1"/>
-<text x="290" y="109" font-size="19.5" fill="#5BB88A" font-weight="700" class="m">−0.0105 BPB</text>
-<text x="290" y="128" font-size="11.5" fill="#E6EDF3" font-weight="600">Held-Out Wiki OOD</text>
-<text x="290" y="145" font-size="11" fill="#C9D1D9" class="n">1.6350 vs 1.6456 (2-seed)</text>
-<text x="290" y="161" font-size="11" fill="#8B949E" class="n">12 / 12 strict domain wins</text>
-<line x1="520" y1="92" x2="520" y2="154" stroke="#21262D" stroke-width="1"/>
-<text x="536" y="109" font-size="19.5" fill="#79A8E8" font-weight="700" class="m">97.6K tok/s</text>
-<text x="536" y="128" font-size="11.5" fill="#E6EDF3" font-weight="600">Arena 25M Vulkan Peak</text>
-<text x="536" y="145" font-size="11" fill="#C9D1D9" class="n">6.72x vs initial Burn port</text>
-<text x="536" y="161" font-size="11" fill="#8B949E" class="n">+43% vs PyTorch ROCm 1 GiB</text>
-<line x1="766" y1="92" x2="766" y2="154" stroke="#21262D" stroke-width="1"/>
-<text x="782" y="109" font-size="19.5" fill="#D98C52" font-weight="700" class="m">20.5K tok/s</text>
-<text x="782" y="128" font-size="11.5" fill="#E6EDF3" font-weight="600">510M @ 4K (No Grad-Ckpt)</text>
-<text x="782" y="145" font-size="11" fill="#C9D1D9" class="n">5.57x speedup · 13.80 GiB</text>
-<text x="782" y="161" font-size="11" fill="#8B949E" class="n">326.8K B200 / 190.5K H100</text>
-<rect x="28" y="184" width="484" height="294" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
-<text x="46" y="211" font-size="14" fill="#E6EDF3" font-weight="600">Two-Seed 1 GiB Probe (600 steps, 19.66M tok)</text>
-<text x="494" y="210" font-size="11" fill="#5BB88A" font-weight="500" text-anchor="end" class="m">LOWER BPB BETTER</text>
-<line x1="44" y1="224" x2="496" y2="224" stroke="#21262D" stroke-width="1"/>
-<line x1="236.44" y1="238" x2="236.44" y2="390" stroke="#21262D" stroke-width="1" stroke-dasharray="2 3"/>
-<text x="236.44" y="404" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.258</text>
-<line x1="281.33" y1="238" x2="281.33" y2="390" stroke="#21262D" stroke-width="1" stroke-dasharray="2 3"/>
-<text x="281.33" y="404" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.260</text>
-<line x1="326.22" y1="238" x2="326.22" y2="390" stroke="#21262D" stroke-width="1" stroke-dasharray="2 3"/>
-<text x="326.22" y="404" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.262</text>
-<line x1="371.11" y1="238" x2="371.11" y2="390" stroke="#21262D" stroke-width="1" stroke-dasharray="2 3"/>
-<text x="371.11" y="404" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.264</text>
-<line x1="416" y1="238" x2="416" y2="390" stroke="#21262D" stroke-width="1" stroke-dasharray="2 3"/>
-<text x="416" y="404" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.266</text>
-<line x1="364.6" y1="236" x2="364.6" y2="392" stroke="#484F58" stroke-width="1.2" stroke-dasharray="4 3"/>
-<text x="44" y="262" font-size="11.2" fill="#E6EDF3" font-weight="500">Kora v3.0 Control (12L)</text>
-<line x1="360.34" y1="258" x2="368.87" y2="258" stroke="#484F58" stroke-width="2.6"/>
-<circle cx="368.87" cy="258" r="5.8" fill="#131922"/>
-<circle cx="368.87" cy="258" r="4" fill="#484F58"/>
-<circle cx="360.34" cy="258" r="5.8" fill="#131922"/>
-<circle cx="360.34" cy="258" r="4" fill="#131922" stroke="#484F58" stroke-width="1.8"/>
-<text x="496" y="262" font-size="11.5" fill="#C9D1D9" font-weight="600" text-anchor="end" class="m">1.2637</text>
-<text x="44" y="298" font-size="11.2" fill="#E6EDF3" font-weight="500">v4.0 Hybrid (12L, -74% KV)</text>
-<line x1="324.2" y1="294" x2="377.84" y2="294" stroke="#79A8E8" stroke-width="2.6"/>
-<circle cx="324.2" cy="294" r="5.8" fill="#131922"/>
-<circle cx="324.2" cy="294" r="4" fill="#79A8E8"/>
-<circle cx="377.84" cy="294" r="5.8" fill="#131922"/>
-<circle cx="377.84" cy="294" r="4" fill="#131922" stroke="#79A8E8" stroke-width="1.8"/>
-<text x="496" y="298" font-size="11.5" fill="#C9D1D9" font-weight="600" text-anchor="end" class="m">1.2631</text>
-<text x="44" y="334" font-size="11.2" fill="#E6EDF3" font-weight="500">v4.0 Hybrid-Loop (24L)</text>
-<line x1="256.87" y1="330" x2="301.76" y2="330" stroke="#D98C52" stroke-width="2.6"/>
-<circle cx="256.87" cy="330" r="5.8" fill="#131922"/>
-<circle cx="256.87" cy="330" r="4" fill="#D98C52"/>
-<circle cx="301.76" cy="330" r="5.8" fill="#131922"/>
-<circle cx="301.76" cy="330" r="4" fill="#131922" stroke="#D98C52" stroke-width="1.8"/>
-<text x="496" y="334" font-size="11.5" fill="#C9D1D9" font-weight="600" text-anchor="end" class="m">1.2599</text>
-<rect x="38" y="352" width="464" height="28" rx="6" fill="#111E1A"/>
-<text x="44" y="370" font-size="11.2" fill="#5BB88A" font-weight="700">v4.0 Hybrid-Loop (18L)</text>
-<line x1="267.19" y1="366" x2="274.15" y2="366" stroke="#5BB88A" stroke-width="2.6"/>
-<circle cx="274.15" cy="366" r="5.8" fill="#131922"/>
-<circle cx="274.15" cy="366" r="4" fill="#5BB88A"/>
-<circle cx="267.19" cy="366" r="5.8" fill="#131922"/>
-<circle cx="267.19" cy="366" r="4" fill="#131922" stroke="#5BB88A" stroke-width="1.8"/>
-<text x="496" y="370" font-size="11.5" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">1.2595</text>
-<line x1="44" y1="420" x2="496" y2="420" stroke="#21262D" stroke-width="1"/>
-<circle cx="52" cy="439" r="5.6" fill="#131922"/>
-<circle cx="52" cy="439" r="3.8" fill="#5BB88A"/>
-<text x="64" y="443" font-size="11" fill="#C9D1D9">Seed 4829</text>
-<circle cx="146" cy="439" r="5.6" fill="#131922"/>
-<circle cx="146" cy="439" r="3.8" fill="#131922" stroke="#5BB88A" stroke-width="1.8"/>
-<text x="158" y="443" font-size="11" fill="#C9D1D9">Seed 9059</text>
-<text x="496" y="443" font-size="11" fill="#8B949E" text-anchor="end" class="m">Dense baseline: 1.5195 BPB</text>
-<text x="44" y="464" font-size="11" fill="#5BB88A" font-weight="600">18L Hybrid-Loop seed spread: 0.00031 BPB · 0 F16 overflow retries</text>
-<rect x="528" y="184" width="484" height="294" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
-<text x="546" y="211" font-size="14" fill="#E6EDF3" font-weight="600">Two-Seed Delta vs Kora v3.0 Control</text>
-<text x="994" y="210" font-size="11" fill="#5BB88A" font-weight="500" text-anchor="end" class="m">12 / 12 WINS</text>
-<line x1="544" y1="224" x2="996" y2="224" stroke="#21262D" stroke-width="1"/>
-<rect x="538" y="240" width="464" height="24" rx="5" fill="#111E1A"/>
-<text x="544" y="256" font-size="11.2" fill="#5BB88A" font-weight="700">Held-Out Wiki OOD</text>
-<rect x="672" y="247.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="247.5" width="134.15" height="9" rx="4.5" fill="#5BB88A"/>
-<text x="878" y="256" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">−0.01054</text>
-<text x="998" y="256" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.6350 vs 1.6456</text>
-<text x="544" y="286" font-size="11.2" fill="#E6EDF3" font-weight="500">English Web</text>
-<rect x="672" y="277.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="277.5" width="63.25" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="878" y="286" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00497</text>
-<text x="998" y="286" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.4692 vs 1.4742</text>
-<text x="544" y="316" font-size="11.2" fill="#E6EDF3" font-weight="500">Cosmopedia</text>
-<rect x="672" y="307.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="307.5" width="55.62" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="878" y="316" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00437</text>
-<text x="998" y="316" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.1450 vs 1.1494</text>
-<rect x="538" y="330" width="464" height="24" rx="5" fill="#111E1A"/>
-<text x="544" y="346" font-size="11.2" fill="#5BB88A" font-weight="700">Mix (3-Domain)</text>
-<rect x="672" y="337.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="337.5" width="53.33" height="9" rx="4.5" fill="#5BB88A"/>
-<text x="878" y="346" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">−0.00419</text>
-<text x="998" y="346" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.2595 vs 1.2637</text>
-<text x="544" y="376" font-size="11.2" fill="#E6EDF3" font-weight="500">Production Byte-Wtd</text>
-<rect x="672" y="367.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="367.5" width="51.55" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="878" y="376" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00405</text>
-<text x="998" y="376" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.2071 vs 1.2112</text>
-<text x="544" y="406" font-size="11.2" fill="#E6EDF3" font-weight="500">Code</text>
-<rect x="672" y="397.5" width="140" height="9" rx="4.5" fill="#21262D"/>
-<rect x="672" y="397.5" width="32.58" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="878" y="406" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00256</text>
-<text x="998" y="406" font-size="11" fill="#8B949E" text-anchor="end" class="m">1.0195 vs 1.0220</text>
-<line x1="544" y1="428" x2="996" y2="428" stroke="#21262D" stroke-width="1"/>
-<text x="544" y="448" font-size="11.2" fill="#5BB88A" font-weight="600">4K live KV cache: 20.41 vs 48.00 MiB (−57.5%) at 25.44M weights</text>
-<text x="544" y="465" font-size="11" fill="#8B949E">Every single domain improved on both independent seeds (4829 &amp; 9059).</text>
-<rect x="28" y="494" width="484" height="292" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
-<text x="46" y="521" font-size="14" fill="#E6EDF3" font-weight="600">Arena 25M Vulkan Optimization Ladder</text>
-<text x="494" y="520" font-size="11" fill="#79A8E8" font-weight="500" text-anchor="end" class="m">6.72x SPEEDUP</text>
-<line x1="44" y1="534" x2="496" y2="534" stroke="#21262D" stroke-width="1"/>
-<text x="44" y="564" font-size="11" fill="#E6EDF3" font-weight="500">Initial Burn Vulkan</text>
-<rect x="226" y="555.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="555.5" width="25.26" height="9" rx="4.5" fill="#484F58"/>
-<text x="496" y="564" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">14.5K (1.00x)</text>
-<text x="44" y="593" font-size="11" fill="#E6EDF3" font-weight="500">Tight MoE Tiles + F16</text>
-<rect x="226" y="584.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="584.5" width="58.01" height="9" rx="4.5" fill="#484F58"/>
-<text x="496" y="593" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">33.3K (2.30x)</text>
-<text x="44" y="622" font-size="11" fill="#E6EDF3" font-weight="500">10 Fused CubeCL Kernels</text>
-<rect x="226" y="613.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="613.5" width="125.92" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="496" y="622" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">72.4K (4.98x)</text>
-<text x="44" y="651" font-size="11" fill="#E6EDF3" font-weight="500">Wave64 CMMA FlashGQA</text>
-<rect x="226" y="642.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="642.5" width="146.87" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="496" y="651" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">84.4K (5.81x)</text>
-<text x="44" y="680" font-size="11" fill="#E6EDF3" font-weight="500">F16 Polar + Direct-F16 CE</text>
-<rect x="226" y="671.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="671.5" width="161.38" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="496" y="680" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">92.8K (6.39x)</text>
-<rect x="38" y="693.5" width="464" height="23" rx="5" fill="#111E1A"/>
-<text x="44" y="709" font-size="11" fill="#5BB88A" font-weight="700">Packed mHC2 + 2-Barrier Flash</text>
-<rect x="226" y="700.5" width="174" height="9" rx="4.5" fill="#21262D"/>
-<rect x="226" y="700.5" width="169.84" height="9" rx="4.5" fill="#5BB88A"/>
-<text x="496" y="709" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">97.6K (6.72x)</text>
-<line x1="44" y1="730" x2="496" y2="730" stroke="#21262D" stroke-width="1"/>
-<text x="44" y="751" font-size="11.2" fill="#5BB88A" font-weight="600">Real 1 GiB V_Stack (RX 7900 XTX): 71.4–76.7K Vulkan vs 49.8K ROCm</text>
-<text x="44" y="769" font-size="11" fill="#8B949E">Pure-Rust Burn / CubeCL beats PyTorch ROCm + HIP graphs by +43%.</text>
-<rect x="528" y="494" width="484" height="292" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
-<text x="546" y="521" font-size="14" fill="#E6EDF3" font-weight="600">Flagship 510M-A160M Scaling (4K Context)</text>
-<text x="994" y="520" font-size="11" fill="#D98C52" font-weight="500" text-anchor="end" class="m">LOCAL + CLOUD</text>
-<line x1="544" y1="534" x2="996" y2="534" stroke="#21262D" stroke-width="1"/>
-<text x="544" y="554" font-size="11" fill="#79A8E8" font-weight="700" class="m">LOCAL RX 7900 XTX (24 GiB · PURE-RUST VULKAN)</text>
-<text x="544" y="580" font-size="11" fill="#E6EDF3" font-weight="500">Initial Vulkan (Grad-Ckpt)</text>
-<rect x="724" y="571.5" width="134" height="9" rx="4.5" fill="#21262D"/>
-<rect x="724" y="571.5" width="22.41" height="9" rx="4.5" fill="#484F58"/>
-<text x="996" y="580" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">3.7K · 7.97 GiB</text>
-<text x="544" y="606" font-size="11" fill="#E6EDF3" font-weight="500">10 Kernels (No Grad-Ckpt)</text>
-<rect x="724" y="597.5" width="134" height="9" rx="4.5" fill="#21262D"/>
-<rect x="724" y="597.5" width="73.76" height="9" rx="4.5" fill="#79A8E8"/>
-<text x="996" y="606" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">12.1K · 14.95 GiB</text>
-<rect x="538" y="617.5" width="464" height="21" rx="5" fill="#111E1A"/>
-<text x="544" y="632" font-size="11" fill="#5BB88A" font-weight="700">Opt 12/13 (SemGather + BSHD)</text>
-<rect x="724" y="623.5" width="134" height="9" rx="4.5" fill="#21262D"/>
-<rect x="724" y="623.5" width="124.8" height="9" rx="4.5" fill="#5BB88A"/>
-<text x="996" y="632" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">20.5K · 13.80 GiB</text>
-<line x1="544" y1="650" x2="996" y2="650" stroke="#21262D" stroke-width="1"/>
-<text x="544" y="672" font-size="11" fill="#D98C52" font-weight="700" class="m">CLOUD SINGLE-GPU (PASS 5c HYPER-BF16 · WSD AVG)</text>
-<text x="544" y="700" font-size="11" fill="#E6EDF3" font-weight="500">NVIDIA H100 80GB (accum=2)</text>
-<rect x="724" y="691.5" width="134" height="9" rx="4.5" fill="#21262D"/>
-<rect x="724" y="691.5" width="75.08" height="9" rx="4.5" fill="#D98C52"/>
-<text x="996" y="700" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">190.5K · 56.8 GiB</text>
-<rect x="538" y="713" width="464" height="22" rx="5" fill="#111E1A"/>
-<text x="544" y="728" font-size="11" fill="#5BB88A" font-weight="700">NVIDIA B200 180GB (accum=1)</text>
-<rect x="724" y="719.5" width="134" height="9" rx="4.5" fill="#21262D"/>
-<rect x="724" y="719.5" width="128.8" height="9" rx="4.5" fill="#5BB88A"/>
-<text x="996" y="728" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">326.8K · 108.0 GiB</text>
-<line x1="544" y1="740" x2="996" y2="740" stroke="#21262D" stroke-width="1"/>
-<text x="544" y="760" font-size="11.1" fill="#79A8E8" font-weight="600">510M Hybrid DeltaNet @ 4K: 14.2K tok/s · 32.63 MiB KV (-70.9%)</text>
-<text x="544" y="776" font-size="11" fill="#8B949E">Zero grad-ckpt fits 510M @ 4K in 13.80 GiB on consumer 24 GiB GPU.</text>
-<text x="28" y="806" font-size="11" fill="#8B949E">Verified kora_rs_burn gates: 287/287 CPU tests, 4/4 PyTorch CPU parity (0.000e0 loss diff), 15/15 Vulkan kernels, 0 overflows.</text>
+<rect x="0" y="0" width="1040" height="804" fill="#0D1117"/>
+<text x="28" y="42" font-size="21.5" fill="#E6EDF3" font-weight="700">Kora v4.0 Hybrid-Loop &amp; Pure-Rust Burn Benchmarks</text>
+<text x="28" y="64" font-size="12.5" fill="#C9D1D9">25.44M stored / 13.64M active · 1 GiB unique (19.66M tok, seeds 4829 &amp; 9059) · RX 7900 XTX Vulkan SPIR-V</text>
+<rect x="28" y="80" width="984" height="98" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="44" y="111" font-size="20.5" fill="#5BB88A" font-weight="700" class="m">1.2595 BPB</text>
+<text x="44" y="130" font-size="11.5" fill="#E6EDF3" font-weight="600">v4.0 Hybrid-Loop · 2-seed</text>
+<text x="44" y="147" font-size="11" fill="#C9D1D9" class="n">−0.00419 vs v3.0 (1.2637)</text>
+<text x="44" y="163" font-size="11" fill="#8B949E" class="n">−17.1% vs Dense (1.5195)</text>
+<line x1="274" y1="94" x2="274" y2="164" stroke="#21262D" stroke-width="1"/>
+<text x="290" y="111" font-size="20.5" fill="#5BB88A" font-weight="700" class="m">−0.0105 BPB</text>
+<text x="290" y="130" font-size="11.5" fill="#E6EDF3" font-weight="600">OOD Wikipedia (2-seed)</text>
+<text x="290" y="147" font-size="11" fill="#C9D1D9" class="n">1.6350 vs 1.6456 BPB</text>
+<text x="290" y="163" font-size="11" fill="#8B949E" class="n">12/12 strict domain wins</text>
+<line x1="520" y1="94" x2="520" y2="164" stroke="#21262D" stroke-width="1"/>
+<text x="536" y="111" font-size="20.5" fill="#79A8E8" font-weight="700" class="m">97.6K tok/s</text>
+<text x="536" y="130" font-size="11.5" fill="#E6EDF3" font-weight="600">Arena 25M Vulkan Peak</text>
+<text x="536" y="147" font-size="11" fill="#C9D1D9" class="n">6.72× vs initial Burn port</text>
+<text x="536" y="163" font-size="11" fill="#8B949E" class="n">+43% vs PyTorch ROCm 1 GiB</text>
+<line x1="766" y1="94" x2="766" y2="164" stroke="#21262D" stroke-width="1"/>
+<text x="782" y="111" font-size="20" fill="#D98C52" font-weight="700" class="m">20.5K tok/s</text>
+<text x="782" y="130" font-size="11.5" fill="#E6EDF3" font-weight="600">510M @ 4K · No Grad-Ckpt</text>
+<text x="782" y="147" font-size="11" fill="#C9D1D9" class="n">5.57× speedup · 13.80 GiB</text>
+<text x="782" y="163" font-size="11" fill="#8B949E" class="n">326.8K B200 · 190.5K H100</text>
+<rect x="28" y="194" width="484" height="286" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="46" y="221" font-size="14" fill="#E6EDF3" font-weight="600">Two-Seed 1 GiB Replication</text>
+<text x="494" y="220" font-size="11" fill="#8B949E" font-weight="500" text-anchor="end" class="m">25.44M / A13.64M</text>
+<line x1="44" y1="234" x2="496" y2="234" stroke="#21262D" stroke-width="1"/>
+<text x="46" y="254" font-size="11" fill="#8B949E" font-weight="600" class="m">Model</text>
+<rect x="196" y="246" width="13" height="7" rx="2.5" fill="#131922" stroke="#484F58" stroke-width="1.2"/>
+<text x="215" y="254" font-size="11" fill="#C9D1D9" class="m">seed 4829</text>
+<rect x="298" y="246" width="13" height="7" rx="2.5" fill="#484F58"/>
+<text x="317" y="254" font-size="11" fill="#C9D1D9" class="m">seed 9059</text>
+<text x="494" y="254" font-size="11" fill="#8B949E" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
+<line x1="232.12" y1="266" x2="232.12" y2="413" stroke="#21262D" stroke-width="1"/>
+<text x="232.12" y="429" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.258</text>
+<line x1="284.35" y1="266" x2="284.35" y2="413" stroke="#21262D" stroke-width="1"/>
+<text x="284.35" y="429" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.260</text>
+<line x1="336.59" y1="266" x2="336.59" y2="413" stroke="#21262D" stroke-width="1"/>
+<text x="336.59" y="429" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.262</text>
+<line x1="388.82" y1="266" x2="388.82" y2="413" stroke="#21262D" stroke-width="1"/>
+<text x="388.82" y="429" font-size="11" fill="#8B949E" text-anchor="middle" class="m">1.264</text>
+<line x1="206" y1="413" x2="428" y2="413" stroke="#30363D" stroke-width="1.1"/>
+<text x="46" y="283" font-size="12" fill="#E6EDF3" font-weight="600">Kora v3.0 Control</text>
+<text x="46" y="300" font-size="11" fill="#8B949E" class="n">12L · 48.0 MiB KV</text>
+<rect x="206" y="275" width="180.21" height="8" rx="4" fill="#131922" stroke="#484F58" stroke-width="1.2"/>
+<rect x="206" y="289" width="170.29" height="8" rx="4" fill="#8B949E"/>
+<text x="494" y="283" font-size="11.5" fill="#C9D1D9" text-anchor="end" class="m">1.2639</text>
+<text x="494" y="300" font-size="11.5" fill="#E6EDF3" font-weight="500" text-anchor="end" class="m">1.2635</text>
+<text x="46" y="331" font-size="12" fill="#E6EDF3" font-weight="600">v4.0 Hybrid (12L)</text>
+<text x="46" y="348" font-size="11" fill="#79A8E8" class="n">−74.4% KV · 12.3 MiB</text>
+<rect x="206" y="323" width="128.24" height="8" rx="4" fill="#131C28" stroke="#79A8E8" stroke-width="1.2"/>
+<rect x="206" y="337" width="190.66" height="8" rx="4" fill="#79A8E8"/>
+<text x="494" y="331" font-size="11.5" fill="#C9D1D9" text-anchor="end" class="m">1.2619</text>
+<text x="494" y="348" font-size="11.5" fill="#E6EDF3" font-weight="500" text-anchor="end" class="m">1.2643</text>
+<rect x="38" y="361" width="464" height="44" rx="8" fill="#111E1A" stroke="#5BB88A" stroke-width="1" stroke-opacity="0.55"/>
+<text x="46" y="379" font-size="12" fill="#5BB88A" font-weight="700">v4.0 Hybrid-Loop 18L</text>
+<text x="46" y="396" font-size="11" fill="#5BB88A" font-weight="600" class="n">−57.5% KV · 0.0003 spr.</text>
+<rect x="206" y="371" width="70" height="8" rx="4" fill="#131922" stroke="#5BB88A" stroke-width="1.2"/>
+<rect x="206" y="385" width="61.9" height="8" rx="4" fill="#5BB88A"/>
+<text x="494" y="379" font-size="11.5" fill="#E6EDF3" font-weight="600" text-anchor="end" class="m">1.2597</text>
+<text x="494" y="396" font-size="11.5" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">1.2594</text>
+<line x1="44" y1="438" x2="496" y2="438" stroke="#21262D" stroke-width="1"/>
+<text x="270" y="463" font-size="11" fill="#5BB88A" font-weight="600" text-anchor="middle" class="m">Dense baseline: 1.5195 BPB · 24L Loop3 mean: 1.2599</text>
+<rect x="528" y="194" width="484" height="286" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="546" y="221" font-size="14" fill="#E6EDF3" font-weight="600">Two-Seed Domain Gains</text>
+<text x="994" y="220" font-size="11" fill="#5BB88A" font-weight="500" text-anchor="end" class="m">v4.0 vs v3.0 · 12/12 wins</text>
+<line x1="544" y1="234" x2="996" y2="234" stroke="#21262D" stroke-width="1"/>
+<text x="546" y="254" font-size="11" fill="#8B949E" font-weight="600" class="m">Domain</text>
+<text x="994" y="254" font-size="11" fill="#5BB88A" font-weight="600" text-anchor="end" class="m">ΔBPB (2-seed mean)</text>
+<line x1="708.29" y1="264" x2="708.29" y2="418" stroke="#21262D" stroke-width="1"/>
+<text x="708.29" y="434" font-size="11" fill="#8B949E" text-anchor="middle" class="m">−0.010</text>
+<line x1="801.14" y1="264" x2="801.14" y2="418" stroke="#21262D" stroke-width="1"/>
+<text x="801.14" y="434" font-size="11" fill="#8B949E" text-anchor="middle" class="m">−0.005</text>
+<line x1="894" y1="264" x2="894" y2="418" stroke="#30363D" stroke-width="1.25"/>
+<text x="894" y="434" font-size="11" fill="#C9D1D9" font-weight="600" text-anchor="middle" class="m">0</text>
+<line x1="686" y1="418" x2="894" y2="418" stroke="#30363D" stroke-width="1"/>
+<text x="546" y="434" font-size="11" fill="#5BB88A" font-weight="600" class="m">← better (lower)</text>
+<text x="546" y="282" font-size="11.5" fill="#5BB88A" font-weight="700">OOD Wiki (2-seed)</text>
+<rect x="698.26" y="273.5" width="195.74" height="9" rx="4" fill="#5BB88A"/>
+<text x="994" y="282" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">−0.01054 BPB</text>
+<text x="546" y="307" font-size="11.5" fill="#E6EDF3" font-weight="500">English Web</text>
+<rect x="801.7" y="298.5" width="92.3" height="9" rx="4" fill="#79A8E8"/>
+<text x="994" y="307" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00497 BPB</text>
+<text x="546" y="332" font-size="11.5" fill="#E6EDF3" font-weight="500">Cosmopedia</text>
+<rect x="812.84" y="323.5" width="81.16" height="9" rx="4" fill="#79A8E8"/>
+<text x="994" y="332" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00437 BPB</text>
+<rect x="538" y="342" width="464" height="22" rx="6" fill="#111E1A" stroke="#5BB88A" stroke-width="1" stroke-opacity="0.5"/>
+<text x="546" y="357" font-size="11.5" fill="#5BB88A" font-weight="700">Mix (45/30/25)</text>
+<rect x="816.19" y="348.5" width="77.81" height="9" rx="4" fill="#5BB88A"/>
+<text x="994" y="357" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">−0.00419 BPB</text>
+<text x="546" y="382" font-size="11.5" fill="#E6EDF3" font-weight="500">Prod Byte-Wtd</text>
+<rect x="818.79" y="373.5" width="75.21" height="9" rx="4" fill="#79A8E8"/>
+<text x="994" y="382" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00405 BPB</text>
+<text x="546" y="407" font-size="11.5" fill="#E6EDF3" font-weight="500">Code</text>
+<rect x="846.46" y="398.5" width="47.54" height="9" rx="4" fill="#79A8E8"/>
+<text x="994" y="407" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="end" class="m">−0.00256 BPB</text>
+<line x1="544" y1="442" x2="996" y2="442" stroke="#21262D" stroke-width="1"/>
+<text x="770" y="465" font-size="11" fill="#5BB88A" font-weight="600" text-anchor="middle" class="m">4K live KV: 20.41 vs 48.00 MiB (−57.5%) · 25.44M weights</text>
+<rect x="28" y="496" width="484" height="268" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="46" y="523" font-size="14" fill="#E6EDF3" font-weight="600">Arena 25M Vulkan Optimization Ladder</text>
+<text x="494" y="522" font-size="11" fill="#8B949E" font-weight="500" text-anchor="end" class="m">RX 7900 XTX · F16</text>
+<line x1="44" y1="536" x2="496" y2="536" stroke="#21262D" stroke-width="1"/>
+<text x="46" y="556" font-size="11" fill="#8B949E" font-weight="600" class="m">Milestone</text>
+<text x="494" y="556" font-size="11" fill="#8B949E" font-weight="600" text-anchor="end" class="m">Peak tok/s (gain)</text>
+<text x="46" y="582" font-size="11.2" fill="#C9D1D9">Initial Burn Vulkan</text>
+<rect x="206" y="574" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="574" width="24.1" height="8" rx="4" fill="#484F58"/>
+<text x="494" y="582" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">14.5K (1.00×)</text>
+<text x="46" y="605" font-size="11.2" fill="#C9D1D9">Tight MoE + F16</text>
+<rect x="206" y="597" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="597" width="55.34" height="8" rx="4" fill="#476A94"/>
+<text x="494" y="605" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">33.3K (2.30×)</text>
+<text x="46" y="628" font-size="11.2" fill="#C9D1D9">10 CubeCL Kernels</text>
+<rect x="206" y="620" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="620" width="120.13" height="8" rx="4" fill="#5F8AC0"/>
+<text x="494" y="628" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">72.4K (4.98×)</text>
+<text x="46" y="651" font-size="11.2" fill="#C9D1D9">Wave64 CMMA Flash</text>
+<rect x="206" y="643" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="643" width="140.12" height="8" rx="4" fill="#79A8E8"/>
+<text x="494" y="651" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">84.4K (5.81×)</text>
+<text x="46" y="674" font-size="11.2" fill="#C9D1D9">F16 Polar + Direct CE</text>
+<rect x="206" y="666" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="666" width="153.97" height="8" rx="4" fill="#79A8E8"/>
+<text x="494" y="674" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">92.8K (6.39×)</text>
+<rect x="38" y="682.5" width="464" height="21" rx="5" fill="#111E1A" stroke="#5BB88A" stroke-width="0.9" stroke-opacity="0.5"/>
+<text x="46" y="697" font-size="11.2" fill="#5BB88A" font-weight="700">Packed mHC2 + Turbo</text>
+<rect x="206" y="689" width="166" height="8" rx="4" fill="#21262D"/>
+<rect x="206" y="689" width="162.03" height="8" rx="4" fill="#5BB88A"/>
+<text x="494" y="697" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">97.6K (6.72×)</text>
+<line x1="44" y1="712" x2="496" y2="712" stroke="#21262D" stroke-width="1"/>
+<text x="46" y="733" font-size="11.2" fill="#5BB88A" font-weight="600">Real 1 GiB V_Stack: 71.4–76.7K Vulkan vs 49.8K ROCm (+43%)</text>
+<text x="46" y="751" font-size="11" fill="#8B949E" class="m">15/15 fused SPIR-V kernels · 0 PyTorch · 0 ROCm · 0 overflows</text>
+<rect x="528" y="496" width="484" height="268" rx="12" fill="#131922" stroke="#262C36" stroke-width="1"/>
+<text x="546" y="523" font-size="14" fill="#E6EDF3" font-weight="600">Flagship 510M-A160M Scaling (4K)</text>
+<text x="994" y="522" font-size="11" fill="#8B949E" font-weight="500" text-anchor="end" class="m">local Vulkan &amp; cloud</text>
+<line x1="544" y1="536" x2="996" y2="536" stroke="#21262D" stroke-width="1"/>
+<text x="546" y="558" font-size="12" fill="#E6EDF3" font-weight="600">RX 7900 XTX · Pure-Rust Vulkan (24 GiB)</text>
+<rect x="902.98" y="543" width="93.02" height="22" rx="11" fill="#131C28"/>
+<text x="949.49" y="557.8" font-size="11" fill="#79A8E8" font-weight="600" text-anchor="middle" class="m">5.57× local</text>
+<text x="546" y="586" font-size="11" fill="#C9D1D9">Initial (grad-ckpt)</text>
+<rect x="692" y="578" width="152" height="8" rx="4" fill="#21262D"/>
+<rect x="692" y="578" width="25.43" height="8" rx="4" fill="#484F58"/>
+<text x="994" y="586" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">3.7K · 7.97 GiB</text>
+<text x="546" y="608" font-size="11" fill="#C9D1D9">10 Kernels (no ckpt)</text>
+<rect x="692" y="600" width="152" height="8" rx="4" fill="#21262D"/>
+<rect x="692" y="600" width="83.67" height="8" rx="4" fill="#79A8E8"/>
+<text x="994" y="608" font-size="11" fill="#C9D1D9" text-anchor="end" class="m">12.1K · 14.95 GiB</text>
+<rect x="538" y="616" width="464" height="20" rx="5" fill="#111E1A" stroke="#5BB88A" stroke-width="0.9" stroke-opacity="0.5"/>
+<text x="546" y="630" font-size="11" fill="#5BB88A" font-weight="700">Opt 12/13 (no ckpt)</text>
+<rect x="692" y="622" width="152" height="8" rx="4" fill="#21262D"/>
+<rect x="692" y="622" width="141.57" height="8" rx="4" fill="#5BB88A"/>
+<text x="994" y="630" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">20.5K · 13.80 GiB</text>
+<line x1="544" y1="646" x2="996" y2="646" stroke="#21262D" stroke-width="1"/>
+<text x="546" y="669" font-size="12" fill="#E6EDF3" font-weight="600">Cloud Hopper &amp; Blackwell (Pass 5c WSD)</text>
+<rect x="909.8" y="654" width="86.2" height="22" rx="11" fill="#111E1A"/>
+<text x="952.9" y="668.8" font-size="11" fill="#5BB88A" font-weight="600" text-anchor="middle" class="m">6.55× B200</text>
+<text x="546" y="698" font-size="11.5" fill="#C9D1D9" font-weight="500">NVIDIA H100 80GB</text>
+<rect x="692" y="689.5" width="152" height="9" rx="4" fill="#21262D"/>
+<rect x="692" y="689.5" width="85.16" height="9" rx="4" fill="#D98C52"/>
+<text x="994" y="698" font-size="11" fill="#C9D1D9" font-weight="500" text-anchor="end" class="m">190.5K · 56.8 GiB</text>
+<text x="546" y="722" font-size="11.5" fill="#5BB88A" font-weight="700">NVIDIA B200 180GB</text>
+<rect x="692" y="713.5" width="152" height="9" rx="4" fill="#21262D"/>
+<rect x="692" y="713.5" width="146.1" height="9" rx="4" fill="#5BB88A"/>
+<text x="994" y="722" font-size="11" fill="#5BB88A" font-weight="700" text-anchor="end" class="m">326.8K · 108.0 GiB</text>
+<text x="546" y="751" font-size="11" fill="#8B949E" class="m">510M Hybrid DeltaNet @ 4K: 14.2K tok/s · 32.63 MiB KV (−70.9%)</text>
+<text x="28" y="786" font-size="11" fill="#8B949E">Verified kora_rs_burn gates: 287/287 CPU tests · 4/4 PyTorch CPU parity (0.000e0 loss diff) · 15/15 Vulkan kernels · 0 overflows</text>
 </svg>

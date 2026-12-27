@@ -1,676 +1,642 @@
-"""Minimalist GitHub-neutral monograph SVGs for Kora v4.0 Hybrid-Loop, Burn/CubeCL Vulkan, and 1 GiB Chinchilla.
+"""Minimalist Cartesia/monograph SVGs matching Kora's unified visual language.
+
+Architectural diagrams follow `_arch_core_svgs.py` (air-first monochrome stacked
+frames, bottom-to-top token flow, muted GitHub accents, dot leaders).
+Benchmark figures follow `_charts_readme_minimal_svgs.py` (seamless canvas,
+1px hairline cards, unified KPI strip, diverging bars & paired-seed tracks,
+no nested colored boxes).
 
 Exports:
-    build_chinchilla_1gib_tournament(theme: str, rd=None) -> str
     build_v40_hybrid_loop_architecture(theme: str, rd=None) -> str
     build_v40_burn_benchmarks(theme: str, rd=None) -> str
+    build_chinchilla_1gib_tournament(theme: str, rd=None) -> str
 """
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 from xml.sax.saxutils import escape
 
-from _charts_readme_minimal_svgs import MINUS, MONO, SANS, _ChartSvg, _get_rd, _lin, _num
-
-
-def _border(theme: str) -> str:
-    return "#262C36" if theme == "dark" else "#D0D7DE"
-
-
-def _surface_tint(theme: str, accent: str) -> str:
-    tints = {
-        "dark": {
-            "blue": "#131C28",
-            "green": "#111E1A",
-            "amber": "#1E1713",
-            "violet": "#171724",
-            "neutral": "#161B22",
-        },
-        "light": {
-            "blue": "#F2F6FC",
-            "green": "#EFF7F3",
-            "amber": "#FBF4EE",
-            "violet": "#F4F3FA",
-            "neutral": "#F6F8FA",
-        },
-    }
-    return tints[theme][accent]
-
+from _arch_core_svgs import THEMES as ARCH_THEMES
+from _arch_core_svgs import _header as _arch_header
+from _arch_core_svgs import _leader as _arch_leader
+from _arch_core_svgs import _pill as _arch_pill
+from _arch_legacy_minimal_svgs import _stacked_frame
+from _charts_readme_minimal_svgs import MINUS, MONO, _ChartSvg, _get_rd, _lin
 
 # ---------------------------------------------------------------------------
-# 1. Kora v4.0 Hybrid-Loop Architecture
+# 1. Kora v4.0 Hybrid-Loop Architecture (Cartesia / _arch_core_svgs style)
 # ---------------------------------------------------------------------------
+
+V40_HYBRID_LOOP_DESC = (
+    "Minimalist monograph schematic of the Kora v4.0 Hybrid-Loop architecture (3:1 Grouped Gated "
+    "DeltaNet plus Global GQA and an iso-stored 2x recurrent core expanding 12 stored layers to 18 "
+    "effective layers at 25.44M weights). Bottom concrete tokens including a BOS boundary feed "
+    "Embedding, SkipHashEngram and Entry blocks (L0-L2) into a stacked 2x recurrent core (L3-L8) "
+    "combining CanonConv to 3:1 Gated DeltaNet (SiLU-activated L2-normalized Q and K, Householder "
+    "write strength beta in (0, 2), exact BOS state reset S_t = 0) with Global GQA (L3, L7), "
+    "two-stream mHC2 residual rails, parallel Shared FFN and Top-2 MoE re-routed on Pass 2 via a "
+    "learned Loop Cue, SharedSemBank and Multi-Anchor Value routes, exiting through L9-L11 into "
+    "Linear plus DualCopyDoc and softmax while cutting live 4K FP32 KV cache by 57.5 to 74.4 percent."
+)
 
 
 def build_v40_hybrid_loop_architecture(theme: str, rd=None) -> str:
-    """Build minimalist monograph schematic of Kora v4.0 Hybrid-Loop (3:1 DeltaNet + 2x Recurrent Core)."""
-    rd = _get_rd(rd)
-    W, H = 1040, 776
-    title = "Kora v4.0 Hybrid-Loop Architecture"
-    desc = (
-        "Minimalist monograph architecture diagram of Kora v4.0 Hybrid-Loop combining 3:1 Grouped Gated "
-        "DeltaNet with global GQA and an iso-stored 2x recurrent core (18 effective layers from 12 stored "
-        "layers at 25.44M weights). Left panel shows the 12-layer hybrid schedule with the middle 6 blocks "
-        "looped twice via a learned pass cue while reusing shared Multi-Anchor Value Routes. Center panel "
-        "details one Grouped Gated DeltaNet block with SiLU-activated L2-normalized Q and K, Householder "
-        "write strength beta in (0, 2) for negative eigenvalues, exact BOS state reset, and 12 fused CubeCL "
-        "SPIR-V kernels in 15.38 KiB LDS. Right panel compares live 4K FP32 KV cache across Arena and "
-        "Flagship presets, showing 57.5 percent to 74.4 percent KV reduction."
+    """Build minimalist Cartesia-style Kora v4.0 Hybrid-Loop schematic."""
+    c = ARCH_THEMES[theme]
+    W, H = 1040, 710
+    parts = _arch_header(
+        W,
+        H,
+        f"kora-v40-arch-title-{theme}",
+        f"kora-v40-arch-desc-{theme}",
+        "Kora v4.0 Hybrid-Loop architecture",
+        V40_HYBRID_LOOP_DESC,
+        c,
     )
 
-    c = rd.THEMES[theme]
-    border = _border(theme)
-    blue = rd.text_ink(c, c["blue"])
-    green = rd.text_ink(c, c["green"])
-    amber = rd.text_ink(c, c["amber"])
-    violet = "#9E97D9" if theme == "dark" else "#5E52A8"
-    ink = c["ink"]
-    ink2 = c["ink2"]
-    ink3 = c["ink3"]
-    hair = c["hair"]
-    panel = c["panel"]
-    canvas = c["canvas"]
-    blue_fill = _surface_tint(theme, "blue")
-    green_fill = _surface_tint(theme, "green")
-    amber_fill = _surface_tint(theme, "amber")
-    violet_fill = _surface_tint(theme, "violet")
-    neut_fill = _surface_tint(theme, "neutral")
+    cx = 488
 
-    items: list[str] = []
+    # Top Output Pill (exact match to kora_v30_decoder_block)
+    _arch_pill(parts, c, cx - 175, 36, 350, 42, "Linear + DualCopyDoc + softmax", rx=13, fs=14)
+    _arch_leader(
+        parts,
+        c,
+        cx - 175,
+        57,
+        cx - 218,
+        48,
+        "Pointer copy mix",
+        c["amber"],
+        sub="(1 \u2212 \u03bb) P_vocab + \u03bb P_copy",
+        align="end",
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 175,
+        57,
+        cx + 236,
+        48,
+        "4K live KV cache",
+        c["green"],
+        sub="\u221257.5% Loop \u00b7 \u221274.4% Hybrid",
+        align="start",
+    )
 
-    def rect(x, y, w, h, fill, stroke=None, sw=1.0, rx=0.0, dash=None):
-        a = f'<rect x="{_num(x)}" y="{_num(y)}" width="{_num(w)}" height="{_num(h)}"'
-        if rx:
-            a += f' rx="{_num(rx)}"'
-        a += f' fill="{fill}"'
-        if stroke:
-            a += f' stroke="{stroke}" stroke-width="{_num(sw)}"'
-            if dash:
-                a += f' stroke-dasharray="{dash}"'
-        items.append(a + "/>")
+    # Exit blocks (L9-L11) between Recurrent Core and Output
+    _arch_pill(parts, c, cx - 145, 98, 290, 32, "Exit blocks \u00b7 L9\u2013L11", stroke=c["stroke_mid"], rx=10, fs=12.5)
+    parts.append(
+        f'<line x1="{cx}" y1="98" x2="{cx}" y2="84" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 145,
+        114,
+        cx + 236,
+        114,
+        "O(1) KV state",
+        c["text"],
+        sub="32 KiB Arena \u00b7 64 KiB 510M",
+        align="start",
+        dot_color=c["green"],
+    )
 
-    def line(x1, y1, x2, y2, stroke, sw=1.0, dash=None, marker=None):
-        a = (
-            f'<line x1="{_num(x1)}" y1="{_num(y1)}" x2="{_num(x2)}" y2="{_num(y2)}" '
-            f'stroke="{stroke}" stroke-width="{_num(sw)}"'
+    # Stacked Recurrent Core Frame (L3-L8, 2x loop)
+    bx, by, bw, bh = cx - 195, 166, 390, 316
+    _stacked_frame(parts, c, bx, by, bw, bh, "\u00d72 loop", rx=20, dx=10, dy=8)
+
+    # Exit arrow from core top to Exit pill
+    parts.append(
+        f'<line x1="{cx}" y1="{by}" x2="{cx}" y2="136" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+
+    # External Pass-2 feedback loop on the right of the stacked frame (clean gap from card_back2)
+    loop_x = bx + bw + 72
+    parts.append(
+        f'<path d="M {bx + bw + 20:.1f} {by + 30:.1f} L {loop_x:.1f} {by + 30:.1f} '
+        f'L {loop_x:.1f} {by + bh - 28:.1f} L {bx + bw + 6:.1f} {by + bh - 28:.1f}" '
+        f'fill="none" stroke="{c["green"]}" stroke-width="1.45" marker-end="url(#arr-green)"/>'
+    )
+    _arch_pill(
+        parts,
+        c,
+        loop_x - 42,
+        by + 132,
+        84,
+        30,
+        "+Loop Cue",
+        stroke=c["green"],
+        fill=c["green_fill"],
+        txt_color=c["green"],
+        rx=9,
+        fs=11.5,
+    )
+    _arch_leader(
+        parts,
+        c,
+        loop_x + 42,
+        by + 147,
+        loop_x + 70,
+        by + 147,
+        "2\u00d7 Recurrent core",
+        c["green"],
+        sub="18 eff. L \u00b7 fresh MoE",
+        align="start",
+    )
+
+    # Entry arrow into core bottom
+    parts.append(
+        f'<line x1="{cx}" y1="510" x2="{cx}" y2="466" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+
+    # Inside Recurrent Core (Bottom -> Top)
+    # 1. Canon -> 3:1 Gated DeltaNet / Global GQA
+    _arch_pill(
+        parts,
+        c,
+        cx - 148,
+        412,
+        296,
+        48,
+        "Canon -> 3:1 Gated DeltaNet",
+        stroke=c["blue"],
+        fill=c["blue_fill"],
+        rx=11,
+        fs=13,
+        sub="SiLU L2 Q/K \u00b7 \u03b2 \u2208 (0,2) \u00b7 L3,7 GQA",
+    )
+    parts.append(
+        f'<line x1="{cx}" y1="412" x2="{cx}" y2="394" stroke="{c["arrow"]}" stroke-width="1.35" marker-end="url(#arr)"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 356, 296, 32, "mHC2 mix & RMSNorm", stroke=c["stroke_mid"], rx=10, fs=12.5)
+
+    # Two-stream residual skips around Attention (exact kora_v30_decoder_block style)
+    rx1, rx2 = cx + 165, cx + 174
+    parts.append(
+        f'<path d="M {cx} 470 L {rx1} 470 L {rx1} 372 L {cx + 154} 372" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 476 L {rx2} 476 L {rx2} 366 L {cx + 154} 366" '
+        f'fill="none" stroke="{c["blue"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
+    )
+
+    # Split into Parallel Shared FFN + Top-2 MoE
+    parts.append(f'<line x1="{cx}" y1="356" x2="{cx}" y2="338" stroke="{c["arrow"]}" stroke-width="1.3"/>')
+    parts.append(
+        f'<path d="M {cx} 338 L {cx - 76} 338 L {cx - 76} 326" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 338 L {cx + 76} 338 L {cx + 76} 326" '
+        f'fill="none" stroke="{c["amber"]}" stroke-width="1.25" marker-end="url(#arr-amber)"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 272, 140, 48, "Shared FFN", rx=11, fs=13, sub="ReLU\u00b2 dense")
+    _arch_pill(
+        parts,
+        c,
+        cx + 8,
+        272,
+        140,
+        48,
+        "Top-2 MoE",
+        stroke=c["amber"],
+        fill=c["amber_fill"],
+        rx=11,
+        fs=13,
+        sub="2 of 12 \u00b7 ReLU\u00b2",
+    )
+
+    # Merge into upper mHC2 mix & norm
+    parts.append(
+        f'<path d="M {cx - 76} 272 L {cx - 76} 258 L {cx} 258 L {cx} 248" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx + 76} 272 L {cx + 76} 258 L {cx} 258" '
+        f'fill="none" stroke="{c["amber"]}" stroke-width="1.25"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 212, 296, 32, "mHC2 mix & RMSNorm", stroke=c["stroke_mid"], rx=10, fs=12.5)
+    parts.append(
+        f'<path d="M {cx} 345 L {rx1} 345 L {rx1} 228 L {cx + 154} 228" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 350 L {rx2} 350 L {rx2} 222 L {cx + 154} 222" '
+        f'fill="none" stroke="{c["blue"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
+    )
+
+    # Top memory hooks inside core: SharedSemBank & Multi-Anchor Value
+    parts.append(f'<line x1="{cx}" y1="212" x2="{cx}" y2="202" stroke="{c["arrow"]}" stroke-width="1.25"/>')
+    parts.append(
+        f'<path d="M {cx} 202 L {cx - 74} 202 L {cx - 74} 197" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.2"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 202 L {cx + 74} 202 L {cx + 74} 197" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.2"/>'
+    )
+    _arch_pill(parts, c, cx - 146, 174, 138, 24, "SharedSemBank", stroke=c["green"], fill=c["green_fill"], rx=8, fs=11.0)
+    _arch_pill(parts, c, cx + 8, 174, 138, 24, "Value Anchors", stroke=c["stroke_mid"], fill=c["pill"], rx=8, fs=11.0)
+    parts.append(
+        f'<path d="M {cx - 74} 174 L {cx - 74} 169 L {cx} 169" fill="none" stroke="{c["arrow"]}" stroke-width="1.15"/>'
+    )
+    parts.append(
+        f'<path d="M {cx + 74} 174 L {cx + 74} 169 L {cx} 169" fill="none" stroke="{c["arrow"]}" stroke-width="1.15"/>'
+    )
+
+    # Left-side calm dot leaders (aligned cleanly into open negative space)
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        186,
+        bx - 38,
+        180,
+        "Memory & values",
+        c["text"],
+        sub="SemBank + value route",
+        align="end",
+        dot_color=c["green"],
+    )
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        296,
+        bx - 38,
+        296,
+        "Sparse MoE \u00b7 18L",
+        c["amber"],
+        sub="13.6M active / 25.4M wt",
+        align="end",
+    )
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        436,
+        bx - 38,
+        436,
+        "Householder state",
+        c["blue"],
+        sub="S_t = \u03b1S + \u03b2(v\u2212Sk)k\u1d40",
+        align="end",
+    )
+
+    # Embedding + SkipHashEngram + Entry L0-L2
+    _arch_pill(
+        parts,
+        c,
+        cx - 165,
+        510,
+        330,
+        38,
+        "Embedding + Engram + L0\u2013L2",
+        stroke=c["stroke"],
+        fill=c["pill"],
+        rx=12,
+        fs=13,
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx - 165,
+        529,
+        bx - 38,
+        529,
+        "3:1 Hybrid stack",
+        c["text"],
+        sub="9 DeltaNet + 3 Global GQA",
+        align="end",
+        dot_color=c["stroke"],
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 165,
+        529,
+        cx + 236,
+        529,
+        "12 CubeCL kernels",
+        c["blue"],
+        sub="\u226415.38 KiB LDS \u00b7 0 atomics",
+        align="start",
+    )
+
+    # Concrete tokens at bottom with BOS boundary highlighting state reset
+    toks = [("def", "plain", 66), ("_kora", "plain", 80), ("<BOS>", "blue", 82), ("_next", "amber", 80)]
+    gap = 10
+    total_w = sum(w for _, _, w in toks) + gap * (len(toks) - 1)
+    tx = cx - total_w / 2
+    ty = 584
+    for tok, kind, tw in toks:
+        if kind == "blue":
+            _arch_pill(parts, c, tx, ty, tw, 40, tok, stroke=c["blue"], fill=c["blue_fill"], rx=10, fs=14.5)
+            _arch_leader(
+                parts,
+                c,
+                tx + tw / 2,
+                ty + 40,
+                tx + tw / 2 + 76,
+                ty + 66,
+                "BOS resets S_t = 0",
+                c["blue"],
+                sub="0.00e0 cross-doc leak",
+                align="start",
+            )
+        elif kind == "amber":
+            _arch_pill(parts, c, tx, ty, tw, 40, tok, stroke=c["amber"], fill=c["amber_fill"], rx=10, fs=14.5)
+        else:
+            _arch_pill(parts, c, tx, ty, tw, 40, tok, stroke=c["stroke_mid"], txt_color=c["muted"], rx=10, fs=14.5)
+        parts.append(
+            f'<line x1="{tx + tw/2:.1f}" y1="{ty}" x2="{tx + tw/2:.1f}" y2="{ty - 34}" '
+            f'stroke="{c["arrow"]}" stroke-width="1.3" marker-end="url(#arr)"/>'
         )
-        if dash:
-            a += f' stroke-dasharray="{dash}"'
-        if marker:
-            a += f' marker-end="url(#{marker})"'
-        items.append(a + "/>")
+        tx += tw + gap
 
-    def path(d, stroke, sw=1.35, dash=None, marker=None):
-        a = f'<path d="{d}" fill="none" stroke="{stroke}" stroke-width="{_num(sw)}" stroke-linecap="round" stroke-linejoin="round"'
-        if dash:
-            a += f' stroke-dasharray="{dash}"'
-        if marker:
-            a += f' marker-end="url(#{marker})"'
-        items.append(a + "/>")
-
-    def txt(x, y, s, size, fill, weight=400, anchor="start", mono=False):
-        sz = max(11.0, float(size))
-        cls = ' class="m"' if mono else ""
-        a = f'<text x="{_num(x)}" y="{_num(y)}" font-size="{_num(sz)}" fill="{fill}"'
-        if weight != 400:
-            a += f' font-weight="{weight}"'
-        if anchor != "start":
-            a += f' text-anchor="{anchor}"'
-        items.append(f"{a}{cls}>{escape(s)}</text>")
-
-    def pill(x_right, y_mid, label, fill, tcol, stroke):
-        w = max(rd.text_width(label, 11.0, 600), len(label) * 6.8) + 18
-        rect(x_right - w, y_mid - 11, w, 22, fill, stroke=stroke, sw=1.0, rx=11.0)
-        txt(x_right - w / 2, y_mid + 3.8, label, 11.0, tcol, weight=600, anchor="middle", mono=True)
-
-    # Header
-    txt(28, 40, title, 21.5, ink, weight=700)
-    pill(W - 28, 33, "3:1 DELTANET + 2x LOOP", blue_fill, blue, border)
-    txt(
-        28,
-        62,
-        "Grouped Gated DeltaNet with Householder reflection, iso-stored 18-layer recurrent core & O(1) live KV state",
-        12.5,
-        ink2,
-    )
-
-    # 3 Column Cards
-    cy, ch = 82, 650
-    lx, lw = 28, 286
-    mx, mw = 330, 396
-    rx, rw = 742, 270
-
-    for x0, w0, htitle, hmeta, hcol in (
-        (lx, lw, "3:1 Stack & 2x Loop", "12 -> 18L", blue),
-        (mx, mw, "Grouped Gated DeltaNet Block", "O(1) STATE", green),
-        (rx, rw, "Live 4K KV Cache", "FP32 EXACT", violet),
-    ):
-        rect(x0, cy, w0, ch, panel, stroke=border, sw=1.0, rx=12.0)
-        txt(x0 + 16, cy + 27, htitle, 13.8, ink, weight=600)
-        txt(x0 + w0 - 16, cy + 26, hmeta, 11.0, hcol, weight=600, anchor="end", mono=True)
-        line(x0 + 14, cy + 40, x0 + w0 - 14, cy + 40, hair, sw=1.0)
-
-    # =========================================================================
-    # LEFT COLUMN: 12 Stored Layers -> 18 Effective Layers (3:1 + 2x Loop)
-    # =========================================================================
-    # Entry zone (L0..L2)
-    bx, bw = lx + 14, 188
-    txt(bx, cy + 60, "ENTRY BLOCKS (1x PASS)", 11.0, ink3, weight=600, mono=True)
-    for idx, lbl in enumerate(("L0 DeltaNet + Val Anchor", "L1 DeltaNet + Engram", "L2 DeltaNet + MoE")):
-        y0 = cy + 70 + idx * 32
-        rect(bx, y0, bw, 25, blue_fill, stroke=blue, sw=1.0, rx=6.0)
-        txt(bx + 8, y0 + 16.5, lbl, 11.0, ink, weight=500, mono=True)
-
-    # Down arrow Entry -> Core
-    line(bx + bw / 2, cy + 161, bx + bw / 2, cy + 178, ink3, sw=1.2, marker="v4-arr")
-
-    # Recurrent Core frame (L3..L8)
-    core_y, core_h = cy + 182, 236
-    rect(bx - 6, core_y, bw + 12, core_h, canvas, stroke=green, sw=1.2, rx=10.0, dash="5 3")
-    txt(bx + 2, core_y + 18, "RECURRENT CORE (2x PASS)", 11.0, green, weight=700, mono=True)
-
-    core_layers = (
-        ("L3 Global GQA + SemBank", True),
-        ("L4 DeltaNet + MoE", False),
-        ("L5 DeltaNet + MoE", False),
-        ("L6 DeltaNet + SemBank", False),
-        ("L7 Global GQA + MoE", True),
-        ("L8 DeltaNet + MoE", False),
-    )
-    for idx, (lbl, is_gqa) in enumerate(core_layers):
-        y0 = core_y + 28 + idx * 33
-        fl = amber_fill if is_gqa else blue_fill
-        st = amber if is_gqa else blue
-        rect(bx, y0, bw, 26, fl, stroke=st, sw=1.0, rx=6.0)
-        txt(bx + 8, y0 + 17, lbl, 11.0, ink, weight=600 if is_gqa else 500, mono=True)
-
-    # Feedback Loop Arrow on the right of Core
-    loop_x = bx + bw + 22
-    path(
-        f"M {_num(bx + bw + 6)} {_num(core_y + core_h - 24)} "
-        f"L {_num(loop_x)} {_num(core_y + core_h - 24)} "
-        f"L {_num(loop_x)} {_num(core_y + 40)} "
-        f"L {_num(bx + bw + 8)} {_num(core_y + 40)}",
-        green,
-        sw=1.5,
-        marker="v4-arr-green",
-    )
-    # Loop callout box centered on loop rail, cleanly inside card
-    box_x = bx + bw + 10
-    box_w = lx + lw - 10 - box_x
-    rect(box_x, core_y + 84, box_w, 92, green_fill, stroke=green, sw=1.0, rx=8.0)
-    txt(box_x + box_w / 2, core_y + 104, "Pass 2", 11.0, green, weight=700, anchor="middle", mono=True)
-    txt(box_x + box_w / 2, core_y + 123, "+Loop", 11.0, ink2, anchor="middle", mono=True)
-    txt(box_x + box_w / 2, core_y + 139, "Cue", 11.0, ink2, anchor="middle", mono=True)
-    txt(box_x + box_w / 2, core_y + 157, "+Val", 11.0, ink3, anchor="middle", mono=True)
-    txt(box_x + box_w / 2, core_y + 171, "Route", 11.0, ink3, anchor="middle", mono=True)
-
-    # Down arrow Core -> Exit
-    line(bx + bw / 2, core_y + core_h, bx + bw / 2, core_y + core_h + 18, ink3, sw=1.2, marker="v4-arr")
-
-    # Exit zone (L9..L11)
-    ex_y = core_y + core_h + 22
-    txt(bx, ex_y + 12, "EXIT BLOCKS (1x PASS)", 11.0, ink3, weight=600, mono=True)
-    exit_layers = (
-        ("L9 DeltaNet + SemBank", False),
-        ("L10 DeltaNet + Engram", False),
-        ("L11 Global GQA + CopyDoc", True),
-    )
-    for idx, (lbl, is_gqa) in enumerate(exit_layers):
-        y0 = ex_y + 22 + idx * 32
-        fl = amber_fill if is_gqa else blue_fill
-        st = amber if is_gqa else blue
-        rect(bx, y0, bw, 25, fl, stroke=st, sw=1.0, rx=6.0)
-        txt(bx + 8, y0 + 16.5, lbl, 11.0, ink, weight=600 if is_gqa else 500, mono=True)
-
-    # Bottom summary box on left
-    rect(lx + 14, cy + ch - 82, lw - 28, 68, neut_fill, stroke=border, sw=1.0, rx=8.0)
-    txt(lx + 24, cy + ch - 60, "Iso-Stored Depth Scaling", 11.5, ink, weight=600)
-    txt(lx + 24, cy + ch - 42, "25.44M stored (+0.037% vs v3.0)", 11.0, green, weight=600, mono=True)
-    txt(lx + 24, cy + ch - 25, "Fresh MoE routing on Pass 2", 11.0, ink3)
-
-    # =========================================================================
-    # CENTER COLUMN: Mechanistic Inside of One Grouped Gated DeltaNet Block
-    # =========================================================================
-    cx = mx + mw / 2
-
-    # 1. Input streams + Canon4
-    y1 = cy + 56
-    rect(mx + 22, y1, mw - 44, 42, neut_fill, stroke=border, sw=1.0, rx=8.0)
-    txt(cx, y1 + 17, "Two-Stream mHC2 Read -> RMSNorm", 12.0, ink, weight=600, anchor="middle")
-    txt(cx, y1 + 33, "4-Tap BOS-Reset Causal Canon4 Convolution", 11.0, ink3, anchor="middle", mono=True)
-    line(cx, y1 + 42, cx, y1 + 60, ink3, sw=1.2, marker="v4-arr")
-
-    # 2. Three parallel projection cards: Q/K, V, Gates
-    y2, h2 = y1 + 64, 92
-    pw1, pw2, pw3 = 120, 116, 120
-    px1 = mx + 14
-    px2 = px1 + pw1 + 6
-    px3 = px2 + pw2 + 6
-
-    rect(px1, y2, pw1, h2, blue_fill, stroke=blue, sw=1.0, rx=8.0)
-    txt(px1 + pw1 / 2, y2 + 19, "Q & K Paths", 11.5, blue, weight=700, anchor="middle")
-    txt(px1 + pw1 / 2, y2 + 38, "QK-RMSNorm", 11.0, ink, anchor="middle", mono=True)
-    txt(px1 + pw1 / 2, y2 + 55, "SiLU Feature", 11.0, green, weight=600, anchor="middle", mono=True)
-    txt(px1 + pw1 / 2, y2 + 72, "L2 Normalize", 11.0, ink2, anchor="middle", mono=True)
-    txt(px1 + pw1 / 2, y2 + 86, "(no RoPE)", 11.0, ink3, anchor="middle")
-
-    rect(px2, y2, pw2, h2, amber_fill, stroke=amber, sw=1.0, rx=8.0)
-    txt(px2 + pw2 / 2, y2 + 19, "Value Path", 11.5, amber, weight=700, anchor="middle")
-    txt(px2 + pw2 / 2, y2 + 39, "Multi-Anchor", 11.0, ink, anchor="middle", mono=True)
-    txt(px2 + pw2 / 2, y2 + 56, "Value Route", 11.0, ink, anchor="middle", mono=True)
-    txt(px2 + pw2 / 2, y2 + 74, "Published pre-", 11.0, ink3, anchor="middle")
-    txt(px2 + pw2 / 2, y2 + 87, "state update", 11.0, ink3, anchor="middle")
-
-    rect(px3, y2, pw3, h2, violet_fill, stroke=violet, sw=1.0, rx=8.0)
-    txt(px3 + pw3 / 2, y2 + 19, "Delta Gates", 11.5, violet, weight=700, anchor="middle")
-    txt(px3 + pw3 / 2, y2 + 39, "alpha: decay", 11.0, ink, anchor="middle", mono=True)
-    txt(px3 + pw3 / 2, y2 + 55, "tau 64..4096", 11.0, ink3, anchor="middle", mono=True)
-    txt(px3 + pw3 / 2, y2 + 73, "beta in (0,2)", 11.0, violet, weight=600, anchor="middle", mono=True)
-    txt(px3 + pw3 / 2, y2 + 87, "Householder", 11.0, ink3, anchor="middle")
-
-    for px_mid in (px1 + pw1 / 2, px2 + pw2 / 2, px3 + pw3 / 2):
-        line(px_mid, y2 + h2, px_mid, y2 + h2 + 18, ink3, sw=1.2, marker="v4-arr")
-
-    # 3. Fused Chunked WY State Core
-    y3, h3 = y2 + h2 + 22, 184
-    rect(mx + 14, y3, mw - 28, h3, green_fill, stroke=green, sw=1.35, rx=10.0)
-    txt(mx + 26, y3 + 24, "Fused Chunked WY State Core", 13.0, green, weight=700)
-    txt(mx + mw - 26, y3 + 23, "CHUNK=32", 11.0, green, weight=600, anchor="end", mono=True)
-    line(mx + 24, y3 + 34, mx + mw - 24, y3 + 34, hair, sw=1.0)
-
-    # Equation box inside core
-    rect(mx + 22, y3 + 44, mw - 44, 46, canvas, stroke=border, sw=1.0, rx=7.0)
-    txt(cx, y3 + 63, f"S_t = \u03b1_t S_(t{MINUS}1) + \u03b2_t (v_t {MINUS} S_(t{MINUS}1) k_t) k_t^T", 11.0, ink, weight=600, anchor="middle", mono=True)
-    txt(cx, y3 + 81, "o_(h,t) = S_t q_(h,t)  |  BOS Reset: S_t = 0", 11.0, ink2, anchor="middle", mono=True)
-
-    # Key mathematical & systems invariants
-    txt(mx + 26, y3 + 111, "Householder reflection:", 11.5, ink, weight=600)
-    txt(mx + 26, y3 + 128, "(1 - beta) in (-1, 1) -> negative eigenvalues,", 11.0, ink2, mono=True)
-    txt(mx + 26, y3 + 144, "spectral norm <= alpha < 1 (guaranteed stable).", 11.0, ink3, mono=True)
-    txt(mx + 26, y3 + 167, "12 CubeCL kernels · <= 15.38 KiB LDS · 0 atomics", 11.0, green, weight=600, mono=True)
-
-    line(cx, y3 + h3, cx, y3 + h3 + 18, ink3, sw=1.2, marker="v4-arr")
-
-    # 4. Output Gate + mHC2 Write
-    y4, h4 = y3 + h3 + 22, 48
-    rect(mx + 22, y4, mw - 44, h4, neut_fill, stroke=border, sw=1.0, rx=8.0)
-    txt(cx, y4 + 19, "Per-Head Sigmoid OutputGate -> Linear Out", 11.8, ink, weight=600, anchor="middle")
-    txt(cx, y4 + 37, "Two-Stream mHC2 Residual Write (max norm 1.000)", 11.0, ink3, anchor="middle", mono=True)
-
-    line(cx, y4 + h4, cx, y4 + h4 + 18, ink3, sw=1.2, marker="v4-arr")
-
-    # 5. Parallel Shared + Top-2 Sparse MoE
-    y5, h5 = y4 + h4 + 22, 62
-    rect(mx + 22, y5, mw - 44, h5, blue_fill, stroke=blue, sw=1.0, rx=8.0)
-    txt(cx, y5 + 21, "Canon4 -> Shared + Top-2 Sparse ReLU² MoE", 12.0, blue, weight=700, anchor="middle")
-    txt(cx, y5 + 40, "Dynamic top-2 expert selection runs freshly on each", 11.0, ink2, anchor="middle")
-    txt(cx, y5 + 54, "recurrent loop pass without adding stored weights", 11.0, ink3, anchor="middle")
-
-    # =========================================================================
-    # RIGHT COLUMN: Live 4K KV Cache & O(1) Recurrent Memory
-    # =========================================================================
-    def kv_bar_block(y_top, heading, rows, max_mib):
-        txt(rx + 16, y_top, heading, 11.5, ink, weight=700)
-        bar_x, bar_w = rx + 16, rw - 32
-        for idx, (label, mib, delta_txt, col, bold) in enumerate(rows):
-            ry0 = y_top + 16 + idx * 54
-            txt(bar_x, ry0 + 11, label, 11.0, col if bold else ink2, weight=700 if bold else 500)
-            txt(bar_x + bar_w, ry0 + 11, f"{mib:.2f} MiB", 11.0, col if bold else ink2, weight=700 if bold else 500, anchor="end", mono=True)
-            rect(bar_x, ry0 + 18, bar_w, 10, hair, rx=5.0)
-            rect(bar_x, ry0 + 18, max(10.0, bar_w * (mib / max_mib)), 10, col, rx=5.0)
-            txt(bar_x + bar_w, ry0 + 41, delta_txt, 11.0, col if bold else ink3, weight=600 if bold else 400, anchor="end", mono=True)
-
-    kv_bar_block(
-        cy + 62,
-        "Arena 25M (4K context, FP32)",
-        (
-            ("v3.0 All-GQA (12L)", 48.00, "baseline (12 GQA)", c["neutral"], False),
-            ("v4.0 Hybrid-Loop (18L)", 20.41, f"{MINUS}57.5% KV (+50% depth)", green, True),
-            ("v4.0 Hybrid (12L)", 12.28, f"{MINUS}74.4% KV (3 GQA + 9 DN)", blue, True),
-        ),
-        48.0,
-    )
-
-    line(rx + 14, cy + 250, rx + rw - 14, cy + 250, hair, sw=1.0)
-
-    kv_bar_block(
-        cy + 272,
-        "Flagship 510M (4K context, FP32)",
-        (
-            ("v3.0 All-GQA (14L)", 112.00, "baseline (14 GQA)", c["neutral"], False),
-            ("v4.0 Hybrid-Loop (22L)", 49.00, f"{MINUS}56.3% KV (+57% depth)", green, True),
-            ("v4.0 Hybrid (14L)", 32.63, f"{MINUS}70.9% KV (4 GQA + 10 DN)", blue, True),
-        ),
-        112.0,
-    )
-
-    # Bottom O(1) memory verification card
-    oy = cy + 470
-    rect(rx + 14, oy, rw - 28, 166, neut_fill, stroke=border, sw=1.0, rx=9.0)
-    txt(rx + 24, oy + 22, "Verified O(1) KoraKvCache", 12.0, violet, weight=700)
-    line(rx + 24, oy + 32, rx + rw - 24, oy + 32, hair, sw=1.0)
-    notes = (
-        ("DeltaNet state / layer:", ink2, 600, False),
-        ("32 KiB Arena · 64 KiB 510M", green, 600, True),
-        ("GQA buffers on DN layers:", ink2, 600, False),
-        ("0 allocations (verified)", blue, 600, True),
-        ("32K Arena Hybrid KV:", ink2, 600, False),
-        (f"96.3 vs 384.0 MiB ({MINUS}74.9%)", ink, 600, True),
-        ("Prefill/decode parity:", ink2, 600, False),
-        ("0.00e0–2.98e-8 vs full fwd", ink3, 400, True),
-    )
-    for i, (line_txt, col, wt, is_mono) in enumerate(notes):
-        txt(rx + 24, oy + 50 + i * 15.5, line_txt, 11.0, col, weight=wt, mono=is_mono)
-
-    # Footer on seamless canvas
-    txt(
-        28,
-        H - 18,
-        "Kora v4.0 Hybrid-Loop preserves Tri-Memory (SkipHashEngram, LatinXOR SharedSemBank, DualCopyDoc + Witness) and exact BOS document isolation.",
-        11.0,
-        ink3,
-    )
-
-    head = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" '
-        f'viewBox="0 0 {W} {H}" role="img" aria-labelledby="v4arch-t v4arch-d">',
-        f'<title id="v4arch-t">{escape(title)}</title>',
-        f'<desc id="v4arch-d">{escape(desc)}</desc>',
-        "<defs>",
-        f"<style>text{{font-family:{SANS}}}.m{{font-family:{MONO};font-variant-numeric:tabular-nums}}</style>",
-        f'<marker id="v4-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">',
-        f'  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{ink3}"/>',
-        "</marker>",
-        f'<marker id="v4-arr-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">',
-        f'  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="{green}"/>',
-        "</marker>",
-        "</defs>",
-        f'<rect x="0" y="0" width="{W}" height="{H}" fill="{canvas}"/>',
-    ]
-    return "\n".join(head + items + ["</svg>"]) + "\n"
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
 
 
 # ---------------------------------------------------------------------------
-# 2. Kora v4.0 Hybrid-Loop & Pure-Rust Burn / CubeCL Vulkan Benchmarks
+# 2. Kora v4.0 Hybrid-Loop & Pure-Rust Burn / CubeCL Benchmarks
+#    (exact _charts_readme_minimal_svgs / kora_v30_benchmarks grid & style)
 # ---------------------------------------------------------------------------
 
 
 def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
-    """Build minimalist monograph 4-panel chart for Kora v4.0 two-seed proof & Burn/CubeCL speedups."""
+    """Build minimalist monograph 4-panel chart matching kora_v30_benchmarks exactly."""
     rd = _get_rd(rd)
-    W, H = 1040, 824
-    title = "Kora v4.0 Hybrid-Loop & Pure-Rust Burn / CubeCL Benchmarks"
+    W, H = 1040, 804
+    title = "Kora v4.0 Hybrid-Loop & Pure-Rust Burn Benchmarks"
     desc = (
         "Minimalist monograph four-panel benchmark chart for Kora v4.0 Hybrid-Loop and the pure-Rust "
-        "Burn 0.22.1 plus CubeCL 0.11.4 Vulkan stack on RX 7900 XTX. Shows two-seed 1 GiB unique probe "
-        "results (1.25955 vs 1.26370 Mix BPB, -0.00415 delta, -0.01050 OOD Wikipedia, 12 of 12 wins, "
-        "57.5 percent smaller 4K KV cache), the 6.72x Vulkan optimization ladder from 14.5K to 97.6K tok/s "
-        "(+43 percent faster than PyTorch ROCm on real 1 GiB V_Stack), and Flagship 510M-A160M scaling "
-        "from 3.7K to 20.5K local Vulkan tok/s without gradient checkpointing alongside 190.5K H100 and "
-        "326.8K B200 Pass 5c cloud throughput."
+        "Burn 0.22.1 plus CubeCL 0.11.4 Vulkan stack on RX 7900 XTX. Shows two-seed 1 GiB unique "
+        "replication across seeds 4829 and 9059 (1.2595 vs 1.2637 Mix BPB, -0.00419 delta, -0.01054 "
+        "OOD Wikipedia, 12 of 12 wins, 57.5 percent smaller 4K KV cache), the 6.72x Vulkan optimization "
+        "ladder from 14.5K to 97.6K tok/s (+43 percent over PyTorch ROCm on real 1 GiB V_Stack), and "
+        "Flagship 510M-A160M scaling to 20.5K local Vulkan tok/s without gradient checkpointing "
+        "alongside 190.5K H100 and 326.8K B200 Pass 5c throughput."
     )
 
     s = _ChartSvg("v4bench", W, H, theme, rd, title, desc)
     c = s.c
     green, blue, amber, neutral = c["green"], c["blue"], c["amber"], c["neutral"]
 
-    # Header
-    s.text(28, 40, title, 20.5, c["ink"], weight=700)
-    s.pill(W - 28, 33, "15/15 VULKAN KERNELS", c["green_fill"], green, stroke=s.border, size=11.0)
+    # Header directly on seamless canvas (no loud colored pill)
+    s.text(28, 42, title, 21.5, c["ink"], weight=700)
     s.text(
         28,
-        62,
-        "RX 7900 XTX (Vulkan SPIR-V, zero PyTorch / ROCm) · Two-seed 1 GiB proof, optimization ladder & 510M scaling",
-        12.2,
+        64,
+        "25.44M stored / 13.64M active \u00b7 1 GiB unique (19.66M tok, seeds 4829 & 9059) \u00b7 RX 7900 XTX Vulkan SPIR-V",
+        12.5,
         c["ink2"],
     )
 
-    # Top 4-column KPI strip
+    # Top 4-column unified hairline KPI strip (identical geometry to kora_v30_benchmarks)
     s.kpi_strip(
         28,
-        78,
-        W - 56,
-        90,
+        80,
+        984,
+        98,
         [
             {
                 "value": "1.2595 BPB",
-                "label": "v4.0 Hybrid-Loop (2-seed)",
-                "subs": [f"{MINUS}0.00419 vs v3.0 (1.2637)", f"{MINUS}17.1% vs Dense (1.5195)"],
+                "label": "v4.0 Hybrid-Loop \u00b7 2-seed",
+                "subs": (f"{MINUS}0.00419 vs v3.0 (1.2637)", f"{MINUS}17.1% vs Dense (1.5195)"),
                 "accent": green,
-                "val_size": 19.5,
             },
             {
                 "value": f"{MINUS}0.0105 BPB",
-                "label": "Held-Out Wiki OOD",
-                "subs": ["1.6350 vs 1.6456 (2-seed)", "12 / 12 strict domain wins"],
+                "label": "OOD Wikipedia (2-seed)",
+                "subs": ("1.6350 vs 1.6456 BPB", "12/12 strict domain wins"),
                 "accent": green,
-                "val_size": 19.5,
             },
             {
                 "value": "97.6K tok/s",
                 "label": "Arena 25M Vulkan Peak",
-                "subs": ["6.72x vs initial Burn port", "+43% vs PyTorch ROCm 1 GiB"],
+                "subs": ("6.72\u00d7 vs initial Burn port", "+43% vs PyTorch ROCm 1 GiB"),
                 "accent": blue,
-                "val_size": 19.5,
             },
             {
                 "value": "20.5K tok/s",
-                "label": "510M @ 4K (No Grad-Ckpt)",
-                "subs": ["5.57x speedup · 13.80 GiB", "326.8K B200 / 190.5K H100"],
+                "label": "510M @ 4K \u00b7 No Grad-Ckpt",
+                "subs": ("5.57\u00d7 speedup \u00b7 13.80 GiB", "326.8K B200 \u00b7 190.5K H100"),
                 "accent": amber,
-                "val_size": 19.5,
+                "val_size": 20.0,
             },
         ],
-        col_widths=[246, 246, 246, 246],
     )
 
-    # 2x2 Panel Grid
-    lx, rx = 28, 528
-    pw = 484
-    ty, th = 184, 294
-    by, bh = 494, 292
+    # ======================================================================
+    # Panel A (Top-Left): Two-Seed 1 GiB Replication (exact kora_v30_benchmarks style)
+    # ======================================================================
+    pa_x, pa_y, pa_w, pa_h = 28, 194, 484, 286
+    s.card(pa_x, pa_y, pa_w, pa_h)
+    s.card_header(pa_x, pa_y, pa_w, "Two-Seed 1 GiB Replication", "25.44M / A13.64M")
 
-    # =========================================================================
-    # PANEL A (Top-Left): Two-Seed 1 GiB Probe Progression (Seeds 4829 & 9059)
-    # =========================================================================
-    s.card(lx, ty, pw, th)
-    s.card_header(lx, ty, pw, "Two-Seed 1 GiB Probe (600 steps, 19.66M tok)", "LOWER BPB BETTER", green)
+    s.text(pa_x + 18, pa_y + 60, "Model", 11.0, c["ink3"], weight=600, mono=True)
+    s.rect(pa_x + 168, pa_y + 52, 13, 7, c["panel"], stroke=neutral, sw=1.2, rx=2.5)
+    s.text(pa_x + 187, pa_y + 60, "seed 4829", 11.0, c["ink2"], mono=True)
+    s.rect(pa_x + 270, pa_y + 52, 13, 7, neutral, rx=2.5)
+    s.text(pa_x + 289, pa_y + 60, "seed 9059", 11.0, c["ink2"], mono=True)
+    s.text(pa_x + pa_w - 18, pa_y + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
-    # Paired-seed dot-and-bar axis in [1.257, 1.266]
-    px0, px1 = lx + 186, lx + pw - 96
-    sx = _lin(1.257, 1.266, px0, px1)
-    for tick in (1.258, 1.260, 1.262, 1.264, 1.266):
-        tx = sx(tick)
-        s.line(tx, ty + 54, tx, ty + 206, c["hair"], sw=1.0, dash="2 3")
-        s.text(tx, ty + 220, f"{tick:.3f}", 11.0, c["ink3"], anchor="middle", mono=True)
+    bx0, bx1 = pa_x + 178, pa_x + pa_w - 84
+    sx_a = _lin(1.2570, 1.2655, bx0, bx1)
+    ga_top, ga_bot = pa_y + 72, pa_y + 219
+    for gv in (1.258, 1.260, 1.262, 1.264):
+        gx = sx_a(gv)
+        s.line(gx, ga_top, gx, ga_bot, c["hair"], sw=1.0)
+        s.text(gx, ga_bot + 16, f"{gv:.3f}", 11.0, c["ink3"], anchor="middle", mono=True)
+    s.line(bx0, ga_bot, bx1, ga_bot, c["axis"], sw=1.1)
 
-    # Reference vertical line at v3.0 2-seed mean (1.26371)
-    v30_mean = 0.5 * (1.26390 + 1.26352)
-    s.line(sx(v30_mean), ty + 52, sx(v30_mean), ty + 208, neutral, sw=1.2, dash="4 3")
-
-    seed_rows = (
-        ("Kora v3.0 Control (12L)", 1.26390, 1.26352, neutral, False),
-        ("v4.0 Hybrid (12L, -74% KV)", 1.26191, 1.26430, blue, False),
-        ("v4.0 Hybrid-Loop (24L)", 1.25891, 1.26091, amber, False),
-        ("v4.0 Hybrid-Loop (18L)", 1.25968, 1.25937, green, True),
+    rep_rows = (
+        ("Kora v3.0 Control", "12L \u00b7 48.0 MiB KV", 1.26390, 1.26352, c["panel"], neutral, c["series"]["T0"], c["ink"], c["ink3"], False),
+        ("v4.0 Hybrid (12L)", f"{MINUS}74.4% KV \u00b7 12.3 MiB", 1.26191, 1.26430, c["blue_fill"], blue, blue, c["ink"], blue, False),
+        ("v4.0 Hybrid-Loop 18L", f"{MINUS}57.5% KV \u00b7 0.0003 spr.", 1.25968, 1.25937, c["panel"], green, green, green, green, True),
     )
-    for i, (label, s48, s90, col, is_champ) in enumerate(seed_rows):
-        ym = ty + 74 + i * 36
+    for i, (mname, msub, v48, v90, f_48, st_48, f_90, col_t, col_s, is_champ) in enumerate(rep_rows):
+        ymid = pa_y + 92 + i * 48
         if is_champ:
-            s.rect(lx + 10, ym - 14, pw - 20, 28, c["green_fill"], rx=6.0)
-        mean_v = 0.5 * (s48 + s90)
-        s.text(lx + 16, ym + 4, label, 11.2, col if is_champ else c["ink"], weight=700 if is_champ else 500)
-        # Span line between the two seeds
-        s.line(sx(min(s48, s90)), ym, sx(max(s48, s90)), ym, col, sw=2.6)
-        s.ringed_dot(sx(s48), ym, col, c["panel"], r=4.0, hollow=False)
-        s.ringed_dot(sx(s90), ym, col, c["panel"], r=4.0, hollow=True, sw=1.8)
-        s.text(lx + pw - 16, ym + 4, f"{mean_v:.4f}", 11.5, col if is_champ else c["ink2"], weight=700 if is_champ else 600, anchor="end", mono=True)
+            s.rect(pa_x + 10, ymid - 21, pa_w - 20, 44, c["green_fill"], stroke=green, sw=1.0, rx=8.0, stroke_opacity=0.55)
+        s.text(pa_x + 18, ymid - 3, mname, 12.0, col_t, weight=700 if is_champ else 600)
+        s.text(pa_x + 18, ymid + 14, msub, 11.0, col_s, weight=600 if is_champ else 400, tabular=True)
+        w48 = max(8.0, sx_a(v48) - bx0)
+        w90 = max(8.0, sx_a(v90) - bx0)
+        s.rect(bx0, ymid - 11, w48, 8, f_48, stroke=st_48, sw=1.2, rx=4.0)
+        s.rect(bx0, ymid + 3, w90, 8, f_90, rx=4.0)
+        s.text(pa_x + pa_w - 18, ymid - 3, f"{v48:.4f}", 11.5, c["ink"] if is_champ else c["ink2"], weight=600 if is_champ else 400, anchor="end", mono=True)
+        s.text(pa_x + pa_w - 18, ymid + 14, f"{v90:.4f}", 11.5, green if is_champ else c["ink"], weight=700 if is_champ else 500, anchor="end", mono=True)
 
-    # Legend & Dense baseline callout
-    s.line(lx + 16, ty + 236, lx + pw - 16, ty + 236, c["hair"], sw=1.0)
-    s.ringed_dot(lx + 24, ty + 255, green, c["panel"], r=3.8, hollow=False)
-    s.text(lx + 36, ty + 259, "Seed 4829", 11.0, c["ink2"])
-    s.ringed_dot(lx + 118, ty + 255, green, c["panel"], r=3.8, hollow=True, sw=1.8)
-    s.text(lx + 130, ty + 259, "Seed 9059", 11.0, c["ink2"])
-    s.text(lx + pw - 16, ty + 259, "Dense baseline: 1.5195 BPB", 11.0, c["ink3"], anchor="end", mono=True)
+    s.line(pa_x + 16, pa_y + 244, pa_x + pa_w - 16, pa_y + 244, c["hair"], sw=1.0)
     s.text(
-        lx + 16,
-        ty + 280,
-        f"18L Hybrid-Loop seed spread: 0.00031 BPB · 0 F16 overflow retries",
+        pa_x + pa_w / 2,
+        pa_y + 269,
+        f"Dense baseline: 1.5195 BPB \u00b7 24L Loop3 mean: 1.2599",
         11.0,
         green,
         weight=600,
+        anchor="middle",
+        mono=True,
     )
 
-    # =========================================================================
-    # PANEL B (Top-Right): Two-Seed Domain Gains vs Kora v3.0 Control
-    # =========================================================================
-    s.card(rx, ty, pw, th)
-    s.card_header(rx, ty, pw, "Two-Seed Delta vs Kora v3.0 Control", "12 / 12 WINS", green)
+    # ======================================================================
+    # Panel B (Top-Right): Two-Seed Domain Gains (exact kora_v30_benchmarks Panel C)
+    # ======================================================================
+    pb_x, pb_y, pb_w, pb_h = 528, 194, 484, 286
+    s.card(pb_x, pb_y, pb_w, pb_h)
+    s.card_header(pb_x, pb_y, pb_w, "Two-Seed Domain Gains", "v4.0 vs v3.0 \u00b7 12/12 wins", meta_fill=green)
+
+    s.text(pb_x + 18, pb_y + 60, "Domain", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(pb_x + pb_w - 18, pb_y + 60, "\u0394BPB (2-seed mean)", 11.0, green, weight=600, anchor="end", mono=True)
+
+    cx0, cx1 = pb_x + 158, pb_x + pb_w - 118
+    sx_b = _lin(-0.0112, 0.0, cx0, cx1)
+    gb_top, gb_bot = pb_y + 70, pb_y + 224
+    for gv in (-0.010, -0.005, 0.0):
+        gx = sx_b(gv)
+        s.line(gx, gb_top, gx, gb_bot, c["axis"] if gv == 0.0 else c["hair"], sw=1.25 if gv == 0.0 else 1.0)
+        glab = "0" if gv == 0.0 else f"{MINUS}{abs(gv):.3f}"
+        s.text(gx, gb_bot + 16, glab, 11.0, c["ink2"] if gv == 0.0 else c["ink3"], weight=600 if gv == 0.0 else 400, anchor="middle", mono=True)
+    s.line(cx0, gb_bot, cx1, gb_bot, c["axis"], sw=1.0)
+    s.text(pb_x + 18, gb_bot + 16, "\u2190 better (lower)", 11.0, green, weight=600, mono=True)
 
     dom_rows = (
-        ("Held-Out Wiki OOD", -0.01054, "1.6350 vs 1.6456", True),
-        ("English Web", -0.00497, "1.4692 vs 1.4742", False),
-        ("Cosmopedia", -0.00437, "1.1450 vs 1.1494", False),
-        ("Mix (3-Domain)", -0.00419, "1.2595 vs 1.2637", True),
-        ("Production Byte-Wtd", -0.00405, "1.2071 vs 1.2112", False),
-        ("Code", -0.00256, "1.0195 vs 1.0220", False),
+        ("OOD Wiki (2-seed)", -0.01054, green, True),
+        ("English Web", -0.00497, blue, False),
+        ("Cosmopedia", -0.00437, blue, False),
+        ("Mix (45/30/25)", -0.00419, green, True),
+        ("Prod Byte-Wtd", -0.00405, blue, False),
+        ("Code", -0.00256, blue, False),
     )
-    bx0, bw_max = rx + 144, 140
-    for i, (dlabel, delta, pair_txt, hi) in enumerate(dom_rows):
-        ym = ty + 68 + i * 30
-        if hi:
-            s.rect(rx + 10, ym - 12, pw - 20, 24, c["green_fill"], rx=5.0)
-        s.text(rx + 16, ym + 4, dlabel, 11.2, green if hi else c["ink"], weight=700 if hi else 500)
-        s.rect(bx0, ym - 4.5, bw_max, 9, c["hair"], rx=4.5)
-        w_bar = max(8.0, bw_max * min(1.0, abs(delta) / 0.0110))
-        s.rect(bx0, ym - 4.5, w_bar, 9, green if hi else blue, rx=4.5)
-        s.text(rx + pw - 134, ym + 4, f"{MINUS}{abs(delta):.5f}", 11.0, green if hi else blue, weight=700 if hi else 600, anchor="end", mono=True)
-        s.text(rx + pw - 14, ym + 4, pair_txt, 11.0, c["ink3"], anchor="end", mono=True)
+    for i, (dlbl, dval, col, emph) in enumerate(dom_rows):
+        ymid = pb_y + 84 + i * 25
+        if dlbl.startswith("Mix"):
+            s.rect(pb_x + 10, ymid - 11, pb_w - 20, 22, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.5)
+        s.text(pb_x + 18, ymid + 4, dlbl, 11.5, green if emph else c["ink"], weight=700 if emph else 500)
+        x_end = sx_b(dval)
+        s.rect(x_end, ymid - 4.5, max(6.0, cx1 - x_end), 9, col, rx=4.0)
+        s.text(pb_x + pb_w - 18, ymid + 4, f"{MINUS}{abs(dval):.5f} BPB", 11.0, col, weight=700 if emph else 600, anchor="end", mono=True)
 
-    s.line(rx + 16, ty + 244, rx + pw - 16, ty + 244, c["hair"], sw=1.0)
+    s.line(pb_x + 16, pb_y + 248, pb_x + pb_w - 16, pb_y + 248, c["hair"], sw=1.0)
     s.text(
-        rx + 16,
-        ty + 264,
-        f"4K live KV cache: 20.41 vs 48.00 MiB ({MINUS}57.5%) at 25.44M weights",
-        11.2,
+        pb_x + pb_w / 2,
+        pb_y + 271,
+        f"4K live KV: 20.41 vs 48.00 MiB ({MINUS}57.5%) \u00b7 25.44M weights",
+        11.0,
         green,
         weight=600,
-    )
-    s.text(
-        rx + 16,
-        ty + 281,
-        "Every single domain improved on both independent seeds (4829 & 9059).",
-        11.0,
-        c["ink3"],
+        anchor="middle",
+        mono=True,
     )
 
-    # =========================================================================
-    # PANEL C (Bottom-Left): Pure-Rust Vulkan Optimization Ladder (RX 7900 XTX)
-    # =========================================================================
-    s.card(lx, by, pw, bh)
-    s.card_header(lx, by, pw, "Arena 25M Vulkan Optimization Ladder", "6.72x SPEEDUP", blue)
+    # ======================================================================
+    # Panel C (Bottom-Left): Pure-Rust Vulkan Optimization Ladder
+    # ======================================================================
+    pc_x, pc_y, pc_w, pc_h = 28, 496, 484, 268
+    s.card(pc_x, pc_y, pc_w, pc_h)
+    s.card_header(pc_x, pc_y, pc_w, "Arena 25M Vulkan Optimization Ladder", "RX 7900 XTX \u00b7 F16")
+
+    s.text(pc_x + 18, pc_y + 60, "Milestone", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(pc_x + pc_w - 18, pc_y + 60, "Peak tok/s (gain)", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
     opt_rows = (
-        ("Initial Burn Vulkan", 14.52, "1.00x", neutral, False),
-        ("Tight MoE Tiles + F16", 33.34, "2.30x", neutral, False),
-        ("10 Fused CubeCL Kernels", 72.37, "4.98x", blue, False),
-        ("Wave64 CMMA FlashGQA", 84.41, "5.81x", blue, False),
-        ("F16 Polar + Direct-F16 CE", 92.75, "6.39x", blue, False),
-        ("Packed mHC2 + 2-Barrier Flash", 97.61, "6.72x", green, True),
+        ("Initial Burn Vulkan", 14.52, "1.00\u00d7", neutral, False),
+        ("Tight MoE + F16", 33.34, "2.30\u00d7", c["series"]["C5"], False),
+        ("10 CubeCL Kernels", 72.37, "4.98\u00d7", c["series"]["D4"], False),
+        ("Wave64 CMMA Flash", 84.41, "5.81\u00d7", blue, False),
+        ("F16 Polar + Direct CE", 92.75, "6.39\u00d7", blue, False),
+        ("Packed mHC2 + Turbo", 97.61, "6.72\u00d7", green, True),
     )
-    obx, obw = lx + 198, 174
+    obx, obw = pc_x + 178, 166
     for i, (olbl, ktok, mult, col, is_top) in enumerate(opt_rows):
-        ym = by + 66 + i * 29
+        ym = pc_y + 82 + i * 23
         if is_top:
-            s.rect(lx + 10, ym - 11.5, pw - 20, 23, c["green_fill"], rx=5.0)
-        s.text(lx + 16, ym + 4, olbl, 11.0, green if is_top else c["ink"], weight=700 if is_top else 500)
-        s.rect(obx, ym - 4.5, obw, 9, c["hair"], rx=4.5)
-        s.rect(obx, ym - 4.5, max(8.0, obw * (ktok / 100.0)), 9, col, rx=4.5)
-        s.text(lx + pw - 16, ym + 4, f"{ktok:.1f}K ({mult})", 11.0, green if is_top else c["ink2"], weight=700 if is_top else 500, anchor="end", mono=True)
+            s.rect(pc_x + 10, ym - 10.5, pc_w - 20, 21, c["green_fill"], stroke=green, sw=0.9, rx=5.0, stroke_opacity=0.5)
+        s.text(pc_x + 18, ym + 4, olbl, 11.2, green if is_top else c["ink2"], weight=700 if is_top else 400)
+        s.rect(obx, ym - 4, obw, 8, c["hair"], rx=4.0)
+        s.rect(obx, ym - 4, max(6.0, obw * (ktok / 100.0)), 8, col, rx=4.0)
+        s.text(pc_x + pc_w - 18, ym + 4, f"{ktok:.1f}K ({mult})", 11.0, green if is_top else c["ink2"], weight=700 if is_top else 400, anchor="end", mono=True)
 
-    s.line(lx + 16, by + 236, lx + pw - 16, by + 236, c["hair"], sw=1.0)
+    s.line(pc_x + 16, pc_y + 216, pc_x + pc_w - 16, pc_y + 216, c["hair"], sw=1.0)
     s.text(
-        lx + 16,
-        by + 257,
-        "Real 1 GiB V_Stack (RX 7900 XTX): 71.4–76.7K Vulkan vs 49.8K ROCm",
+        pc_x + 18,
+        pc_y + 237,
+        "Real 1 GiB V_Stack: 71.4\u201376.7K Vulkan vs 49.8K ROCm (+43%)",
         11.2,
         green,
         weight=600,
     )
     s.text(
-        lx + 16,
-        by + 275,
-        "Pure-Rust Burn / CubeCL beats PyTorch ROCm + HIP graphs by +43%.",
+        pc_x + 18,
+        pc_y + 255,
+        "15/15 fused SPIR-V kernels \u00b7 0 PyTorch \u00b7 0 ROCm \u00b7 0 overflows",
         11.0,
         c["ink3"],
+        mono=True,
     )
 
-    # =========================================================================
-    # PANEL D (Bottom-Right): Flagship 510M-A160M Hardware Scaling (4K Context)
-    # =========================================================================
-    s.card(rx, by, pw, bh)
-    s.card_header(rx, by, pw, "Flagship 510M-A160M Scaling (4K Context)", "LOCAL + CLOUD", amber)
+    # ======================================================================
+    # Panel D (Bottom-Right): Flagship 510M Scaling (exact kora_v30_benchmarks Panel D)
+    # ======================================================================
+    pd_x, pd_y, pd_w, pd_h = 528, 496, 484, 268
+    s.card(pd_x, pd_y, pd_w, pd_h)
+    s.card_header(pd_x, pd_y, pd_w, "Flagship 510M-A160M Scaling (4K)", "local Vulkan & cloud")
 
-    # Sub-section 1: Local RX 7900 XTX (Pure-Rust Burn Vulkan)
-    s.text(rx + 16, by + 60, "LOCAL RX 7900 XTX (24 GiB · PURE-RUST VULKAN)", 11.0, blue, weight=700, mono=True)
+    # Upper sub-block: Local RX 7900 XTX (no nested box)
+    s.text(pd_x + 18, pd_y + 62, "RX 7900 XTX \u00b7 Pure-Rust Vulkan (24 GiB)", 12.0, c["ink"], weight=600)
+    s.pill(pd_x + pd_w - 16, pd_y + 58, "5.57\u00d7 local", c["blue_fill"], blue, size=11.0)
+
+    fbx, fbw = pd_x + 164, 152
     loc_rows = (
-        ("Initial Vulkan (Grad-Ckpt)", 3.68, "3.7K · 7.97 GiB", neutral, False),
-        ("10 Kernels (No Grad-Ckpt)", 12.11, "12.1K · 14.95 GiB", blue, False),
-        ("Opt 12/13 (SemGather + BSHD)", 20.49, "20.5K · 13.80 GiB", green, True),
+        ("Initial (grad-ckpt)", 3.68, "3.7K \u00b7 7.97 GiB", neutral, False),
+        ("10 Kernels (no ckpt)", 12.11, "12.1K \u00b7 14.95 GiB", blue, False),
+        ("Opt 12/13 (no ckpt)", 20.49, "20.5K \u00b7 13.80 GiB", green, True),
     )
-    fbx, fbw = rx + 196, 134
     for i, (flbl, ftok, ftxt, col, is_top) in enumerate(loc_rows):
-        ym = by + 82 + i * 26
+        ym = pd_y + 86 + i * 22
         if is_top:
-            s.rect(rx + 10, ym - 10.5, pw - 20, 21, c["green_fill"], rx=5.0)
-        s.text(rx + 16, ym + 4, flbl, 11.0, green if is_top else c["ink"], weight=700 if is_top else 500)
-        s.rect(fbx, ym - 4.5, fbw, 9, c["hair"], rx=4.5)
-        s.rect(fbx, ym - 4.5, max(8.0, fbw * (ftok / 22.0)), 9, col, rx=4.5)
-        s.text(rx + pw - 16, ym + 4, ftxt, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 500, anchor="end", mono=True)
+            s.rect(pd_x + 10, ym - 10, pd_w - 20, 20, c["green_fill"], stroke=green, sw=0.9, rx=5.0, stroke_opacity=0.5)
+        s.text(pd_x + 18, ym + 4, flbl, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 400)
+        s.rect(fbx, ym - 4, fbw, 8, c["hair"], rx=4.0)
+        s.rect(fbx, ym - 4, max(6.0, fbw * (ftok / 22.0)), 8, col, rx=4.0)
+        s.text(pd_x + pd_w - 18, ym + 4, ftxt, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 400, anchor="end", mono=True)
 
-    s.line(rx + 16, by + 156, rx + pw - 16, by + 156, c["hair"], sw=1.0)
+    # Hairline divider
+    s.line(pd_x + 16, pd_y + 150, pd_x + pd_w - 16, pd_y + 150, c["hair"], sw=1.0)
 
-    # Sub-section 2: Cloud Hopper & Blackwell (Pass 5c Hyper-BF16)
-    s.text(rx + 16, by + 178, "CLOUD SINGLE-GPU (PASS 5c HYPER-BF16 · WSD AVG)", 11.0, amber, weight=700, mono=True)
+    # Lower sub-block: Cloud Hopper & Blackwell
+    s.text(pd_x + 18, pd_y + 173, "Cloud Hopper & Blackwell (Pass 5c WSD)", 12.0, c["ink"], weight=600)
+    s.pill(pd_x + pd_w - 16, pd_y + 169, "6.55\u00d7 B200", c["green_fill"], green, size=11.0)
+
     cld_rows = (
-        ("NVIDIA H100 80GB (accum=2)", 190.5, "190.5K · 56.8 GiB", amber, False),
-        ("NVIDIA B200 180GB (accum=1)", 326.8, "326.8K · 108.0 GiB", green, True),
+        ("NVIDIA H100 80GB", 190.5, "190.5K \u00b7 56.8 GiB", amber, False),
+        ("NVIDIA B200 180GB", 326.8, "326.8K \u00b7 108.0 GiB", green, True),
     )
     for i, (clbl, ctok, ctxt, col, is_top) in enumerate(cld_rows):
-        ym = by + 202 + i * 28
-        if is_top:
-            s.rect(rx + 10, ym - 11, pw - 20, 22, c["green_fill"], rx=5.0)
-        s.text(rx + 16, ym + 4, clbl, 11.0, green if is_top else c["ink"], weight=700 if is_top else 500)
-        s.rect(fbx, ym - 4.5, fbw, 9, c["hair"], rx=4.5)
-        s.rect(fbx, ym - 4.5, max(8.0, fbw * (ctok / 340.0)), 9, col, rx=4.5)
-        s.text(rx + pw - 16, ym + 4, ctxt, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 500, anchor="end", mono=True)
+        ym = pd_y + 198 + i * 24
+        s.text(pd_x + 18, ym + 4, clbl, 11.5, green if is_top else c["ink2"], weight=700 if is_top else 500)
+        s.rect(fbx, ym - 4.5, fbw, 9, c["hair"], rx=4.0)
+        s.rect(fbx, ym - 4.5, max(8.0, fbw * (ctok / 340.0)), 9, col, rx=4.0)
+        s.text(pd_x + pd_w - 18, ym + 4, ctxt, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 500, anchor="end", mono=True)
 
-    s.line(rx + 16, by + 246, rx + pw - 16, by + 246, c["hair"], sw=1.0)
     s.text(
-        rx + 16,
-        by + 266,
-        "510M Hybrid DeltaNet @ 4K: 14.2K tok/s · 32.63 MiB KV (-70.9%)",
-        11.1,
-        blue,
-        weight=600,
-    )
-    s.text(
-        rx + 16,
-        by + 282,
-        "Zero grad-ckpt fits 510M @ 4K in 13.80 GiB on consumer 24 GiB GPU.",
+        pd_x + 18,
+        pd_y + 255,
+        f"510M Hybrid DeltaNet @ 4K: 14.2K tok/s \u00b7 32.63 MiB KV ({MINUS}70.9%)",
         11.0,
         c["ink3"],
+        mono=True,
     )
 
     # Seamless canvas footer
     s.text(
         28,
         H - 18,
-        "Verified kora_rs_burn gates: 287/287 CPU tests, 4/4 PyTorch CPU parity (0.000e0 loss diff), 15/15 Vulkan kernels, 0 overflows.",
+        "Verified kora_rs_burn gates: 287/287 CPU tests \u00b7 4/4 PyTorch CPU parity (0.000e0 loss diff) \u00b7 15/15 Vulkan kernels \u00b7 0 overflows",
         11.0,
         c["ink3"],
     )
@@ -679,13 +645,14 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
 
 # ---------------------------------------------------------------------------
 # 3. 1 GiB Unique Chinchilla Tournament & Flagship 510M Cloud Qualification
+#    (exact _charts_readme_minimal_svgs / kora_v30_benchmarks grid & style)
 # ---------------------------------------------------------------------------
 
 
 def build_chinchilla_1gib_tournament(theme: str, rd=None) -> str:
-    """Build minimalist monograph 4-panel chart for the 1 GiB B200 Chinchilla tournament & 510M Pass 5c."""
+    """Build minimalist monograph 4-panel chart matching kora_v30_benchmarks & kora_vs_transformer."""
     rd = _get_rd(rd)
-    W, H = 1040, 824
+    W, H = 1040, 804
     title = "1 GiB Chinchilla Tournament & 510M Cloud Qualification"
     desc = (
         "Minimalist monograph four-panel figure summarizing Kora's 1 GiB unique Chinchilla-saturated "
@@ -702,281 +669,234 @@ def build_chinchilla_1gib_tournament(theme: str, rd=None) -> str:
     c = s.c
     green, blue, amber, red, neutral = c["green"], c["blue"], c["amber"], c["red"], c["neutral"]
 
-    # Header
-    s.text(28, 40, title, 20.5, c["ink"], weight=700)
-    s.pill(W - 28, 33, "19.32 TOK / ACTIVE", c["blue_fill"], blue, stroke=s.border, size=11.0)
+    # Header directly on seamless canvas
+    s.text(28, 42, title, 21.5, c["ink"], weight=700)
     s.text(
         28,
-        62,
-        "263.4M unique tokens on NVIDIA B200 (25.43M / A13.63M) · Flagship 510M-A160M Pass 5c on H100 & B200",
-        12.2,
+        64,
+        "263.4M unique tokens (19.32 tok/active) \u00b7 NVIDIA B200 & H100 \u00b7 25.43M/A13.63M arena & 510M-A160M flagship",
+        12.5,
         c["ink2"],
     )
 
-    # Top 4-column KPI strip
+    # Top 4-column unified hairline KPI strip
     s.kpi_strip(
         28,
-        78,
-        W - 56,
-        90,
+        80,
+        984,
+        98,
         [
             {
                 "value": "0.94445 BPB",
-                "label": "Full GrandStack (B200)",
-                "subs": [f"{MINUS}0.00286 vs Base (p = 1.000)", "Leads all 12/12 checkpoints"],
+                "label": "Full GrandStack \u00b7 B200",
+                "subs": (f"{MINUS}0.00286 vs Base (p = 1.000)", "Leads all 12/12 checkpoints"),
                 "accent": green,
-                "val_size": 19.5,
             },
             {
                 "value": "11 / 11 Wins",
                 "label": "Zero-Cost + Bilinear Copy",
-                "subs": [f"0.94568 ({MINUS}0.00163, 0 extra wt)", "75.8% OOD Wiki doc wins"],
+                "subs": (f"0.94568 ({MINUS}0.00163 \u00b7 0 cost)", "75.8% OOD Wiki doc wins"),
                 "accent": green,
-                "val_size": 19.5,
             },
             {
                 "value": "326.8K tok/s",
                 "label": "510M B200 Pass 5c WSD",
-                "subs": ["6.55x speedup · accum = 1", f"108.0 GiB VRAM ({MINUS}34.0 GiB)"],
+                "subs": ("6.55\u00d7 speedup \u00b7 accum = 1", f"108.0 GiB VRAM ({MINUS}34.0 GiB)"),
                 "accent": blue,
-                "val_size": 19.5,
             },
             {
                 "value": "190.5K tok/s",
                 "label": "510M H100 Pass 5c WSD",
-                "subs": ["3.82x speedup · 56.8 GiB", "Stage 4 RLVR: 0 / 7,824 flips"],
+                "subs": ("3.82\u00d7 speedup \u00b7 56.8 GiB", "Stage 4 RLVR: 0 / 7,824 flips"),
                 "accent": amber,
-                "val_size": 19.5,
+                "val_size": 20.0,
             },
         ],
-        col_widths=[246, 246, 246, 246],
     )
 
-    lx, rx = 28, 528
-    pw = 484
-    ty, th = 184, 294
-    by, bh = 494, 292
+    # ======================================================================
+    # Panel A (Top-Left): 1 GiB Tournament Lollipop Axis (exact kora_vs_transformer style)
+    # ======================================================================
+    pa_x, pa_y, pa_w, pa_h = 28, 194, 484, 286
+    s.card(pa_x, pa_y, pa_w, pa_h)
+    s.card_header(pa_x, pa_y, pa_w, "1 GiB Unique Tournament (263.4M tok)", "lower is better")
 
-    # =========================================================================
-    # PANEL A (Top-Left): 1 GiB Unique Tournament Mix BPB (263.4M tok, B200)
-    # =========================================================================
-    s.card(lx, ty, pw, th)
-    s.card_header(lx, ty, pw, "1 GiB Unique Tournament (263.4M tok)", "LOWER BPB BETTER", green)
+    s.text(pa_x + 18, pa_y + 60, "Arm (seed 4829)", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(pa_x + pa_w - 86, pa_y + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
+    s.text(pa_x + pa_w - 18, pa_y + 60, "\u0394 Base", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
-    # Focused axis [0.9435, 0.9495] so the saturated-horizon ordering is sharp;
-    # capacity-bound LoopCore (0.96246) renders as a full-width clipped red bar.
-    ax0, ax1 = lx + 174, lx + pw - 148
-    sx_a = _lin(0.9435, 0.9495, ax0, ax1)
-    for tick in (0.944, 0.946, 0.948):
-        tx = sx_a(tick)
-        s.line(tx, ty + 52, tx, ty + 216, c["hair"], sw=1.0, dash="2 3")
-        s.text(tx, ty + 230, f"{tick:.3f}", 11.0, c["ink3"], anchor="middle", mono=True)
-    # Baseline reference dashed vertical at 0.94731
-    s.line(sx_a(0.94731), ty + 50, sx_a(0.94731), ty + 218, neutral, sw=1.2, dash="4 3")
+    gx0, gx1 = pa_x + 178, pa_x + 332
+    sx_a = _lin(0.9438, 0.9486, gx0, gx1)
+    ga_top, ga_bot = pa_y + 70, pa_y + 216
+    for gv in (0.944, 0.946, 0.948):
+        gx = sx_a(gv)
+        s.line(gx, ga_top, gx, ga_bot, c["hair"], sw=1.0)
+        s.text(gx, ga_bot + 16, f"{gv:.3f}", 11.0, c["ink3"], anchor="middle", mono=True)
+    x_ref = sx_a(0.94731)
+
+    # Highlight champion row first so vertical ref axis stays crisp on top
+    s.rect(pa_x + 10, pa_y + 76, pa_w - 20, 30, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.55)
+    s.line(x_ref, ga_top, x_ref, ga_bot, c["axis"], sw=1.25)
 
     arm_rows = (
-        ("Full GrandStack (raw)", 0.94445, f"{MINUS}0.00286", green, True, False),
-        ("Zero-Cost + Bilinear", 0.94568, f"{MINUS}0.00163", blue, True, False),
-        ("Kora v2.7 Baseline", 0.94731, "baseline", neutral, False, False),
-        ("With Pointer HeadMuon", 0.94783, "+0.00052", red, False, False),
-        ("LoopCore 2x (-33% wt)", 0.96246, "+0.01515", red, False, True),
+        ("Full GrandStack (raw)", 0.94445, f"{MINUS}0.00286", green, True, c["green_fill"]),
+        ("Zero-Cost + Bilinear", 0.94568, f"{MINUS}0.00163", blue, True, c["panel"]),
+        ("Kora v2.7 Baseline", 0.94731, "base", c["series"]["T0"], False, c["panel"]),
+        ("With Pointer HeadMuon", 0.94783, "+0.00052", red, False, c["panel"]),
     )
-    for i, (albl, bpb, dtxt, col, is_win, clipped) in enumerate(arm_rows):
-        ym = ty + 70 + i * 32
-        if i == 0:
-            s.rect(lx + 10, ym - 13, pw - 20, 26, c["green_fill"], rx=5.0)
-        s.text(lx + 16, ym + 4, albl, 11.0, col if (i == 0 or clipped) else c["ink"], weight=700 if is_win else 500)
-        s.rect(ax0, ym - 5, ax1 - ax0, 10, c["hair"], rx=5.0)
-        bar_end = ax1 if clipped else max(ax0 + 8.0, sx_a(bpb))
-        s.rect(ax0, ym - 5, bar_end - ax0, 10, col, rx=5.0)
-        if clipped:
-            # Crisp double-slash break mark across the clipped right end (zero text-on-bar contrast issue)
-            for dx_cut in (-13.0, -7.0):
-                s.line(ax1 + dx_cut - 2.0, ym + 5.5, ax1 + dx_cut + 2.5, ym - 5.5, c["panel"], sw=2.0)
-        val_str = f"{bpb:.5f} ({dtxt})" if dtxt != "baseline" else f"{bpb:.5f} (base)"
-        s.text(lx + pw - 14, ym + 4, val_str, 11.0, col if (is_win or clipped or dtxt.startswith("+")) else c["ink2"],
-               weight=700 if is_win else 500, anchor="end", mono=True)
+    for i, (albl, bpb, dtxt, col, is_win, surf) in enumerate(arm_rows):
+        ym = pa_y + 91 + i * 35
+        s.text(pa_x + 18, ym + 4, albl, 11.5, col if i in (0, 3) else c["ink"], weight=700 if is_win else 400)
+        if dtxt != "base":
+            s.line(sx_a(bpb), ym, x_ref, ym, col, sw=1.9 if i == 0 else 1.6)
+        s.ringed_dot(sx_a(bpb), ym, col, surf, r=4.4 if i == 0 else 4.0)
+        s.text(pa_x + pa_w - 86, ym + 4, f"{bpb:.5f}", 11.0, col if i == 0 else c["ink2"], weight=700 if i == 0 else 400, anchor="end", mono=True)
+        s.text(pa_x + pa_w - 18, ym + 4, dtxt, 11.0, col if dtxt != "base" else c["ink3"], weight=700 if is_win else 500, anchor="end", mono=True)
 
-    s.line(lx + 16, ty + 244, lx + pw - 16, ty + 244, c["hair"], sw=1.0)
+    s.line(pa_x + 16, pa_y + 244, pa_x + pa_w - 16, pa_y + 244, c["hair"], sw=1.0)
     s.text(
-        lx + 16,
-        ty + 264,
-        "Dropping Pointer HeadMuon removes saturation regression (p = 1.000).",
-        11.0,
-        green,
-        weight=600,
-    )
-    s.text(
-        lx + 16,
-        ty + 281,
-        "LoopCore 2x (-33% stored) is capacity-bound at 23.82 tok/active.",
+        pa_x + 18,
+        pa_y + 269,
+        "LoopCore 2\u00d7 (\u221233% stored): 0.96246 (+0.01515, capacity-bound)",
         11.0,
         c["ink3"],
+        mono=True,
     )
 
-    # =========================================================================
-    # PANEL B (Top-Right): 11/11 Sweep (Zero-Cost + Bilinear Copy vs Base)
-    # =========================================================================
-    s.card(rx, ty, pw, th)
-    s.card_header(rx, ty, pw, "11/11 Sweep: Zero-Cost + Bilinear Copy", "ZERO EXTRA COST", green)
+    # ======================================================================
+    # Panel B (Top-Right): 11/11 Sweep Diverging Left (exact kora_v30_benchmarks Panel C)
+    # ======================================================================
+    pb_x, pb_y, pb_w, pb_h = 528, 194, 484, 286
+    s.card(pb_x, pb_y, pb_w, pb_h)
+    s.card_header(pb_x, pb_y, pb_w, "11/11 Sweep: Zero-Cost + Bilinear", "\u0394 = 0 params \u00b7 p = 1.000", meta_fill=green)
+
+    s.text(pb_x + 18, pb_y + 60, "Metric (bar = \u0394%)", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(pb_x + pb_w - 18, pb_y + 60, "\u0394BPB vs Base", 11.0, green, weight=600, anchor="end", mono=True)
+
+    cx0, cx1 = pb_x + 162, pb_x + pb_w - 118
+    sx_b = _lin(-2.0, 0.0, cx0, cx1)
+    gb_top, gb_bot = pb_y + 70, pb_y + 224
+    for gv in (-2.0, -1.0, 0.0):
+        gx = sx_b(gv)
+        s.line(gx, gb_top, gx, gb_bot, c["axis"] if gv == 0.0 else c["hair"], sw=1.25 if gv == 0.0 else 1.0)
+        glab = "0%" if gv == 0.0 else f"{MINUS}{abs(gv):.0f}%"
+        s.text(gx, gb_bot + 16, glab, 11.0, c["ink2"] if gv == 0.0 else c["ink3"], weight=600 if gv == 0.0 else 400, anchor="middle", mono=True)
+    s.line(cx0, gb_bot, cx1, gb_bot, c["axis"], sw=1.0)
+    s.text(pb_x + 18, gb_bot + 16, "\u2190 better (lower)", 11.0, green, weight=600, mono=True)
 
     sweep_rows = (
-        ("HumanEval Ref BPB", -0.01486, "0.7733 vs 0.7881", 1.89, True),
-        ("OOD Wiki (75.8%)", -0.00334, "1.4000 vs 1.4034", 0.24, True),
-        ("Cosmopedia BPB", -0.00324, "0.8075 vs 0.8107", 0.40, False),
-        ("Repeat-Rare BPB", -0.00217, "0.6508 vs 0.6530", 0.33, True),
-        ("Code BPB", -0.00174, "0.6712 vs 0.6729", 0.26, False),
-        ("Mix BPB (p = 1.000)", -0.00163, "0.9457 vs 0.9473", 0.17, True),
+        ("HumanEval BPB", -1.89, -0.01486, green, True),
+        ("Cosmopedia", -0.40, -0.00324, blue, False),
+        ("Repeat-Rare", -0.33, -0.00217, green, False),
+        ("Code", -0.26, -0.00174, blue, False),
+        ("OOD Wiki (75.8%)", -0.24, -0.00334, green, True),
+        ("Mix (45/30/25)", -0.17, -0.00163, green, True),
     )
-    sbx, sbw = rx + 148, 134
-    for i, (slbl, dval, pair_s, rel_pct, hi) in enumerate(sweep_rows):
-        ym = ty + 68 + i * 29
-        if hi and slbl.startswith(("OOD", "Mix")):
-            s.rect(rx + 10, ym - 11.5, pw - 20, 23, c["green_fill"], rx=5.0)
-        s.text(rx + 16, ym + 4, slbl, 11.0, green if hi else c["ink"], weight=700 if hi else 500)
-        s.rect(sbx, ym - 4.5, sbw, 9, c["hair"], rx=4.5)
-        w_bar = max(10.0, sbw * min(1.0, rel_pct / 1.95))
-        s.rect(sbx, ym - 4.5, w_bar, 9, green if hi else blue, rx=4.5)
-        s.text(rx + pw - 134, ym + 4, f"{MINUS}{abs(dval):.5f}", 11.0, green if hi else blue,
-               weight=700 if hi else 600, anchor="end", mono=True)
-        s.text(rx + pw - 14, ym + 4, pair_s, 11.0, c["ink3"], anchor="end", mono=True)
+    for i, (slbl, rel_pct, dval, col, emph) in enumerate(sweep_rows):
+        ymid = pb_y + 84 + i * 25
+        if slbl.startswith("Mix"):
+            s.rect(pb_x + 10, ymid - 11, pb_w - 20, 22, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.5)
+        s.text(pb_x + 18, ymid + 4, slbl, 11.5, green if emph else c["ink"], weight=700 if emph else 500)
+        x_end = sx_b(rel_pct)
+        s.rect(x_end, ymid - 4.5, max(8.0, cx1 - x_end), 9, col, rx=4.0)
+        s.text(pb_x + pb_w - 18, ymid + 4, f"{MINUS}{abs(dval):.5f} BPB", 11.0, col, weight=700 if emph else 600, anchor="end", mono=True)
 
-    s.line(rx + 16, ty + 244, rx + pw - 16, ty + 244, c["hair"], sw=1.0)
+    s.line(pb_x + 16, pb_y + 248, pb_x + pb_w - 16, pb_y + 248, c["hair"], sw=1.0)
     s.text(
-        rx + 16,
-        ty + 264,
-        "ARC-Easy +1.73 pp (37.58%) · HellaSwag +0.11 pp · LAMBADA 17.64%",
+        pb_x + pb_w / 2,
+        pb_y + 271,
+        "ARC +1.73 pp (37.58%) \u00b7 LAMBADA 17.64% \u00b7 SemBank 63.9/64",
         11.0,
         green,
         weight=600,
+        anchor="middle",
+        mono=True,
     )
+
+    # ======================================================================
+    # Panel C (Bottom-Left): Flagship 510M Pass 5c Cloud Speed (no nested boxes)
+    # ======================================================================
+    pc_x, pc_y, pc_w, pc_h = 28, 496, 484, 268
+    s.card(pc_x, pc_y, pc_w, pc_h)
+    s.card_header(pc_x, pc_y, pc_w, "Flagship 510M-A160M Pass 5c Speed", "131,072 tok/step \u00b7 Graphs")
+
+    # Upper sub-block: NVIDIA B200
+    s.text(pc_x + 18, pc_y + 62, "NVIDIA B200 180GB (accum = 1 \u00b7 108.0 GiB)", 12.0, c["ink"], weight=600)
+    s.pill(pc_x + pc_w - 16, pc_y + 58, "326.8K WSD \u00b7 6.55\u00d7", c["green_fill"], green, size=11.0)
+
+    cbx, cbw = pc_x + 150, 210
+    for i, (clbl, ctok, col) in enumerate((
+        ("1K context (phase 1)", 346.2, green),
+        ("2K context (phase 2)", 312.5, blue),
+        ("4K context (phase 3)", 299.7, blue),
+    )):
+        ym = pc_y + 85 + i * 21
+        s.text(pc_x + 18, ym + 4, clbl, 11.0, c["ink2"])
+        s.rect(cbx, ym - 4, cbw, 8, c["hair"], rx=4.0)
+        s.rect(cbx, ym - 4, cbw * (ctok / 360.0), 8, col, rx=4.0)
+        s.text(pc_x + pc_w - 18, ym + 4, f"{ctok:.1f}K tok/s", 11.0, col, weight=700 if i == 0 else 600, anchor="end", mono=True)
+
+    s.line(pc_x + 16, pc_y + 148, pc_x + pc_w - 16, pc_y + 148, c["hair"], sw=1.0)
+
+    # Lower sub-block: NVIDIA H100 & Baseline
+    s.text(pc_x + 18, pc_y + 171, "NVIDIA H100 80GB (56.8 GiB) & Baseline", 12.0, c["ink"], weight=600)
+    s.pill(pc_x + pc_w - 16, pc_y + 167, "190.5K WSD \u00b7 3.82\u00d7", c["amber_fill"], amber, size=11.0)
+
+    for i, (clbl, ctok, ctxt, col, bold) in enumerate((
+        ("H100 1K / 2K / 4K", 190.5, "199/185/179K", amber, True),
+        ("Initial baseline", 49.9, "49.9K (1.00\u00d7)", neutral, False),
+    )):
+        ym = pc_y + 196 + i * 23
+        s.text(pc_x + 18, ym + 4, clbl, 11.2, c["ink"] if bold else c["ink2"], weight=600 if bold else 400)
+        s.rect(cbx, ym - 4, cbw, 8, c["hair"], rx=4.0)
+        s.rect(cbx, ym - 4, max(8.0, cbw * (ctok / 360.0)), 8, col, rx=4.0)
+        s.text(pc_x + pc_w - 18, ym + 4, ctxt, 11.0, col if bold else c["ink2"], weight=700 if bold else 400, anchor="end", mono=True)
+
     s.text(
-        rx + 16,
-        ty + 281,
-        "SemBank active keys: 63.93 / 64 (GrandStack 64.00 / 64) · Δ = 0 KV",
+        pc_x + 18,
+        pc_y + 255,
+        "Step-14 loss parity: 11.49734 B200 / 11.49684 H100 vs 11.4981 ref",
         11.0,
         c["ink3"],
+        mono=True,
     )
 
-    # =========================================================================
-    # PANEL C (Bottom-Left): Flagship 510M-A160M Pass 5c Cloud Speed
-    # =========================================================================
-    s.card(lx, by, pw, bh)
-    s.card_header(lx, by, pw, "Flagship 510M-A160M Pass 5c (1K–4K)", "CUDA GRAPHS ON", blue)
-
-    cbx, cbw = lx + 174, 178
-    # B200 group
-    s.text(lx + 16, by + 60, "NVIDIA B200 180GB (accum = 1 · 108.0 GiB VRAM)", 11.0, green, weight=700, mono=True)
-    b200_rows = (
-        ("1K context (WSD phase 1)", 346.2, green),
-        ("2K context (WSD phase 2)", 312.5, green),
-        ("4K context (WSD phase 3)", 299.7, blue),
-    )
-    for i, (clbl, ctok, col) in enumerate(b200_rows):
-        ym = by + 80 + i * 22
-        s.text(lx + 16, ym + 4, clbl, 11.0, c["ink2"])
-        s.rect(cbx, ym - 4.5, cbw, 9, c["hair"], rx=4.5)
-        s.rect(cbx, ym - 4.5, cbw * (ctok / 360.0), 9, col, rx=4.5)
-        s.text(lx + pw - 16, ym + 4, f"{ctok:.1f}K tok/s", 11.0, col, weight=700, anchor="end", mono=True)
-
-    s.line(lx + 16, by + 144, lx + pw - 16, by + 144, c["hair"], sw=1.0)
-
-    # H100 group + Baseline
-    s.text(lx + 16, by + 164, "NVIDIA H100 80GB (accum = 2 · 56.8 GiB) & BASELINE", 11.0, amber, weight=700, mono=True)
-    h100_rows = (
-        ("H100 1K / 2K / 4K WSD", 190.5, "190.5K (3.82x)", amber, True),
-        ("H100 4K context peak", 178.7, "178.7K tok/s", blue, False),
-        ("Initial eager baseline", 49.9, "49.9K (1.00x)", neutral, False),
-    )
-    for i, (clbl, ctok, ctxt, col, bold) in enumerate(h100_rows):
-        ym = by + 184 + i * 22
-        s.text(lx + 16, ym + 4, clbl, 11.0, c["ink"] if bold else c["ink2"], weight=600 if bold else 400)
-        s.rect(cbx, ym - 4.5, cbw, 9, c["hair"], rx=4.5)
-        s.rect(cbx, ym - 4.5, max(8.0, cbw * (ctok / 360.0)), 9, col, rx=4.5)
-        s.text(lx + pw - 16, ym + 4, ctxt, 11.0, col if bold else c["ink2"], weight=700 if bold else 500, anchor="end", mono=True)
-
-    s.line(lx + 16, by + 246, lx + pw - 16, by + 246, c["hair"], sw=1.0)
-    s.text(
-        lx + 16,
-        by + 265,
-        "B200 WSD avg: 326.8K tok/s (6.55x) · 131,072 tok/step · BF16 shadow",
-        11.0,
-        green,
-        weight=600,
-    )
-    s.text(
-        lx + 16,
-        by + 281,
-        "Step-14 loss parity: 11.49734 B200 / 11.49684 H100 vs 11.4981 ref.",
-        11.0,
-        c["ink3"],
-    )
-
-    # =========================================================================
-    # PANEL D (Bottom-Right): Live H100 Post-Training & Seccomp Qualification
-    # =========================================================================
-    s.card(rx, by, pw, bh)
-    s.card_header(rx, by, pw, "Live H100 Post-Training & Sandbox", "510M-A160M", amber)
+    # ======================================================================
+    # Panel D (Bottom-Right): Live H100 Post-Training & Seccomp (hairline list, NO nested boxes)
+    # ======================================================================
+    pd_x, pd_y, pd_w, pd_h = 528, 496, 484, 268
+    s.card(pd_x, pd_y, pd_w, pd_h)
+    s.card_header(pd_x, pd_y, pd_w, "Live H100 Post-Training & Sandbox", "510M-A160M \u00b7 sm_90")
 
     stages = (
-        (
-            "Stage 2 · KoraFlash MTP Drafter",
-            "PASS",
-            "Init & resume verified · 61/96 rollout tokens accepted live",
-            blue,
-            c["blue_fill"],
-        ),
-        (
-            "Stage 3 · SFT Bit-Exact Resume",
-            "EXACT",
-            "Reload loss 5.78502 / 5.87123 identical across checkpoint",
-            green,
-            c["green_fill"],
-        ),
-        (
-            "Stage 4 · Dr.GRPO RLVR (IEEE FP32)",
-            "0 FLIPS",
-            "0 / 7,824 MoE flips · 5.25e-6 max logp diff · 13.46 GiB",
-            green,
-            c["green_fill"],
-        ),
-        (
-            "Linux libseccomp2 Code Sandbox",
-            "5 / 5",
-            "HumanEval/129 & MBPP/367 pass; hostile import os rejected",
-            amber,
-            c["amber_fill"],
-        ),
+        ("Stage 2 \u00b7 KoraFlash MTP", "PASS", blue, c["blue_fill"], "Init & resume verified \u00b7 61/96 rollout tokens accepted"),
+        ("Stage 3 \u00b7 SFT Bit-Exact Resume", "EXACT", green, c["green_fill"], "Reload loss 5.78502 / 5.87123 identical across ckpt"),
+        ("Stage 4 \u00b7 Dr.GRPO RLVR (FP32)", "0 FLIPS", green, c["green_fill"], "0 / 7,824 MoE flips \u00b7 5.25e-6 logp \u00b7 13.46 GiB VRAM"),
+        ("Linux libseccomp2 Sandbox", "5 / 5", amber, c["amber_fill"], "HumanEval/129 & MBPP/367 pass \u00b7 import os rejected"),
     )
-    for i, (st_title, st_badge, st_desc, acc, fill_bg) in enumerate(stages):
-        sy0 = by + 52 + i * 47
-        s.rect(rx + 14, sy0, pw - 28, 40, fill_bg, stroke=s.border, sw=1.0, rx=7.0)
-        s.text(rx + 24, sy0 + 16, st_title, 11.5, acc, weight=700)
-        s.text(rx + pw - 24, sy0 + 16, st_badge, 11.0, acc, weight=700, anchor="end", mono=True)
-        s.text(rx + 24, sy0 + 33, st_desc, 11.0, c["ink2"])
+    for i, (st_title, st_badge, acc, fl, st_desc) in enumerate(stages):
+        ry = pd_y + 62 + i * 44
+        if i > 0:
+            s.line(pd_x + 16, ry - 18, pd_x + pd_w - 16, ry - 18, c["hair"], sw=1.0)
+        s.text(pd_x + 18, ry, st_title, 12.0, c["ink"], weight=600)
+        s.pill(pd_x + pd_w - 16, ry - 4, st_badge, fl, acc, size=11.0)
+        s.text(pd_x + 18, ry + 17, st_desc, 11.0, c["ink3"], mono=True)
 
-    s.line(rx + 16, by + 246, rx + pw - 16, by + 246, c["hair"], sw=1.0)
+    s.line(pd_x + 16, pd_y + 232, pd_x + pd_w - 16, pd_y + 232, c["hair"], sw=1.0)
     s.text(
-        rx + 16,
-        by + 265,
-        "CPU audits: 35/35 pretrain + 9/9 post-train PASS · zero extra KV",
+        pd_x + 18,
+        pd_y + 255,
+        "CPU audits: 35/35 pretrain + 9/9 post-train PASS \u00b7 10B\u201345B pending",
         11.0,
-        green,
-        weight=600,
-    )
-    s.text(
-        rx + 16,
-        by + 281,
-        "Hardware qualification complete; full 10B–45B pretraining pending.",
-        11.0,
-        c["ink3"],
+        c["ink2"],
+        mono=True,
     )
 
     # Seamless canvas footer
     s.text(
         28,
         H - 18,
-        "1 GiB arms: 25,427,085 stored / 13,630,605 active (direct layout, seed 4829, 0 doc repeats). Flagship 510M: 510.42M stored / 160.06M active.",
+        "1 GiB arms: 25.43M stored / 13.63M active (direct layout, seed 4829, 0 doc repeats) \u00b7 Flagship 510M: 510.42M stored / 160.06M active",
         11.0,
         c["ink3"],
     )
