@@ -285,6 +285,18 @@ The crate includes 38 public modules plus the library and binary roots.
 
 ## RX 7900 XTX Vulkan qualification & Opt 12/13 + Kora v4.0 records
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/kora_v40_hybrid_loop_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg">
+  <img alt="Kora v4.0 Hybrid-Loop Architecture: 3:1 Grouped Gated DeltaNet with Householder reflection beta in (0, 2), iso-stored 2x recurrent core (12 to 18 layers), and verified O(1) 4K KV cache savings (-57.5% to -74.4%)" src="../docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../docs/diagrams/kora_v40_burn_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="../docs/diagrams/kora_v40_burn_benchmarks_light.svg">
+  <img alt="Kora v4.0 Hybrid-Loop two-seed 1 GiB probe results (12/12 wins, -0.0105 OOD Wiki) and pure-Rust Burn/CubeCL Vulkan optimization ladder on RX 7900 XTX (6.72x speedup to 97.6K tok/s, +43% vs PyTorch ROCm, and Flagship 510M at 20.5K local Vulkan)" src="../docs/diagrams/kora_v40_burn_benchmarks_light.svg">
+</picture>
+
 All protocol arms (`Arm 0-4`), all **15 / 15 fused CubeCL kernel families**, and
 a **multi-seed real-data `1 GiB unique` architectural ablation suite** (from
 Standard Dense Transformer through Kora v3.0 to **Kora v4.0 Hybrid-Loop**) were

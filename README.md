@@ -123,6 +123,12 @@ Wave 12 ([`kora_v28/`](kora_v28/)) tested tangential Epps-Pulley SIGReg on seman
 
 Wave 14's `65.83M`-target RX arena trained at `1.16` tokens per active parameter (strongly undertrained). To test which dynamics and architectures survive true **Chinchilla saturation (`19.32` tokens per active parameter, `23.82` for looped)** before committing to a full `510M-A160M` pretrain, five iso-budget `direct`-layout arms (`25,427,085` stored / `13,630,605` active parameters, `6.55 MB` BF16 KV, `seed 4829`) ran across **`263,395,946` unique normalized tokens** (`8,045` steps, `0` document repeats) on parallel **NVIDIA B200** GPUs ([full 4-axis scorecards](benchmarks/kora_v30_wave12_14/scale_arena_u1024m_b200_s4829_scorecards.md), [JSON summary](benchmarks/kora_v30_wave12_14/scale_arena_u1024m_b200_s4829_summary.json)):
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_chinchilla_1gib_tournament_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_chinchilla_1gib_tournament_light.svg">
+  <img alt="1 GiB unique Chinchilla tournament (263.4M tokens, 19.32 tokens per active parameter on NVIDIA B200) and Flagship 510M-A160M Pass 5c live H100 and B200 qualification: Full GrandStack 0.94445 Mix BPB (-0.00286), Zero-Cost plus Bilinear Copy 11 of 11 wins (0.94568, 75.8% OOD Wiki), 326.8K B200 and 190.5K H100 WSD throughput, and Stage 4 RLVR 0 of 7,824 route flips" src="docs/diagrams/kora_chinchilla_1gib_tournament_light.svg">
+</picture>
+
 | Arm (`1 GiB unique`, `263.4M` tok, B200) | Mix BPB ↓ (`Δ` vs Base) | `p_beat` | OOD Wiki ↓ (`doc wins`) | Rare ↓ | ARC ↑ | Hella ↑ | PIQA ↑ | LAMB ↑ | HE / MBPP BPB ↓ | Steady tok/s |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
 | **`V27_Base`** *(baseline)* | `0.94731` | — | `1.40339` | `0.65301` | `35.86%` | `26.72%` | `57.24%` | `17.60%` | `0.7881 / 1.1045` | `226.5K` |
@@ -346,9 +352,15 @@ On one RX 7900 XTX (`F16`, `0` overflow retries):
 - **Kora v4.0 Hybrid-Loop2-V4A (two-seed `1 GiB unique` probe, `600` steps = `19.66M` tokens, [`comparison.md`](benchmarks/kora_rs_burn_v40_report/comparison.md)):** combines `3:1` Grouped Gated DeltaNet (`SiLU` Q/K feature map + ICLR 2025 Householder `beta in (0, 2)`) with an iso-stored `2×` middle core (`18` effective layers at `25.44M` weights) reusing `V4` value anchors, beating `Kora v3.0` on **all 12/12 domain×seed checks** while shrinking 4K live KV cache by **`−57.5%`** (`−74.4%` for `12L` Hybrid, verified to `0.00e0–2.98e-8` in `KoraKvCache`).
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="benchmarks/kora_rs_burn_v40_report/eval4_comparison_dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="benchmarks/kora_rs_burn_v40_report/eval4_comparison_light.svg">
-  <img alt="Four-domain BPB comparison on 1 GiB unique (600 steps): Standard Dense Transformer (1.5195) vs Kora v3.0 Control (1.2637 two-seed mean) vs Kora v4.0 Hybrid-Loop2-V4A (1.25955 two-seed mean, -0.01050 OOD Wiki, -57.5% 4K KV cache)" src="benchmarks/kora_rs_burn_v40_report/eval4_comparison_light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_hybrid_loop_architecture_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg">
+  <img alt="Kora v4.0 Hybrid-Loop Architecture: 3:1 Grouped Gated DeltaNet with Householder reflection beta in (0, 2) and iso-stored 2x recurrent core (18 effective layers from 12 stored layers at 25.44M weights), cutting live 4K FP32 KV cache by 57.5 percent to 74.4 percent" src="docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_burn_benchmarks_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_v40_burn_benchmarks_light.svg">
+  <img alt="Kora v4.0 Hybrid-Loop two-seed 1 GiB proof (1.2595 vs 1.2637 Mix BPB, -0.0105 OOD Wiki, 12 of 12 wins) and pure-Rust Burn/CubeCL Vulkan optimization ladder on RX 7900 XTX (14.5K to 97.6K tok/s, +43% over PyTorch ROCm on real 1 GiB V_Stack, and Flagship 510M-A160M at 20.5K local Vulkan without gradient checkpointing)" src="docs/diagrams/kora_v40_burn_benchmarks_light.svg">
 </picture>
 
 | Model (`1 GiB unique`, `600` steps, RX 7900 XTX) | Seed | 4K Trunk KV | Stored / Active | Mix BPB ↓ | Prod BPB ↓ | EN ↓ | Cosmo ↓ | Code ↓ | OOD Wiki ↓ |

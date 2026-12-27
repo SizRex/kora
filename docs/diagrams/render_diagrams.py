@@ -15,6 +15,9 @@ Figures written next to this script:
     kora_tri_memory_mechanics_{light,dark}.svg     Tri-Memory mechanics (SkipHashEngram, LatinXOR SemBank, DualCopyDoc)
     kora_v30_training_dynamics_{light,dark}.svg    Kora v3.0-E zero-inference-cost training loop and export boundary
     kora_rs_decoder_speculative_{light,dark}.svg   Native Rust CPU decoder (kora-rs-v27) & KoraFlash lossless speculation
+    kora_chinchilla_1gib_tournament_{light,dark}.svg 1 GiB unique B200 Chinchilla tournament & Flagship 510M Pass 5c cloud qualification
+    kora_v40_hybrid_loop_architecture_{light,dark}.svg Kora v4.0 Hybrid-Loop (3:1 Grouped Gated DeltaNet + 2x recurrent core + O(1) KV)
+    kora_v40_burn_benchmarks_{light,dark}.svg      Kora v4.0 two-seed proof & pure-Rust Burn/CubeCL Vulkan optimization ladder
     kora_block_anatomy_{light,dark}.svg            One decoder layer: Standard Transformer vs Kora v2 sparse MoE
     kora_vs_transformer_{light,dark}.svg   60.31M-active head-to-head at 131.8M tokens
     kora_learning_curves_{light,dark}.svg  Validation BPB vs tokens and vs GPU wall-clock time
@@ -38,7 +41,7 @@ the two themes and their published bytes. The write mode validates data and
 layout before publishing regenerated figures.
 
 Usage:
-    python render_diagrams.py --write    explicitly regenerate the 30 SVGs
+    python render_diagrams.py --write    explicitly regenerate the 36 SVGs
     python render_diagrams.py --verify   check data and published SVGs without writing
 """
 
@@ -3496,6 +3499,12 @@ FIGURES_V30_MECHANICS = (
     "kora_rs_decoder_speculative",
 )
 
+FIGURES_V40 = (
+    "kora_chinchilla_1gib_tournament",
+    "kora_v40_hybrid_loop_architecture",
+    "kora_v40_burn_benchmarks",
+)
+
 
 FIGURES = {
     "kora_architecture": _build_arch_legacy("build_architecture", pass_arch=True),
@@ -3510,6 +3519,9 @@ FIGURES = {
     "kora_tri_memory_mechanics": _build_arch_core("build_tri_memory_mechanics"),
     "kora_v30_training_dynamics": _build_arch_systems("build_v30_training_dynamics"),
     "kora_rs_decoder_speculative": _build_arch_systems("build_kora_rs_decoder_speculative"),
+    "kora_chinchilla_1gib_tournament": _build_chart_module("_v40_monograph_svgs", "build_chinchilla_1gib_tournament"),
+    "kora_v40_hybrid_loop_architecture": _build_chart_module("_v40_monograph_svgs", "build_v40_hybrid_loop_architecture"),
+    "kora_v40_burn_benchmarks": _build_chart_module("_v40_monograph_svgs", "build_v40_burn_benchmarks"),
     "kora_block_anatomy": _build_arch_legacy("build_block_anatomy"),
     "kora_vs_transformer": _build_chart_module("_charts_readme_minimal_svgs", "build_vs_transformer"),
     "kora_learning_curves": _build_chart_module("_charts_log_minimal_svgs", "build_learning_curves"),
@@ -3569,11 +3581,17 @@ def inspect_svg(name, theme, source):
                                 "−0.00344 synergy", "+0.0044 → 0.0000", "22.4 → 63.8 / 64",
                                 "100% → 0%", "−0.00807 BPB", "95.3K (+89% vs Pass 2)",
                                 "B1 4,248 · B16 5,482 tok/s", "B1 2,024 tok/s"),
+        "kora_chinchilla_1gib_tournament": ("0.94445 BPB", "11 / 11 Wins", "326.8K tok/s",
+                                            "190.5K tok/s", "75.8% OOD Wiki", "0 / 7,824 MoE flips"),
+        "kora_v40_hybrid_loop_architecture": ("RECURRENT CORE (2x PASS)", "Fused Chunked WY State Core",
+                                              "beta in (0,2)", "20.41 MiB", "12.28 MiB", "32.63 MiB"),
+        "kora_v40_burn_benchmarks": ("1.2595 BPB", "−0.0105 BPB", "97.6K tok/s",
+                                     "20.5K tok/s", "12 / 12 WINS", "6.72x SPEEDUP"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):
             raise LayoutError(f"{name}: missing or mismatched label {needle!r}")
-    if name in ("kora_v30_benchmarks", *FIGURES_V30_MECHANICS):
+    if name in ("kora_v30_benchmarks", *FIGURES_V30_MECHANICS, *FIGURES_V40):
         text_blobs = ["".join(e.itertext()) for e in root.iter()
                       if e.tag.rsplit("}", 1)[-1] in ("title", "desc", "text")]
         for blob in text_blobs:
@@ -3583,7 +3601,7 @@ def inspect_svg(name, theme, source):
                 raise LayoutError(f"{name}: local drive path disallowed in {blob!r}")
             if re.search(r"(?<![A-Za-z0-9_.])(?:[edv][1-5]|j3)(?![A-Za-z0-9_.])", blob, re.I):
                 raise LayoutError(f"{name}: internal flag code disallowed in {blob!r}")
-        if name == "kora_v30_benchmarks":
+        if name in ("kora_v30_benchmarks", *FIGURES_V40):
             boxes = []
             for el in root.iter():
                 if el.tag.rsplit("}", 1)[-1] != "text":
