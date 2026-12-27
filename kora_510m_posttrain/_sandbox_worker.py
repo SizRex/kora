@@ -14,6 +14,7 @@ import copy
 import ctypes
 import datetime
 import decimal
+import errno
 import fractions
 import functools
 import hashlib
@@ -144,6 +145,14 @@ def linux_limits():
         number = lib.seccomp_syscall_resolve_name(name.encode())
         if number >= 0 and lib.seccomp_rule_add(ctx, 0x7fff0000, number, 0) != 0:
             raise OSError(ctypes.get_errno(), "seccomp_rule_add")
+    # Deny path probes with EPERM instead of SIGSYS so CPython 3.12+ SyntaxError
+    # formatting (which probes virtual filenames via openat) raises SyntaxError cleanly
+    # while blocking every filesystem access in the kernel.
+    eperm = 0x00050000 | (errno.EPERM & 0xFFFF)
+    for name in ("open openat openat2 stat lstat newfstatat statx access faccessat faccessat2").split():
+        number = lib.seccomp_syscall_resolve_name(name.encode())
+        if number >= 0 and lib.seccomp_rule_add(ctx, eperm, number, 0) != 0:
+            raise OSError(ctypes.get_errno(), "seccomp_rule_add")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
     resource.setrlimit(resource.RLIMIT_AS, (384 << 20, 384 << 20))
@@ -255,8 +264,8 @@ def run():
     except BaseException:
         return SETUP
     try:
-        solution = ast.parse(job["solution"])
-        suite = ast.parse(job["test"])
+        solution = ast.parse(job["solution"], filename="<solution>")
+        suite = ast.parse(job["test"], filename="<tests>")
         # Validate AST only on untrusted candidate solution code, not the trusted official test suite.
         validate(solution)
         suite = ast.fix_missing_locations(CountAssertions().visit(suite))

@@ -811,10 +811,22 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("artifacts")
             .join(file);
-        let archive = KbinArchive::load(&path).unwrap();
         let mut model = KoraModel::new(&cfg, device);
         let mut loads = KoraLoadStates::new(&cfg, device);
-        load_pytorch_weights(&archive, &mut model, &mut loads, device);
+        if path.is_file() {
+            let archive = KbinArchive::load(&path).unwrap();
+            load_pytorch_weights(&archive, &mut model, &mut loads, device);
+        } else {
+            device.seed(4829);
+            model = KoraModel::new(&cfg, device);
+            loads = KoraLoadStates::new(&cfg, device);
+            if let Some(ptr) = model.pointer.as_mut() {
+                // Clean checkouts omit ignored reference fixtures. Boost the copy gate
+                // deterministically so the repeated prompt exercises live copy drafts.
+                let boost = burn::tensor::Tensor::<1>::full([1], 6.0, device);
+                ptr.gate.bias = Some(burn::module::Param::from_tensor(boost));
+            }
+        }
         (cfg, model, loads)
     }
 

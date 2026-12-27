@@ -1172,7 +1172,7 @@ impl KoraGenerator {
 /// to FP32 and can be set with `--precision auto|f32|f16|bf16`.
 pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutput, String> {
     use crate::config::ArchMode;
-    use crate::kbin::{KbinArchive, load_pytorch_weights};
+    use crate::kbin::{KbinArchive, load_pytorch_weights_strict};
 
     let mut cfg = KoraConfig::mini(ArchMode::Full);
     let mut sampling = GenerateConfig::default();
@@ -1183,6 +1183,12 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
     let mut chat = false;
     let mut show_specials = false;
     let mut vstack = false;
+    let mut mhc_ortho = false;
+    let mut bounded_relu2 = false;
+    let mut fine_moe_top4 = false;
+    let mut hybrid_deltanet = false;
+    let mut loop_core = false;
+    let mut loop_passes = 1usize;
     let mut amp = AmpPrecision::F32;
     let mut use_kv_cache = true;
     let mut it = flags.iter();
@@ -1201,14 +1207,22 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
         }
         match flag.as_str() {
             "--preset" => {
-                cfg = match next()? {
-                    "mini" => KoraConfig::mini(ArchMode::Full),
-                    "25m" | "arena25m" => KoraConfig::arena_25m(ArchMode::Full, 1024),
-                    "510m" | "flagship510m" => KoraConfig::flagship_510m(ArchMode::Full, 4096),
-                    _ => return Err("expected mini, 25m or 510m".into()),
-                }
+                cfg =
+                    match next()? {
+                        "mini" => KoraConfig::mini(ArchMode::Full),
+                        "25m" | "arena25m" => KoraConfig::arena_25m(ArchMode::Full, 1024),
+                        "25m-v4" | "arena25m-v4" => KoraConfig::arena_25m_v4(ArchMode::Full, 1024),
+                        "510m" | "flagship510m" => KoraConfig::flagship_510m(ArchMode::Full, 4096),
+                        "510m-v4" | "flagship510m-v4" => {
+                            KoraConfig::flagship_510m_v4(ArchMode::Full, 4096)
+                        }
+                        _ => return Err(
+                            "expected mini, arena25m, arena25m-v4, flagship510m or flagship510m-v4"
+                                .into(),
+                        ),
+                    }
             }
-            "--checkpoint" | "--resume-ckpt" => checkpoint = Some(Path::new(next()?)),
+            "--checkpoint" | "--ckpt" | "--resume-ckpt" => checkpoint = Some(Path::new(next()?)),
             "--tokenizer" => tokenizer = Some(Path::new(next()?)),
             "--prompt" => prompt = next()?,
             "--context" | "--seq" => context = Some(value!()),
@@ -1220,6 +1234,18 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
             "--stop-id" => sampling.stop_ids.push(value!()),
             "--greedy" => sampling.temperature = 0.0,
             "--vstack" => vstack = true,
+            "--mhc-ortho" => mhc_ortho = true,
+            "--bounded-relu2" => bounded_relu2 = true,
+            "--fine-moe-top4" => fine_moe_top4 = true,
+            "--hybrid-deltanet" => hybrid_deltanet = true,
+            "--loop-core" => {
+                loop_core = true;
+                loop_passes = loop_passes.max(2);
+            }
+            "--loop-passes" => {
+                loop_passes = value!();
+                loop_core = loop_passes > 1;
+            }
             "--chat" => chat = true,
             "--show-specials" => show_specials = true,
             "--kv-cache" => use_kv_cache = true,
@@ -1244,8 +1270,31 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
             amp.as_str()
         ));
     }
-    cfg = cfg.with_vstack(vstack);
+    if vstack {
+        cfg = cfg.with_vstack(true);
+    }
+    if mhc_ortho {
+        cfg = cfg.with_mhc_ortho(true);
+    }
+    if bounded_relu2 {
+        cfg = cfg.with_bounded_relu2(true);
+    }
+    if fine_moe_top4 {
+        cfg = cfg.with_fine_moe_top4();
+    }
+    if hybrid_deltanet {
+        cfg = cfg.with_hybrid_deltanet(true);
+    }
+    if loop_passes == 0 {
+        return Err("--loop-passes must be >= 1".into());
+    }
+    if loop_passes > 1 {
+        cfg = cfg.with_loop_passes(loop_passes);
+    } else if loop_core {
+        cfg = cfg.with_loop_core(true);
+    }
     cfg.context = context.unwrap_or(cfg.context);
+    cfg.validate();
     if cfg.context == 0
         || !sampling.temperature.is_finite()
         || sampling.temperature < 0.0
@@ -1312,7 +1361,7 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
     }
     let mut model = KoraModel::new(&cfg, &device);
     let mut loads = KoraLoadStates::new(&cfg, &device);
-    load_pytorch_weights(&archive, &mut model, &mut loads, &device);
+    load_pytorch_weights_strict(&archive, &mut model, &mut loads, &device)?;
     drop(archive);
     let rope = RopeTable::new(&cfg);
     let output = if use_kv_cache {
@@ -1389,6 +1438,92 @@ mod tests {
             assert_eq!(cached.ids, plain.ids, "precision={precision}");
             assert!((cached.mean_copy_weight - plain.mean_copy_weight).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn generate_cli_hybrid_loop2_loads_and_matches_cache_and_rejects_missing_flags() {
+        let dev = Device::flex();
+        dev.seed(4829);
+        let cfg = KoraConfig::mini(ArchMode::Full)
+            .with_hybrid_deltanet(true)
+            .with_loop_passes(2);
+        let model = KoraModel::new(&cfg, &dev);
+        let loads = KoraLoadStates::new(&cfg, &dev);
+        let path =
+            std::env::temp_dir().join(format!("kora_gen_hybrid_loop2_{}.kbin", std::process::id()));
+        crate::kbin::save_pytorch_weights(&model, &loads, &path).unwrap();
+        let path_str = path.to_string_lossy().into_owned();
+
+        let missing = run_generate_cli(
+            dev.clone(),
+            &[
+                "--ckpt".into(),
+                path_str.clone(),
+                "--prompt".into(),
+                "Hello".into(),
+                "--greedy".into(),
+                "--max-tokens".into(),
+                "4".into(),
+            ],
+        );
+        let missing_loop = run_generate_cli(
+            dev.clone(),
+            &[
+                "--ckpt".into(),
+                path_str.clone(),
+                "--hybrid-deltanet".into(),
+                "--prompt".into(),
+                "Hello".into(),
+                "--greedy".into(),
+                "--max-tokens".into(),
+                "4".into(),
+            ],
+        );
+        let cached = run_generate_cli(
+            dev.clone(),
+            &[
+                "--ckpt".into(),
+                path_str.clone(),
+                "--hybrid-deltanet".into(),
+                "--loop-passes".into(),
+                "2".into(),
+                "--prompt".into(),
+                "Hello".into(),
+                "--greedy".into(),
+                "--max-tokens".into(),
+                "4".into(),
+            ],
+        );
+        let plain = run_generate_cli(
+            dev,
+            &[
+                "--ckpt".into(),
+                path_str,
+                "--hybrid-deltanet".into(),
+                "--loop-passes".into(),
+                "2".into(),
+                "--no-kv-cache".into(),
+                "--prompt".into(),
+                "Hello".into(),
+                "--greedy".into(),
+                "--max-tokens".into(),
+                "4".into(),
+            ],
+        );
+        let _ = std::fs::remove_file(&path);
+
+        assert!(
+            missing.is_err(),
+            "loading Hybrid-Loop2 without flags must fail"
+        );
+        assert!(
+            missing_loop.is_err(),
+            "loading Hybrid-Loop2 without --loop-passes must fail"
+        );
+        let cached = cached.unwrap();
+        let plain = plain.unwrap();
+        assert_eq!(cached.ids, plain.ids);
+        assert!((cached.mean_copy_weight - plain.mean_copy_weight).abs() < 1e-5);
     }
 
     #[test]

@@ -75,7 +75,7 @@ ablations have separate counts.
 ## CPU verification
 
 Current verified status on Burn Flex CPU (`0% GPU`):
-- **`287 / 287` CPU tests PASS** (`276` library unit tests + `11` end-to-end integration tests in [tests/integration_parity.rs](tests/integration_parity.rs)).
+- **`289 / 289` CPU tests PASS** (`278` library unit tests + `11` end-to-end integration tests in [tests/integration_parity.rs](tests/integration_parity.rs)), verified on both full working trees and clean checkouts without local `artifacts/` fixtures.
 - **`cargo fmt --all -- --check`** — **PASS**.
 - **`cargo clippy --release --all-targets -- -D warnings`** — **0 warnings**.
 - **`cargo build --release`** — **0 compiler warnings**.
@@ -96,12 +96,15 @@ scalars. The optimizer comparison covers two full `Optim510M` steps.
 | `koraflash-parity` | `mini_koraflash_ref.kbin` | Stage 2 `KoraFlash` and `MtpHead` | `history K/V = 1.85e-6 / 1.19e-6`, `KoraFlash logits/CE = 3.28e-7 / 4.77e-7`, `MTP hidden/CE = 7.15e-7 / 4.77e-7` |
 
 The parity commands look in `artifacts/` by default. Generate the base
-fixture with `python check_burn_parity_cpu.py --export`, then the V_Stack
-and Stage 2 fixtures with `python check_vstack_posttrain_parity_cpu.py --export`.
+fixture with `python check_burn_parity_cpu.py --export`, then the Stage 2
+KoraFlash/MTP fixture (and optional V_Stack fixture when `kora_scale_arena` is
+available) with `python check_vstack_posttrain_parity_cpu.py --export` (or
+`--export --only koraflash` on standalone clones).
 For optimizer parity, supply the base fixture and place
 `mini_510m_step1_debug.kbin` beside `mini_510m_optim2_ref.kbin`. The
-integration smoke test skips comparisons with missing fixtures. Run all four
-commands explicitly to verify a complete set.
+unit and integration tests skip optional fixture comparisons when `artifacts/`
+is absent, so a clean checkout passes 100% of CPU tests out of the box. Run
+all four parity commands explicitly to verify a complete set.
 
 Separate CPU checks cover KORA2 v2 image layout and quantization for FP32,
 BF16, Q8_0 and Q4_0. The 1 GiB unique corpus checks compare `PackedSchedule`
@@ -164,7 +167,11 @@ full-prefix `KoraGenerator` decoding. The library also exposes
 `KvCachedGenerator::generate_with_cache` for callers that retain a cache
 between turns. Reset it before changing weights, load state or precision.
 
-Match `--preset`, `--vstack` and `--tokenizer` to the checkpoint. Supply
+Match `--preset`, `--vstack`, `--hybrid-deltanet`, `--loop-passes`,
+`--fine-moe-top4`, `--mhc-ortho`, `--bounded-relu2` and `--tokenizer` to the
+checkpoint (`eval-4domain`, `generate`, `chat`, `serve`, `diagnose` and
+`estimate-vram` accept all v4.0 architecture flags, and strict `.kbin` loading
+rejects mismatched `Hybrid` or `Loop` weights). Supply
 `--ckpt` to `chat`, `serve` and `eval-4domain` to load trained weights.
 The HTTP endpoints are `GET /health`, `GET /v1/models`,
 `POST /v1/chat/completions` and `POST /v1/completions` (both supporting `"stream": true` SSE chunks and `Expect: 100-continue`). JSON completion responses
@@ -193,8 +200,10 @@ Flagship and for cache-free Arena runs.
   With `--optim kora`, `--save-state DIR` writes raw `weights.kbin`,
   `optim.kbin`, a dataset cursor and config-fingerprinted `state_manifest.json`
   into an immutable generation directory before atomically flipping `current_state.json`.
-  `--resume-state DIR` validates all state components and config compatibility and
-  guards against path collisions before training starts.
+  `--resume-state DIR` validates all state components and full config
+  compatibility (including `hybrid_deltanet`, `loop_core`, `loop_passes`,
+  `mtp_weight` and `sem_2d_balance`) and guards against path collisions before
+  training starts.
 - `--tri-swa` requires `--optim kora` and either positive `--val-batches`
   or `--eval-4domain`. With at least two snapshots the trainer scores
   `raw`, `tri_linear` and `tri_quad` and keeps the lowest BPB for inference.

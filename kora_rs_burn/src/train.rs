@@ -203,6 +203,20 @@ impl TrainArgs {
         self.precision.unwrap_or_else(|| self.amp_f16.into())
     }
 
+    fn effective_loop_passes(&self) -> usize {
+        if self.loop_passes > 1 {
+            self.loop_passes
+        } else if self.loop_core {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn effective_loop_core(&self) -> bool {
+        self.effective_loop_passes() > 1
+    }
+
     fn effective_lr(&self) -> f64 {
         self.lr.unwrap_or(match self.optim {
             OptimMode::Kora => ADAM_PEAK,
@@ -231,7 +245,7 @@ impl TrainArgs {
                 r#"{{"preset":"{:?}","arch":"{:?}","vstack":{},"optim":"{:?}","schedule":"{:?}","data":"{:?}","#,
                 r#""precision":"{}","batch":{},"accum":{},"seq_len":{},"steps":{},"warmup_steps":{},"#,
                 r#""ce_chunk":{},"lr":{},"loss_scale":{},"zclip4":{},"tri_swa":{},"polar_express":{},"#,
-                r#""power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"hybrid_deltanet":{},"loop_core":{},"mtp_weight":{},"sem_2d_balance":{},"grad_ckpt":{},"#,
+                r#""power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{},"grad_ckpt":{},"#,
                 r#""curriculum":{},"normalized_1gib":{},"profile":{},"val_batches":{},"eval_4domain":{},"#,
                 r#""eval_mode":"{:?}","eval_windows":{},"eval_batch":{},"seed":{},"schedule_steps":{},"save_every":{}}}"#,
             ),
@@ -258,7 +272,8 @@ impl TrainArgs {
             self.bounded_relu2 || self.preset.is_v4(),
             self.fine_moe_top4,
             self.hybrid_deltanet,
-            self.loop_core,
+            self.effective_loop_core(),
+            self.effective_loop_passes(),
             self.mtp_weight,
             self.sem_2d_balance,
             self.grad_ckpt,
@@ -689,7 +704,8 @@ impl TrainArgs {
                 r#""has_optim":{},"cursor_file":"{}","seed":{},"preset":"{:?}","arch":"{:?}","#,
                 r#""vstack":{},"curriculum":{},"batch":{},"accum":{},"seq_len":{},"precision":"{}","#,
                 r#""lr":{},"zclip4":{},"tri_swa":{},"schedule":"{:?}","data":"{:?}","normalized_1gib":{},"#,
-                r#""polar_express":{},"power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{}}}"#,
+                r#""polar_express":{},"power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"#,
+                r#""hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{}}}"#,
             ),
             completed,
             self.horizon(),
@@ -716,6 +732,11 @@ impl TrainArgs {
             self.mhc_ortho,
             self.bounded_relu2,
             self.fine_moe_top4,
+            self.hybrid_deltanet,
+            self.effective_loop_core(),
+            self.effective_loop_passes(),
+            self.mtp_weight,
+            self.sem_2d_balance,
         )
     }
 
@@ -759,6 +780,11 @@ impl TrainArgs {
                 "mhc_ortho" => cur.parse_bool()? == self.mhc_ortho,
                 "bounded_relu2" => cur.parse_bool()? == self.bounded_relu2,
                 "fine_moe_top4" => cur.parse_bool()? == self.fine_moe_top4,
+                "hybrid_deltanet" => cur.parse_bool()? == self.hybrid_deltanet,
+                "loop_core" => cur.parse_bool()? == self.effective_loop_core(),
+                "loop_passes" => cur.parse_u64()? == self.effective_loop_passes() as u64,
+                "mtp_weight" => cur.parse_f64()? == f64::from(self.mtp_weight),
+                "sem_2d_balance" => cur.parse_bool()? == self.sem_2d_balance,
                 _ => return Err(format!("unknown field {key}")),
             };
             if !matches {
@@ -781,19 +807,38 @@ impl TrainArgs {
             "bounded_relu2",
             "fine_moe_top4",
         ];
+        let v40_fields = [
+            "hybrid_deltanet",
+            "loop_core",
+            "loop_passes",
+            "mtp_weight",
+            "sem_2d_balance",
+        ];
+        let v40_defaults = !self.hybrid_deltanet
+            && !self.effective_loop_core()
+            && self.effective_loop_passes() == 1
+            && self.mtp_weight == 0.0
+            && !self.sem_2d_balance;
         let legacy_flat =
             flat && seen.len() == legacy.len() && legacy.iter().all(|k| seen.contains(*k));
         let legacy_v30 = seen.len() == 20
             && !v31_fields.iter().any(|k| seen.contains(*k))
+            && !v40_fields.iter().any(|k| seen.contains(*k))
             && !self.polar_express
             && !self.power_ema
             && !self.mhc_ortho
             && !self.bounded_relu2
-            && !self.fine_moe_top4;
-        let legacy_v31_24 =
-            seen.len() == 24 && !seen.contains("fine_moe_top4") && !self.fine_moe_top4;
+            && !self.fine_moe_top4
+            && v40_defaults;
+        let legacy_v31_24 = seen.len() == 24
+            && !seen.contains("fine_moe_top4")
+            && !v40_fields.iter().any(|k| seen.contains(*k))
+            && !self.fine_moe_top4
+            && v40_defaults;
+        let legacy_v31_25 =
+            seen.len() == 25 && !v40_fields.iter().any(|k| seen.contains(*k)) && v40_defaults;
         if parser.peek().is_some()
-            || (seen.len() != 25 && !legacy_v31_24 && !legacy_v30 && !legacy_flat)
+            || (seen.len() != 30 && !legacy_v31_25 && !legacy_v31_24 && !legacy_v30 && !legacy_flat)
         {
             return Err("incomplete manifest or trailing data".into());
         }
@@ -1282,13 +1327,6 @@ pub fn run_eval_4domain_with_flags(
         preset.is_arena(),
         "local_cache_v7 heldout requires --preset arena25m or arena25m-v4"
     );
-    let device = device.without_autodiff();
-    let amp = amp.into();
-    assert!(
-        device.supports_dtype(amp.operand()),
-        "device does not support requested {} precision",
-        amp.as_str()
-    );
     let cfg = build_config(
         preset,
         arch,
@@ -1300,6 +1338,41 @@ pub fn run_eval_4domain_with_flags(
         false,
         false,
         1,
+    );
+    run_eval_4domain_with_config(
+        device,
+        cfg,
+        windows_per_domain,
+        mode,
+        eval_batch,
+        ce_chunk,
+        amp,
+        ckpt_path,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_eval_4domain_with_config(
+    device: Device,
+    cfg: KoraConfig,
+    windows_per_domain: usize,
+    mode: EvalPackingMode,
+    eval_batch: usize,
+    ce_chunk: usize,
+    amp: impl Into<AmpPrecision>,
+    ckpt_path: Option<PathBuf>,
+) {
+    assert_eq!(
+        cfg.vocab,
+        crate::data::VOCAB_SIZE,
+        "local_cache_v7 heldout requires an Arena25M vocabulary"
+    );
+    let device = device.without_autodiff();
+    let amp = amp.into();
+    assert!(
+        device.supports_dtype(amp.operand()),
+        "device does not support requested {} precision",
+        amp.as_str()
     );
     let mut model = KoraModel::new(&cfg, &device);
     let mut loads = KoraLoadStates::new(&cfg, &device);
@@ -1319,7 +1392,7 @@ pub fn run_eval_4domain_with_flags(
         &loads,
         &cfg,
         &rope,
-        seq_len,
+        cfg.context,
         windows_per_domain,
         mode,
         eval_batch,
@@ -3273,8 +3346,94 @@ mod tests {
         mismatch!(seed, 8);
         mismatch!(data, DataSource::Unique512M);
         mismatch!(normalized_1gib, false);
+        mismatch!(hybrid_deltanet, true);
+        mismatch!(loop_core, true);
+        mismatch!(loop_passes, 3);
+        mismatch!(mtp_weight, 0.20);
+        mismatch!(sem_2d_balance, true);
         let missing = manifest.replace(r#""curriculum":true,"#, "");
         assert!(args.validate_manifest(&missing, true).is_err());
+
+        // Loop2 saved manifest must reject Loop3 and non-looped resume.
+        let loop2 = TrainArgs {
+            preset: Preset::Mini,
+            hybrid_deltanet: true,
+            loop_core: true,
+            loop_passes: 2,
+            ..TrainArgs::default()
+        };
+        let loop2_manifest = loop2.manifest(1);
+        assert_eq!(loop2.validate_manifest(&loop2_manifest, false), Ok(1));
+        let loop3 = TrainArgs {
+            loop_passes: 3,
+            ..loop2.clone()
+        };
+        assert!(loop3.validate_manifest(&loop2_manifest, false).is_err());
+        let no_hybrid = TrainArgs {
+            hybrid_deltanet: false,
+            ..loop2.clone()
+        };
+        assert!(no_hybrid.validate_manifest(&loop2_manifest, false).is_err());
+    }
+
+    #[test]
+    fn resume_state_rejects_loop_passes_change_and_matches_same_loop_passes() {
+        let dir = Scratch::new();
+        let state_dir = dir.0.join("state");
+        let cont_ckpt = dir.0.join("cont.kbin");
+        let resumed_ckpt = dir.0.join("resumed.kbin");
+        let base = TrainArgs {
+            preset: Preset::Mini,
+            arch: ArchMode::Full,
+            optim: OptimMode::Kora,
+            data: DataSource::Synthetic,
+            precision: Some(AmpPrecision::F32),
+            batch: 1,
+            accum: 1,
+            seq_len: 16,
+            steps: 2,
+            schedule_steps: Some(3),
+            warmup_steps: 1,
+            val_batches: 0,
+            seed: 4829,
+            hybrid_deltanet: true,
+            loop_core: true,
+            loop_passes: 2,
+            ..TrainArgs::default()
+        };
+
+        // 1. Continuous 2-step Loop2 reference.
+        let mut cont = base.clone();
+        cont.save_ckpt = Some(cont_ckpt.clone());
+        run_train(Device::flex(), cont);
+
+        // 2. Step 1 Loop2 with state save.
+        let mut step1 = base.clone();
+        step1.steps = 1;
+        step1.save_state = Some(state_dir.clone());
+        run_train(Device::flex(), step1);
+
+        // 3. Attempting to resume Loop2 state with Loop3 must be rejected before training.
+        let mut bad_loop3 = base.clone();
+        bad_loop3.loop_passes = 3;
+        bad_loop3.resume_state = Some(state_dir.clone());
+        let err = bad_loop3
+            .preflight()
+            .err()
+            .expect("Loop2 state must reject Loop3 resume");
+        assert!(err.contains("loop_passes"), "unexpected error: {err}");
+
+        // 4. Resuming with identical Loop2 must match continuous 2-step weights bit-for-bit.
+        let mut resume = base;
+        resume.resume_state = Some(state_dir);
+        resume.save_ckpt = Some(resumed_ckpt.clone());
+        run_train(Device::flex(), resume);
+
+        assert_eq!(
+            fs::read(&cont_ckpt).unwrap(),
+            fs::read(&resumed_ckpt).unwrap(),
+            "Loop2 resumed weights must match continuous run byte-for-byte"
+        );
     }
 
     #[test]

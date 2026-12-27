@@ -70,6 +70,7 @@ fn parse_preset(s: &str) -> Preset {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preset_config(
     preset: Preset,
     arch: ArchMode,
@@ -78,6 +79,9 @@ fn preset_config(
     mhc_ortho: bool,
     bounded_relu2: bool,
     fine_moe_top4: bool,
+    hybrid_deltanet: bool,
+    loop_core: bool,
+    loop_passes: usize,
 ) -> KoraConfig {
     let mut cfg = match preset {
         Preset::Mini => KoraConfig::mini(arch),
@@ -97,6 +101,14 @@ fn preset_config(
     }
     if fine_moe_top4 {
         cfg = cfg.with_fine_moe_top4();
+    }
+    if hybrid_deltanet {
+        cfg = cfg.with_hybrid_deltanet(true);
+    }
+    if loop_passes > 1 {
+        cfg = cfg.with_loop_passes(loop_passes);
+    } else if loop_core {
+        cfg = cfg.with_loop_core(true);
     }
     cfg
 }
@@ -396,6 +408,12 @@ fn load_engine_from_flags(
     let mut preset = Preset::Arena25M;
     let mut arch = ArchMode::Full;
     let mut vstack = false;
+    let mut mhc_ortho = false;
+    let mut bounded_relu2 = false;
+    let mut fine_moe_top4 = false;
+    let mut hybrid_deltanet = false;
+    let mut loop_core = false;
+    let mut loop_passes = 1usize;
     let mut seq_len = 1024usize;
     let mut amp_f16 = false;
     let mut precision: Option<AmpPrecision> = None;
@@ -423,6 +441,20 @@ fn load_engine_from_flags(
             "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
             "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
             "--vstack" => vstack = true,
+            "--mhc-ortho" => mhc_ortho = true,
+            "--bounded-relu2" => bounded_relu2 = true,
+            "--fine-moe-top4" => fine_moe_top4 = true,
+            "--hybrid-deltanet" => hybrid_deltanet = true,
+            "--loop-core" => {
+                loop_core = true;
+                loop_passes = loop_passes.max(2);
+            }
+            "--loop-passes" => {
+                loop_passes = next(&mut i, "--loop-passes")
+                    .parse()
+                    .expect("--loop-passes usize");
+                loop_core = loop_passes > 1;
+            }
             "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq usize"),
             "--amp" => {
                 amp_f16 = true;
@@ -466,7 +498,18 @@ fn load_engine_from_flags(
         }
         i += 1;
     }
-    let cfg = preset_config(preset, arch, seq_len, vstack, false, false, false);
+    let cfg = preset_config(
+        preset,
+        arch,
+        seq_len,
+        vstack,
+        mhc_ortho,
+        bounded_relu2,
+        fine_moe_top4,
+        hybrid_deltanet,
+        loop_core,
+        loop_passes,
+    );
     let tokenizer = if let Some(ref tp) = tok_path {
         BpeTokenizer::from_file(tp).expect("failed loading tokenizer")
     } else if preset == Preset::Mini {
@@ -953,6 +996,10 @@ fn main() {
             let mut vstack = false;
             let mut mhc_ortho = false;
             let mut bounded_relu2 = false;
+            let mut fine_moe_top4 = false;
+            let mut hybrid_deltanet = false;
+            let mut loop_core = false;
+            let mut loop_passes = 1usize;
             let mut seq_len = 1024usize;
             let mut windows = 4usize;
             let mut eval_mode = EvalPackingMode::ContiguousWindows;
@@ -978,6 +1025,18 @@ fn main() {
                     "--vstack" => vstack = true,
                     "--mhc-ortho" => mhc_ortho = true,
                     "--bounded-relu2" => bounded_relu2 = true,
+                    "--fine-moe-top4" => fine_moe_top4 = true,
+                    "--hybrid-deltanet" => hybrid_deltanet = true,
+                    "--loop-core" => {
+                        loop_core = true;
+                        loop_passes = loop_passes.max(2);
+                    }
+                    "--loop-passes" => {
+                        loop_passes = next(&mut i, "--loop-passes")
+                            .parse()
+                            .expect("--loop-passes usize");
+                        loop_core = loop_passes > 1;
+                    }
                     "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq usize"),
                     "--windows" => {
                         windows = next(&mut i, "--windows").parse().expect("--windows usize")
@@ -1014,6 +1073,10 @@ fn main() {
                 }
                 i += 1;
             }
+            assert!(
+                preset.is_arena(),
+                "local_cache_v7 heldout requires --preset arena25m or arena25m-v4"
+            );
             let device = init_device(dev_choice, None);
             let resolved_precision = if precision_auto {
                 AmpPrecision::resolve_auto(&device)
@@ -1024,14 +1087,21 @@ fn main() {
             } else {
                 AmpPrecision::from(amp_f16)
             };
-            train::run_eval_4domain_with_flags(
-                device,
+            let cfg = preset_config(
                 preset,
                 arch,
+                seq_len,
                 vstack,
                 mhc_ortho,
                 bounded_relu2,
-                seq_len,
+                fine_moe_top4,
+                hybrid_deltanet,
+                loop_core,
+                loop_passes,
+            );
+            train::run_eval_4domain_with_config(
+                device,
+                cfg,
                 windows,
                 eval_mode,
                 eval_batch,
@@ -1124,6 +1194,12 @@ fn main() {
             let mut preset = Preset::Arena25M;
             let mut arch = ArchMode::Full;
             let mut vstack = false;
+            let mut mhc_ortho = false;
+            let mut bounded_relu2 = false;
+            let mut fine_moe_top4 = false;
+            let mut hybrid_deltanet = false;
+            let mut loop_core = false;
+            let mut loop_passes = 1usize;
             let mut optim = OptimMode::Kora;
             let mut precision = AmpPrecision::F16;
             let mut micro_batch = 8usize;
@@ -1146,6 +1222,20 @@ fn main() {
                     "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
                     "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
                     "--vstack" => vstack = true,
+                    "--mhc-ortho" => mhc_ortho = true,
+                    "--bounded-relu2" => bounded_relu2 = true,
+                    "--fine-moe-top4" => fine_moe_top4 = true,
+                    "--hybrid-deltanet" => hybrid_deltanet = true,
+                    "--loop-core" => {
+                        loop_core = true;
+                        loop_passes = loop_passes.max(2);
+                    }
+                    "--loop-passes" => {
+                        loop_passes = next(&mut i, "--loop-passes")
+                            .parse()
+                            .expect("--loop-passes");
+                        loop_core = loop_passes > 1;
+                    }
                     "--optim" => {
                         optim = match next(&mut i, "--optim").as_str() {
                             "kora" | "optim510m" => OptimMode::Kora,
@@ -1178,9 +1268,12 @@ fn main() {
                 arch,
                 seq_len.max(if curriculum { 4096 } else { 1 }),
                 vstack,
-                false,
-                false,
-                false,
+                mhc_ortho,
+                bounded_relu2,
+                fine_moe_top4,
+                hybrid_deltanet,
+                loop_core,
+                loop_passes,
             );
             let spec = PlanSpec {
                 cfg,
@@ -1247,6 +1340,9 @@ fn main() {
             let mut mhc_ortho = false;
             let mut bounded_relu2 = false;
             let mut fine_moe_top4 = false;
+            let mut hybrid_deltanet = false;
+            let mut loop_core = false;
+            let mut loop_passes = 1usize;
             let mut seq_len = 128usize;
             let mut as_json = false;
             let mut i = 1usize;
@@ -1266,6 +1362,17 @@ fn main() {
                     "--mhc-ortho" => mhc_ortho = true,
                     "--bounded-relu2" => bounded_relu2 = true,
                     "--fine-moe-top4" => fine_moe_top4 = true,
+                    "--hybrid-deltanet" => hybrid_deltanet = true,
+                    "--loop-core" => {
+                        loop_core = true;
+                        loop_passes = loop_passes.max(2);
+                    }
+                    "--loop-passes" => {
+                        loop_passes = next(&mut i, "--loop-passes")
+                            .parse()
+                            .expect("--loop-passes usize");
+                        loop_core = loop_passes > 1;
+                    }
                     "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq"),
                     "--json" => as_json = true,
                     other => panic!("unknown diagnose flag: {other}"),
@@ -1273,7 +1380,7 @@ fn main() {
                 i += 1;
             }
             let ckpt = ckpt.expect(
-                "usage: diagnose --ckpt MODEL.kbin [--preset mini|arena25m|arena25m-v4|flagship510m|flagship510m-v4] [--vstack] [--mhc-ortho] [--bounded-relu2] [--fine-moe-top4] [--json]",
+                "usage: diagnose --ckpt MODEL.kbin [--preset mini|arena25m|arena25m-v4|flagship510m|flagship510m-v4] [--vstack] [--mhc-ortho] [--bounded-relu2] [--fine-moe-top4] [--hybrid-deltanet] [--loop-core] [--loop-passes N] [--json]",
             );
             let cfg = preset_config(
                 preset,
@@ -1283,6 +1390,9 @@ fn main() {
                 mhc_ortho,
                 bounded_relu2,
                 fine_moe_top4,
+                hybrid_deltanet,
+                loop_core,
+                loop_passes,
             );
             let dev = Device::flex();
             let rep =

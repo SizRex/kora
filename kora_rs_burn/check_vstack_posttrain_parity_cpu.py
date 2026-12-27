@@ -38,7 +38,10 @@ sys.path[:0] = [str(ROOT_DIR.parent / name) for name in ("kora_510m_posttrain", 
 import model_510m as prod
 from koraflash import KoraFlash
 from stage2_koraflash_mtp import eligible
-import scale_model as arena
+try:
+    import scale_model as arena
+except ImportError:
+    arena = None
 
 
 ARTIFACTS = ROOT_DIR / "artifacts"
@@ -257,6 +260,11 @@ def save_archive(path, c, model, state, inputs, refs, details):
 
 
 def export_vstack(out_dir, c, x, y):
+    if arena is None:
+        raise RuntimeError(
+            "V_Stack export requires the local kora_scale_arena/scale_model.py reference; "
+            "pass --only koraflash to export Stage 2 KoraFlash/MTP without it."
+        )
     # The arena hardcodes its vocabulary, value-anchor schedule and expert dimensions.
     # Limit these overrides to this export and restore the original module globals.
     # Grad mode with frozen parameters bypasses the arena's FP64 CPU inference paths.
@@ -405,7 +413,11 @@ def export_posttrain(out_dir, c, source, source_path):
                         dict(x=x, y=y, anchors=anchors), refs, details)
 
 
-def run_reference_export(out_dir: Path, source_path: Path = ARTIFACTS / "mini_510m_ref.kbin"):
+def run_reference_export(
+    out_dir: Path,
+    source_path: Path = ARTIFACTS / "mini_510m_ref.kbin",
+    only: str = "all",
+):
     torch.use_deterministic_algorithms(True)
     c = mini_510m(kv=2, mem=32, context=64, dropout=0.0, pointer_dropout=0.0, sigreg="off")
     source = {k: t for k, (_, _, t) in read_kbin(source_path).items()}
@@ -413,20 +425,37 @@ def run_reference_export(out_dir: Path, source_path: Path = ARTIFACTS / "mini_51
     for k, value in (("input:x", x), ("input:y", y)):
         if source[k].dtype != torch.int32 or not torch.equal(value, source[k]):
             raise ValueError(f"{source_path} does not contain the expected multi-BOS batch for {k}")
+    out = []
     with torch.device("cpu"):
-        return (export_vstack(out_dir, c, x, y), export_posttrain(out_dir, c, source, source_path))
+        if only in ("all", "vstack"):
+            if arena is None and only == "all":
+                print(
+                    "NOTE: skipping mini_vstack_ref.kbin (local kora_scale_arena/scale_model.py not present)",
+                    file=sys.stderr,
+                )
+            else:
+                out.append(export_vstack(out_dir, c, x, y))
+        if only in ("all", "koraflash"):
+            out.append(export_posttrain(out_dir, c, source, source_path))
+    return tuple(out)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--export", action="store_true", help="Write and verify both reference archives.")
+    parser.add_argument("--export", action="store_true", help="Write and verify reference archives.")
+    parser.add_argument(
+        "--only",
+        choices=("all", "vstack", "koraflash"),
+        default="all",
+        help="Select which reference fixture(s) to export (default: all available).",
+    )
     parser.add_argument("--out-dir", type=Path, default=ARTIFACTS)
     parser.add_argument("--source", type=Path, default=ARTIFACTS / "mini_510m_ref.kbin")
     args = parser.parse_args()
     if not args.export:
         parser.print_help()
         return
-    for summary in run_reference_export(args.out_dir, args.source):
+    for summary in run_reference_export(args.out_dir, args.source, only=args.only):
         print(f"{summary['kbin_file']} verified {summary['kbin_tensor_count']} tensors, "
               f"{summary['kbin_bytes']} bytes, SHA256 {summary['kbin_sha256']}")
         for field in ("eval_reference", "train_reference", "v2_mean_write_diagnostic"):
