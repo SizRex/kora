@@ -108,6 +108,33 @@ def _header(w: int, h: int, title_id: str, desc_id: str, title: str, desc: str, 
     ]
 
 
+def _arch_caption(parts: list[str], c: dict[str, str], label: str) -> None:
+    parts.append(
+        f'<text x="28" y="21" font-family="{MONO}" font-size="12" font-weight="500" '
+        f'fill="{c["muted"]}">{escape(label)}</text>'
+    )
+
+
+def _arch_legend(
+    parts: list[str], c: dict[str, str], y: float, entries: tuple[tuple[str, str], ...], cx: float = 520,
+) -> None:
+    """Center the key using the cell width of the 11px monospace labels."""
+    gap = 28
+    widths = [16 + len(label) * 11 * 0.60 for _, label in entries]
+    x = cx - (sum(widths) + gap * (len(entries) - 1)) / 2
+    parts.append(
+        f'<line x1="28" y1="{y - 23}" x2="{2 * cx - 28}" y2="{y - 23}" '
+        f'stroke="{c["stroke_back2"]}" stroke-width="1"/>'
+    )
+    for (color, label), width in zip(entries, widths):
+        parts.append(f'<rect x="{x:.1f}" y="{y - 7}" width="10" height="7" rx="3" fill="{c[color]}"/>')
+        parts.append(
+            f'<text x="{x + 16:.1f}" y="{y}" font-family="{MONO}" '
+            f'font-size="11.0" fill="{c["muted"]}">{escape(label)}</text>'
+        )
+        x += width + gap
+
+
 def _pill(
     parts: list[str],
     c: dict[str, str],
@@ -186,7 +213,7 @@ def _leader(
 def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
     """Build minimalist Cartesia-style Kora v3.0 sparse decoder stack diagram."""
     c = THEMES[theme]
-    W, H = 1040, 710
+    W, H = 1040, 742
     parts = _header(
         W,
         H,
@@ -197,6 +224,7 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
         c,
     )
 
+    _arch_caption(parts, c, "Kora v3.0 · Sparse decoder block · 14 layers, 160M active parameters")
     cx = 510
 
     # Top Output Pill
@@ -313,8 +341,8 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
     tx = cx - total_w / 2
     ty = 590
     for (tok, hi), tw in zip(toks, tws):
-        st = c["amber"] if hi else c["stroke_mid"]
-        fl = c["amber_fill"] if hi else c["pill"]
+        st = c["green"] if hi else c["stroke_mid"]
+        fl = c["green_fill"] if hi else c["pill"]
         tc = c["text"] if hi else c["muted"]
         _pill(parts, c, tx, ty, tw, 40, tok, stroke=st, fill=fl, txt_color=tc, rx=10, fs=15)
         parts.append(
@@ -322,9 +350,15 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
             f'stroke="{c["arrow"]}" stroke-width="1.3" marker-end="url(#arr)"/>'
         )
         if tok == "_fib":
-            _leader(parts, c, tx + tw / 2, ty + 40, tx + tw / 2 + 86, ty + 74, "hashed as 2..3-grams", c["amber"], align="start")
+            _leader(parts, c, tx + tw / 2, ty + 40, tx + tw / 2 + 86, ty + 74, "hashed as 2–3-grams", c["green"], align="start")
         tx += tw + gap
 
+    _arch_legend(parts, c, H - 18, (
+        ("stroke", "Trunk, norms & FFN"),
+        ("blue", "2-stream mHC2 residual"),
+        ("amber", "Sparse Top-2 MoE & CopyDoc"),
+        ("green", "Memory hooks (Engram & SemBank)"),
+    ))
     parts.append("</svg>")
     return "\n".join(parts)
 
@@ -332,7 +366,7 @@ def build_v30_decoder_block(theme: str, svg_cls=None) -> str:
 def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
     """Build minimalist Cartesia-style Kora Tri-Memory mechanics diagram on a concrete sequence."""
     c = THEMES[theme]
-    W, H = 1040, 680
+    W, H = 1040, 712
     parts = _header(
         W,
         H,
@@ -343,6 +377,7 @@ def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
         c,
     )
 
+    _arch_caption(parts, c, "Kora Tri-Memory · How three memory paths predict the next token")
     cx = 520
 
     # --- Top Output Synthesis Pill ---
@@ -396,7 +431,7 @@ def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
     _pill(parts, c, c2 - 102, 322, 204, 42, "64 × 64 product keys", stroke=c["stroke_mid"], rx=10, fs=12.5, sub="4,096 slots · 2×64 cost")
     parts.append(
         f'<text x="{c2}" y="387" text-anchor="middle" font-family="{MONO}" '
-        f'font-size="11" fill="{c["green"]}">v3.0 cured: 64/64 keys</text>'
+        f'font-size="11" fill="{c["blue"]}">v3.0 · 64/64 active keys</text>'
     )
 
     # Column 3: Dynamic Context Copy (DualCopyDoc — amber focal accent)
@@ -488,9 +523,15 @@ def build_tri_memory_mechanics(theme: str, svg_cls=None) -> str:
 
     # Bottom leader callouts into negative space (exact screenshot style!)
     _leader(parts, c, centers[1], ty + 42, centers[1] - 78, ty + 88, "earlier identifier", c["amber"], sub="copied verbatim by DualCopyDoc", align="end")
-    _leader(parts, c, centers[3], ty + 42, centers[3], ty + 96, "local context", c["green"], sub="hashed + queried", align="start")
+    _leader(parts, c, centers[3], ty + 42, centers[3], ty + 102, "local context", c["green"], sub="hashed + queried", align="start")
     _leader(parts, c, centers[4], ty + 42, centers[4] + 84, ty + 88, "predicted next token", c["text"], sub="high λ copy hit", align="start")
 
+    _arch_legend(parts, c, H - 18, (
+        ("stroke", "Context & mix"),
+        ("green", "SkipHashEngram (static n-grams)"),
+        ("blue", "SharedSemBank (parametric keys)"),
+        ("amber", "DualCopyDoc (live verbatim copy)"),
+    ))
     parts.append("</svg>")
     return "\n".join(parts)
 

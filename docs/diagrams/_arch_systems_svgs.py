@@ -10,6 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from _arch_core_svgs import _arch_caption, _arch_legend
+
 MONO = "'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace"
 
 THEMES = {
@@ -186,7 +188,7 @@ def _leader(
 def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
     """Build minimalist Cartesia-style Kora v3.0-E zero-inference-cost training loop diagram."""
     c = THEMES[theme]
-    W, H = 1040, 640
+    W, H = 1040, 672
     parts = _header(
         W,
         H,
@@ -196,6 +198,8 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
         TRAINING_DYNAMICS_DESC,
         c,
     )
+
+    _arch_caption(parts, c, "Kora v3.0-E · Training dynamics and KORA2 export")
 
     # Top minimalist zone captions
     parts.append(
@@ -210,9 +214,9 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
     # --- Left Column: 4 Calm Neutral-First Controller Pills ---
     px, pw, ph = 58, 286, 62
     controllers = [
-        (104, "Adaptive SemReg", "keys 22.4 -> 63.8/64 · 64 peak", c["stroke_mid"], c["pill"], "arr"),
-        (194, "4-Bucket ZClip + HeadMuon", "decoupled clip · L9 gate 3.4×", c["stroke_mid"], c["pill"], "arr"),
-        (284, "HashGuard + BOS-Safe", "SNR decay · zero BOS drift", c["stroke_mid"], c["pill"], "arr"),
+        (104, "Adaptive SemReg", "keys 22.4 -> 63.8/64 · 64 peak", c["muted"], c["pill"], "arr"),
+        (194, "4-Bucket ZClip + HeadMuon", "decoupled clip · L9 gate 3.4×", c["muted"], c["pill"], "arr"),
+        (284, "HashGuard + BOS-Safe", "SNR decay · zero BOS drift", c["muted"], c["pill"], "arr"),
         (374, "HeadKV + Cap + Tri-SWA", "L10 cap 100% -> 0% · 0 erosion", c["amber"], c["amber_fill"], "arr-amber"),
     ]
 
@@ -327,9 +331,9 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
     _leader(
         parts,
         c,
-        ix + 68,
+        ix + 24,
         iy + ih,
-        ix + 14,
+        ix + 24,
         496,
         "−0.00352 BPB Mix",
         c["green"],
@@ -337,6 +341,12 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
         align="start",
     )
 
+    _arch_legend(parts, c, H - 18, (
+        ("muted", "Training-only controllers"),
+        ("amber", "Ceiling & tail stabilizer"),
+        ("blue", "Multi-seed variance reduction"),
+        ("green", "Zero-cost export & KORA2 gains"),
+    ))
     parts.append("</svg>")
     return "\n".join(parts)
 
@@ -344,7 +354,7 @@ def build_v30_training_dynamics(theme: str, svg_cls=None) -> str:
 def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
     """Build minimalist Cartesia-style kora-rs-v27 CPU decoder & KoraFlash lossless speculation diagram."""
     c = THEMES[theme]
-    W, H = 1040, 700
+    W, H = 1040, 732
     parts = _header(
         W,
         H,
@@ -355,6 +365,7 @@ def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
         c,
     )
 
+    _arch_caption(parts, c, "kora-rs-v27 · Lossless speculative decoding with KoraFlash on CPU")
     cx = 470
 
     # --- Top Fork: Accept vs Reject Outcome Pills ---
@@ -472,7 +483,7 @@ def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
     _leader(parts, c, bx, 341, bx - 46, 348, "Pure Rust CPU", c["text"], sub="0 Python · 0 GPU", align="end", dot_color=c["blue"])
 
     _leader(parts, c, bx + bw + 10, 226, bx + bw + 66, 220, "kora-rs-v27", c["text"], sub="1.51 MB · OpenAI SSE", align="start")
-    _leader(parts, c, bx + bw, 341, bx + bw + 66, 348, "510M-A160M CPU", c["text"], sub="2,024 tok/s Q4_0 B1", align="start", dot_color=c["green"])
+    _leader(parts, c, bx + bw, 341, bx + bw + 66, 348, "510M-A160M CPU", c["text"], sub="2,024 tok/s Q4_0 B1", align="start", dot_color=c["blue"])
 
     # --- KoraFlash Side Draft Pill (proposes [_the] from 5 anchors!) ---
     kx, ky, kw, kh = 766, 488, 212, 54
@@ -526,6 +537,12 @@ def build_kora_rs_decoder_speculative(theme: str, svg_cls=None) -> str:
     _leader(parts, c, centers[3], ty + 42, centers[3] - 90, ty + 84, "target token", c["blue"], align="end")
     _leader(parts, c, centers[4], ty + 42, centers[4] + 78, ty + 84, "1 draft proposal", c["amber"], align="start")
 
+    _arch_legend(parts, c, H - 18, (
+        ("stroke", "Zero-alloc CPU trunk"),
+        ("blue", "Target token & AVX-512 MoE"),
+        ("amber", "Draft token & 4th temp Canon slot"),
+        ("green", "Lossless 2-token accept"),
+    ))
     parts.append("</svg>")
     return "\n".join(parts)
 

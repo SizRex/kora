@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="700" viewBox="0 0 1040 700" role="img" aria-labelledby="kora-rs-spec-title-dark kora-rs-spec-desc-dark">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="732" viewBox="0 0 1040 732" role="img" aria-labelledby="kora-rs-spec-title-dark kora-rs-spec-desc-dark">
 <title id="kora-rs-spec-title-dark">kora-rs-v27 native Rust CPU decoder and KoraFlash speculation</title>
 <desc id="kora-rs-spec-desc-dark">Minimalist monograph decoder diagram of kora-rs-v27 and KoraFlash lossless speculative decoding on a concrete token sequence (The _cat _sat _on plus draft token _the). Target token _on and one KoraFlash draft token _the (proposed from 5 pre-route RMS anchors) enter the stacked 14-layer kora-rs-v27 CPU decoder (KORA2 mmap with SHA-256 and 16-channel AVX-512 Q4_0, zero heap allocations, fused Shared plus Top-2 MoE at 4,248 tok/s B1 and 5,482 tok/s B16) in one parallel masked 2-slot pass using a 4th temporary Canon lag slot to protect the 3 committed lags. At the top, Accept commits KV, Canon and Witness to emit 2 exact tokens in 1 pass; Reject discards the 4th temporary slot for 100% lossless distribution and seed parity.</desc>
 <defs>
@@ -18,7 +18,8 @@
     <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#9E97D9"/>
   </marker>
 </defs>
-<rect x="0" y="0" width="1040" height="700" fill="#0D1117"/>
+<rect x="0" y="0" width="1040" height="732" fill="#0D1117"/>
+<text x="28" y="21" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="12" font-weight="500" fill="#8B949E">kora-rs-v27 · Lossless speculative decoding with KoraFlash on CPU</text>
 <rect x="235.0" y="42.0" width="215.0" height="48.0" rx="12" fill="#111E1A" stroke="#5BB88A" stroke-width="1.35"/>
 <text x="342.5" y="63.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="13.5" font-weight="500" fill="#E6EDF3">Accept -&gt; 2 tokens</text>
 <text x="342.5" y="80.0" text-anchor="middle" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11" font-weight="400" fill="#8B949E">commit KV + Canon + Copy</text>
@@ -63,7 +64,7 @@
 <text x="763.0" y="225.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">kora-rs-v27</text>
 <text x="763.0" y="243.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">1.51 MB · OpenAI SSE</text>
 <line x1="685.0" y1="341.0" x2="751.0" y2="348.0" stroke="#6E7681" stroke-width="1.1"/>
-<circle cx="685.0" cy="341.0" r="3.3" fill="#5BB88A"/>
+<circle cx="685.0" cy="341.0" r="3.3" fill="#79A8E8"/>
 <text x="763.0" y="353.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#E6EDF3">510M-A160M CPU</text>
 <text x="763.0" y="371.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#8B949E">2,024 tok/s Q4_0 B1</text>
 <rect x="766.0" y="488.0" width="212.0" height="54.0" rx="12" fill="#1E1713" stroke="#D98C52" stroke-width="1.35"/>
@@ -89,4 +90,13 @@
 <line x1="629.0" y1="604.0" x2="707.0" y2="646.0" stroke="#6E7681" stroke-width="1.1"/>
 <circle cx="629.0" cy="604.0" r="3.3" fill="#D98C52"/>
 <text x="719.0" y="651.0" text-anchor="start" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="15" font-weight="500" fill="#D98C52">1 draft proposal</text>
+<line x1="28" y1="691" x2="1012" y2="691" stroke="#30363D" stroke-width="1"/>
+<rect x="109.4" y="707" width="10" height="7" rx="3" fill="#C9D1D9"/>
+<text x="125.4" y="714" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.0" fill="#8B949E">Zero-alloc CPU trunk</text>
+<rect x="285.4" y="707" width="10" height="7" rx="3" fill="#79A8E8"/>
+<text x="301.4" y="714" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.0" fill="#8B949E">Target token &amp; AVX-512 MoE</text>
+<rect x="501.0" y="707" width="10" height="7" rx="3" fill="#D98C52"/>
+<text x="517.0" y="714" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.0" fill="#8B949E">Draft token &amp; 4th temp Canon slot</text>
+<rect x="762.8" y="707" width="10" height="7" rx="3" fill="#5BB88A"/>
+<text x="778.8" y="714" font-family="'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace" font-size="11.0" fill="#8B949E">Lossless 2-token accept</text>
 </svg>

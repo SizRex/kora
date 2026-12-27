@@ -153,6 +153,16 @@ class _ChartSvg:
         self.text(x_right - w / 2, y_mid + 3.8, label, size, ink, weight=600, anchor="middle", mono=True)
         return w
 
+    def legend_strip(self, x, y, items, gap=16.0):
+        """Draw a horizontal inline color key with rounded swatches and non-overlapping 11px labels."""
+        cur_x = float(x)
+        for col, lbl in items:
+            self.rect(cur_x, y - 6.8, 10.0, 6.0, col, rx=3.0)
+            self.text(cur_x + 15.0, y, lbl, 11.0, self.c["ink2"])
+            w = max(self.rd.text_width(lbl, 11.0, 400), len(lbl) * 11.0 * 0.62)
+            cur_x += 15.0 + w + gap
+        return cur_x - gap
+
     def kpi_strip(self, x, y, w, h, items, col_widths=None):
         """Single seamless hairline KPI strip with vertical dividers (no neon stripes)."""
         self.card(x, y, w, h, rx=12.0)
@@ -204,7 +214,7 @@ class _ChartSvg:
 def build_vs_transformer(theme: str, rd=None) -> str:
     """Build minimalist monograph Kora vs Standard Transformer figure across all three arenas."""
     rd = _get_rd(rd)
-    W, H = 1040, 932
+    W, H = 1040, 954
     t0_rx = rd.V27_LADDER["T0"]
     v30_48, v30_90 = rd.V30_REP["V30E"]
     t0_g4 = rd.SUMMARY["T0"]
@@ -238,10 +248,20 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(
         28,
         64,
-        f"Three separate controlled arenas: 19.66M tok (1 GiB v4.0), "
-        f"{rd.V30_META['tokens_total'] / 1e6:.2f}M tok (RX v3.0-E), and {t0_g4['tokens'] / 1e6:.1f}M tok (G4 Blackwell).",
+        "Compare only within each arena (different token budgets produce different raw BPB scales).",
         12.5,
         c["ink2"],
+    )
+    s.legend_strip(
+        28,
+        86,
+        (
+            (c["series"]["T0"], "Transformer baseline"),
+            (blue, "Kora milestone / Joint-MTP lead"),
+            (green, "Best Kora / No-MTP lead"),
+            (amber, "Early v2.5 milestone"),
+        ),
+        gap=18.0,
     )
 
     # Top 5-metric unified hairline KPI strip
@@ -267,7 +287,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         {
             "value": f"{MINUS}57.5%",
             "label": "Live 4K KV Cache (v4.0)",
-            "subs": (f"48.0 \u2192 20.4 MiB ({MINUS}74.4% 12L)",),
+            "subs": (f"48.0 \u2192 20.4 MiB ({MINUS}74% 12L)",),
             "accent": c["ink"],
         },
         {
@@ -277,19 +297,19 @@ def build_vs_transformer(theme: str, rd=None) -> str:
             "accent": c["ink"],
         },
     ]
-    s.kpi_strip(28, 80, 984, 86, kpi_items, col_widths=(202, 202, 200, 190, 190))
+    s.kpi_strip(28, 102, 984, 86, kpi_items, col_widths=(194, 194, 194, 202, 200))
 
     # ======================================================================
     # Top Full-Width Band: Latest 1 GiB Unique Arena (Kora v4.0 Hybrid-Loop)
     # ======================================================================
-    tx, ty, tw, th = 28, 182, 984, 220
+    tx, ty, tw, th = 28, 204, 984, 220
     s.card(tx, ty, tw, th)
     s.card_header(
         tx,
         ty,
         tw,
-        "Latest: Kora v4.0 Hybrid-Loop vs Standard Transformer (1 GiB Unique)",
-        "19.66M tok \u00b7 2-seed \u00b7 RX 7900 XTX Vulkan",
+        "Arena 1 \u00b7 19.7M tok (1 GiB probe): Kora v4.0 Hybrid-Loop vs Transformer",
+        "2-seed \u00b7 RX 7900 XTX Vulkan",
         meta_fill=green,
     )
 
@@ -299,7 +319,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(tx + vlw - 88, ty + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
     s.text(tx + vlw - 18, ty + 60, "vs Base", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
-    vg0, vg1 = tx + 196, tx + 336
+    vg0, vg1 = tx + 218, tx + 338
     sx_v4 = _lin(1.23, 1.56, vg0, vg1)
     vg_top, vg_bot = ty + 68, ty + 182
     for gv in (1.25, 1.35, 1.45, 1.55):
@@ -339,10 +359,10 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         ("Code", 1.01947, 1.41578, green, True),
         ("Held-Out Wiki OOD", 1.63503, 2.08660, green, True),
         ("Overall Mix (2-seed)", 1.25953, 1.51950, green, True),
-        ("Cosmopedia", 1.14503, 1.34867, blue, False),
-        ("English Web", 1.46922, 1.69100, blue, False),
+        ("Cosmopedia", 1.14503, 1.34867, green, False),
+        ("English Web", 1.46922, 1.69100, green, False),
     )
-    vbx0, vbw_max = vrx + 158, 172
+    vbx0, vbw_max = vrx + 166, 164
     for i, (dlabel, v_val, base_val, col, emph) in enumerate(v4_doms):
         y = ty + 81 + i * 22.5
         pct = rd.change(v_val, base_val)
@@ -366,9 +386,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     # ======================================================================
     # Bottom-Left Panel: 65.83M RX 7900 XTX Evolution to Kora v3.0-E
     # ======================================================================
-    lx, ly, lw, lh = 28, 418, 484, 476
+    lx, ly, lw, lh = 28, 440, 484, 476
     s.card(lx, ly, lw, lh)
-    s.card_header(lx, ly, lw, "65.83M Tokens \u00b7 Evolution to Kora v3.0-E", "RX 7900 XTX")
+    s.card_header(lx, ly, lw, "Arena 2 \u00b7 65.8M tok (RX 7900 XTX)", "Evolution to v3.0-E")
 
     s.text(lx + 18, ly + 60, "Milestone", 11.0, c["ink3"], weight=600, mono=True)
     s.text(lx + lw - 92, ly + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
@@ -450,9 +470,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     # ======================================================================
     # Bottom-Right Panel: 131.8M G4 Blackwell Scaling Ladder & Domain Gains
     # ======================================================================
-    rx, ry_p, rw, rh = 528, 418, 484, 476
+    rx, ry_p, rw, rh = 528, 440, 484, 476
     s.card(rx, ry_p, rw, rh)
-    s.card_header(rx, ry_p, rw, "131.8M Tokens \u00b7 60.31M Active & Domains", "G4 Blackwell")
+    s.card_header(rx, ry_p, rw, "Arena 3 \u00b7 131.8M tok (G4 Blackwell)", "60.31M Active")
 
     # Upper sub-block: 5-step architecture ladder
     s.text(rx + 18, ry_p + 59, "Milestone", 11.0, c["ink3"], weight=600, mono=True)
@@ -461,14 +481,14 @@ def build_vs_transformer(theme: str, rd=None) -> str:
 
     rg0, rg1 = rx + 190, rx + 334
     sx_r = _lin(0.920, 1.046, rg0, rg1)
-    rg_top, rg_bot = ry_p + 68, ry_p + 206
+    rg_top, rg_bot = ry_p + 68, ry_p + 202
     for gv in (0.93, 0.98, 1.03):
         gx = sx_r(gv)
         s.line(gx, rg_top, gx, rg_bot, c["hair"], sw=1.0)
-        s.text(gx, rg_bot + 14, f"{gv:.2f}", 11.0, c["ink3"], anchor="middle", mono=True)
+        s.text(gx, rg_bot + 13, f"{gv:.2f}", 11.0, c["ink3"], anchor="middle", mono=True)
     x_ref_r = sx_r(t0_g4["mix"])
     e1_idx = rd.ORDER.index("E1")
-    s.rect(rx + 10, ry_p + 83 + e1_idx * 28 - 12, rw - 20, 24, c["blue_fill"], stroke=blue, sw=1.0, rx=6.0, stroke_opacity=0.45)
+    s.rect(rx + 10, ry_p + 81 + e1_idx * 27 - 12, rw - 20, 24, c["blue_fill"], stroke=blue, sw=1.0, rx=6.0, stroke_opacity=0.45)
     s.line(x_ref_r, rg_top, x_ref_r, rg_bot, c["axis"], sw=1.25)
 
     g4_labels = {
@@ -476,7 +496,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         for k in rd.ORDER
     }
     for i, k in enumerate(rd.ORDER):
-        y = ry_p + 83 + i * 28
+        y = ry_p + 81 + i * 27
         v = rd.SUMMARY[k]["mix"]
         col = c["series"][k]
         is_best = k == "E1"
@@ -506,9 +526,10 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         )
 
     # Hairline separator before lower domain sub-block
-    s.line(rx + 16, ry_p + 230, rx + rw - 16, ry_p + 230, c["hair"], sw=1.0)
-    s.text(rx + 18, ry_p + 250, "Domain gains vs Transformer", 12.5, c["ink"], weight=600)
-    s.text(rx + rw - 18, ry_p + 250, "best BPB \u00b7 \u0394%", 11.0, c["ink3"], anchor="end", mono=True)
+    s.line(rx + 16, ry_p + 225, rx + rw - 16, ry_p + 225, c["hair"], sw=1.0)
+    s.text(rx + 18, ry_p + 244, "Domain gains vs Transformer", 12.5, c["ink"], weight=600)
+    s.text(rx + rw - 18, ry_p + 244, "best BPB \u00b7 \u0394%", 11.0, c["ink3"], anchor="end", mono=True)
+    s.legend_strip(rx + 18, ry_p + 261, ((blue, "Joint-MTP best"), (green, "No-MTP best")), gap=16.0)
 
     dom_specs = (
         ("mix", "Overall Mix"),
@@ -520,7 +541,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
     bx0, bw_max = rx + 132, 198
     for i, (dkey, dlabel) in enumerate(dom_specs):
-        y = ry_p + 273 + i * 23.5
+        y = ry_p + 280 + i * 22.0
         p_e1 = rd.change(e1_g4[dkey], t0_g4[dkey])
         p_e4 = rd.change(e4_g4[dkey], t0_g4[dkey])
         nomtp_wins = p_e4 < p_e1
@@ -557,7 +578,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(
         28,
         H - 18,
-        "Three separate controlled arenas: 19.66M 1 GiB Burn Vulkan, 65.83M RX 7900 XTX, and 131.8M G4 Blackwell. Do not compare raw BPB across token budgets.",
+        "Three controlled arenas: 19.7M (1 GiB Burn Vulkan), 65.8M (RX 7900 XTX), 131.8M (G4 Blackwell) \u2014 do not compare raw BPB across arenas.",
         11.0,
         c["ink3"],
     )
@@ -572,7 +593,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
 def build_v30_benchmarks(theme: str, rd=None) -> str:
     """Build minimalist monograph Kora v3.0 two-seed replication, synergy, domains & engines figure."""
     rd = _get_rd(rd)
-    W, H = 1040, 804
+    W, H = 1040, 826
     v30_48, v30_90 = rd.V30_REP["V30E"]
     v27_48, v27_90 = rd.V30_REP["V27"]
     v5_48, v5_90 = rd.V30_REP["V5"]
@@ -620,6 +641,18 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
         12.5,
         c["ink2"],
     )
+    s.legend_strip(
+        28,
+        86,
+        (
+            (c["neutral"], "v2.7 / Pass 2 baseline"),
+            (blue, "Intermediate / sub-domain"),
+            (green, "Kora v3.0-E winner / key"),
+            (amber, "Partial ablation / LAMBADA"),
+            (red, "Additive sum (no synergy)"),
+        ),
+        gap=14.0,
+    )
 
     # Top 4-column unified hairline KPI strip
     kpi_items = [
@@ -661,12 +694,12 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
             "val_size": 20.0,
         },
     ]
-    s.kpi_strip(28, 80, 984, 98, kpi_items)
+    s.kpi_strip(28, 102, 984, 98, kpi_items)
 
     # ======================================================================
     # Panel A (Top-Left): Two-Seed Independent Replication
     # ======================================================================
-    pa_x, pa_y, pa_w, pa_h = 28, 194, 484, 286
+    pa_x, pa_y, pa_w, pa_h = 28, 216, 484, 286
     s.card(pa_x, pa_y, pa_w, pa_h)
     s.card_header(pa_x, pa_y, pa_w, "Two-Seed Replication (256 MiB)", "103.8M / A56.6M")
 
@@ -721,7 +754,7 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel B (Top-Right): Super-Additive Synergy & Structural Cure
     # ======================================================================
-    pb_x, pb_y, pb_w, pb_h = 528, 194, 484, 286
+    pb_x, pb_y, pb_w, pb_h = 528, 216, 484, 286
     s.card(pb_x, pb_y, pb_w, pb_h)
     s.card_header(pb_x, pb_y, pb_w, "Super-Additive Synergy & Cure", "seed 4829 factorial")
 
@@ -780,16 +813,17 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel C (Bottom-Left): Pooled Two-Seed Domain Gains
     # ======================================================================
-    pc_x, pc_y, pc_w, pc_h = 28, 496, 484, 268
+    pc_x, pc_y, pc_w, pc_h = 28, 518, 484, 268
     s.card(pc_x, pc_y, pc_w, pc_h)
     s.card_header(pc_x, pc_y, pc_w, "Pooled Two-Seed Domain Gains", "v3.0-E vs v2.7 \u00b7 p = 1.000", meta_fill=green)
+    s.legend_strip(pc_x + 18, pc_y + 57, ((green, "Headline OOD / Rare / Mix"), (blue, "In-domain components")), gap=14.0)
 
-    s.text(pc_x + 18, pc_y + 60, "Domain", 11.0, c["ink3"], weight=600, mono=True)
-    s.text(pc_x + pc_w - 18, pc_y + 60, "\u0394BPB (2-seed pool)", 11.0, green, weight=600, anchor="end", mono=True)
+    s.text(pc_x + 18, pc_y + 76, "Domain", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(pc_x + pc_w - 18, pc_y + 76, "\u0394BPB (2-seed pool)", 11.0, green, weight=600, anchor="end", mono=True)
 
     cx0, cx1 = pc_x + 158, pc_x + pc_w - 118
     sx_c = _lin(-0.0088, 0.0, cx0, cx1)
-    gc_top, gc_bot = pc_y + 70, pc_y + 224
+    gc_top, gc_bot = pc_y + 84, pc_y + 224
     for gv in (-0.008, -0.006, -0.004, -0.002, 0.0):
         gx = sx_c(gv)
         s.line(gx, gc_top, gx, gc_bot, c["axis"] if gv == 0.0 else c["hair"], sw=1.25 if gv == 0.0 else 1.0)
@@ -808,9 +842,9 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
         ("Cosmopedia", rd.V30_DOMAINS["cosmo"], blue, False),
     )
     for i, (dlbl, dval, col, emph) in enumerate(dom_rows):
-        ymid = pc_y + 84 + i * 25
+        ymid = pc_y + 97 + i * 22.0
         if dlbl.startswith("Mix"):
-            s.rect(pc_x + 10, ymid - 11, pc_w - 20, 22, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.5)
+            s.rect(pc_x + 10, ymid - 10, pc_w - 20, 20, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.5)
         s.text(pc_x + 18, ymid + 4, dlbl, 11.5, green if emph else c["ink"], weight=700 if emph else 500)
         x_end = sx_c(dval)
         s.rect(x_end, ymid - 4.5, max(6.0, cx1 - x_end), 9, col, rx=4.0)
@@ -819,7 +853,7 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel D (Bottom-Right): Local GPU & Native CPU Engines
     # ======================================================================
-    pd_x, pd_y, pd_w, pd_h = 528, 496, 484, 268
+    pd_x, pd_y, pd_w, pd_h = 528, 518, 484, 268
     s.card(pd_x, pd_y, pd_w, pd_h)
     s.card_header(pd_x, pd_y, pd_w, "Local GPU & Native CPU Engines", "0 Python \u00b7 0 GPU inference")
 
@@ -906,7 +940,7 @@ def build_v30_benchmarks(theme: str, rd=None) -> str:
 def build_v27_benchmarks(theme: str, rd=None) -> str:
     """Build minimalist monograph Kora v2.7 ladder, learning curves, lifts & GPU engines figure."""
     rd = _get_rd(rd)
-    W, H = 1040, 780
+    W, H = 1040, 802
     m25, m27 = rd.V27_METRICS["V25"], rd.V27_METRICS["V27"]
     t0, v2 = rd.V27_LADDER["T0"], rd.V27_LADDER["V2"]
     v25, v26, v27 = rd.V27_LADDER["V25"], rd.V27_LADDER["V26"], rd.V27_LADDER["V27"]
@@ -934,6 +968,17 @@ def build_v27_benchmarks(theme: str, rd=None) -> str:
         f"RX 7900 XTX \u00b7 ROCm Pass 2 & Pass 3 \u00b7 seed {rd.V27_META['seed']}",
         12.5,
         c["ink2"],
+    )
+    s.legend_strip(
+        28,
+        86,
+        (
+            (c["series"]["T0"], "Baseline"),
+            (amber, "Kora v2.5"),
+            (blue, "Kora v2.6 / G4"),
+            (green, "Kora v2.7 champion & top lifts"),
+        ),
+        gap=18.0,
     )
 
     # Top 4-column unified hairline KPI strip
@@ -966,12 +1011,12 @@ def build_v27_benchmarks(theme: str, rd=None) -> str:
             "val_size": 19.0,
         },
     ]
-    s.kpi_strip(28, 80, 984, 86, kpi_items)
+    s.kpi_strip(28, 102, 984, 86, kpi_items)
 
     # ======================================================================
     # Panel A (Top-Left): RX Validation Mix BPB Ladder
     # ======================================================================
-    tl_x, tl_y, tl_w, tl_h = 28, 182, 484, 286
+    tl_x, tl_y, tl_w, tl_h = 28, 204, 484, 286
     s.card(tl_x, tl_y, tl_w, tl_h)
     s.card_header(tl_x, tl_y, tl_w, "RX Validation Mix BPB", "lower is better")
 
@@ -1018,7 +1063,7 @@ def build_v27_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel B (Top-Right): Validation BPB Learning Curves
     # ======================================================================
-    tr_x, tr_y, tr_w, tr_h = 528, 182, 484, 286
+    tr_x, tr_y, tr_w, tr_h = 528, 204, 484, 286
     s.card(tr_x, tr_y, tr_w, tr_h)
     s.card_header(tr_x, tr_y, tr_w, "Validation BPB Learning Curves", "steps 537 \u2192 5,368")
 
@@ -1083,7 +1128,7 @@ def build_v27_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel C (Bottom-Left): v2.7 vs RX v2.5 Domain Lifts
     # ======================================================================
-    bl_x, bl_y, bl_w, bl_h = 28, 484, 484, 256
+    bl_x, bl_y, bl_w, bl_h = 28, 506, 484, 256
     s.card(bl_x, bl_y, bl_w, bl_h)
     s.card_header(bl_x, bl_y, bl_w, "v2.7 vs RX v2.5", "bar = relative %, number = \u0394BPB")
 
@@ -1123,7 +1168,7 @@ def build_v27_benchmarks(theme: str, rd=None) -> str:
     # ======================================================================
     # Panel D (Bottom-Right): BF16 Training Tests
     # ======================================================================
-    br_x, br_y, br_w, br_h = 528, 484, 484, 256
+    br_x, br_y, br_w, br_h = 528, 506, 484, 256
     s.card(br_x, br_y, br_w, br_h)
     s.card_header(br_x, br_y, br_w, "BF16 Training Tests", "different models & timings")
 

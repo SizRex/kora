@@ -1,251 +1,263 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="932" viewBox="0 0 1040 932" role="img" aria-labelledby="vs-t vs-d">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="954" viewBox="0 0 1040 954" role="img" aria-labelledby="vs-t vs-d">
 <title id="vs-t">Kora vs Standard Transformer</title>
 <desc id="vs-d">Minimalist monograph comparison of Kora against a Standard Transformer across three separate controlled arenas: top band shows the latest 1 GiB unique Burn/CubeCL Vulkan two-seed arena (19.66M tokens on RX 7900 XTX) where Kora v4.0 Hybrid-Loop reaches 1.2595 vs 1.5195 Mix BPB (-17.11 percent, Code -28.0 percent, OOD Wiki -21.6 percent, 57.5 percent smaller 4K KV cache); bottom-left shows the 65.83M-token RX 7900 XTX evolution from Transformer (1.1066) to Kora v3.0-E (0.9765, -11.75 percent); bottom-right shows the 131.8M-token G4 Blackwell matched 60.31M-active ladder from 1.0377 to 0.9338 (-10.01 percent) and six evaluation domains.</desc>
 <defs>
 <style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.m{font-family:'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;font-variant-numeric:tabular-nums}.n{font-variant-numeric:tabular-nums}</style>
 </defs>
-<rect x="0" y="0" width="1040" height="932" fill="#FFFFFF"/>
+<rect x="0" y="0" width="1040" height="954" fill="#FFFFFF"/>
 <text x="28" y="42" font-size="21.5" fill="#1F2328" font-weight="700">Kora vs Standard Transformer</text>
 <rect x="860.01" y="24" width="151.99" height="22" rx="11" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
 <text x="936.01" y="38.8" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="middle" class="m">LOWER BPB IS BETTER</text>
-<text x="28" y="64" font-size="12.5" fill="#424A53">Three separate controlled arenas: 19.66M tok (1 GiB v4.0), 65.83M tok (RX v3.0-E), and 131.8M tok (G4 Blackwell).</text>
-<rect x="28" y="80" width="984" height="86" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
-<text x="44" y="112" font-size="20.5" fill="#0c7450" font-weight="700" class="m">−17.11%</text>
-<text x="44" y="133" font-size="12" fill="#1F2328" font-weight="600">Kora v4.0 vs Transf.</text>
-<text x="44" y="151" font-size="11" fill="#4e5e70" class="n">1.5195 → 1.2595 · 1 GiB RX</text>
-<line x1="230" y1="94" x2="230" y2="152" stroke="#E6EAEF" stroke-width="1"/>
-<text x="246" y="112" font-size="20.5" fill="#0c7450" font-weight="700" class="m">−11.75%</text>
-<text x="246" y="133" font-size="12" fill="#1F2328" font-weight="600">Kora v3.0-E vs Transf.</text>
-<text x="246" y="151" font-size="11" fill="#4e5e70" class="n">1.1066 → 0.9765 · 65.83M RX</text>
-<line x1="432" y1="94" x2="432" y2="152" stroke="#E6EAEF" stroke-width="1"/>
-<text x="448" y="112" font-size="20.5" fill="#185fa4" font-weight="700" class="m">−10.01%</text>
-<text x="448" y="133" font-size="12" fill="#1F2328" font-weight="600">Kora v2.0 vs Transf.</text>
-<text x="448" y="151" font-size="11" fill="#4e5e70" class="n">1.0377 → 0.9338 · 131.8M G4</text>
-<line x1="632" y1="94" x2="632" y2="152" stroke="#E6EAEF" stroke-width="1"/>
-<text x="648" y="112" font-size="20.5" fill="#1F2328" font-weight="700" class="m">−57.5%</text>
-<text x="648" y="133" font-size="12" fill="#1F2328" font-weight="600">Live 4K KV Cache (v4.0)</text>
-<text x="648" y="151" font-size="11" fill="#4e5e70" class="n">48.0 → 20.4 MiB (−74.4% 12L)</text>
-<line x1="822" y1="94" x2="822" y2="152" stroke="#E6EAEF" stroke-width="1"/>
-<text x="838" y="112" font-size="20.5" fill="#1F2328" font-weight="700" class="m">−13.4%</text>
-<text x="838" y="133" font-size="12" fill="#1F2328" font-weight="600">Active FLOPs / tok</text>
-<text x="838" y="151" font-size="11" fill="#4e5e70" class="n">138.4M → 119.9M · 0 cost v3.0</text>
-<rect x="28" y="182" width="984" height="220" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
-<text x="46" y="209" font-size="14" fill="#1F2328" font-weight="600">Latest: Kora v4.0 Hybrid-Loop vs Standard Transformer (1 GiB Unique)</text>
-<text x="994" y="208" font-size="11" fill="#0c7450" font-weight="500" text-anchor="end" class="m">19.66M tok · 2-seed · RX 7900 XTX Vulkan</text>
-<line x1="44" y1="222" x2="996" y2="222" stroke="#E6EAEF" stroke-width="1"/>
-<text x="46" y="242" font-size="11" fill="#4e5e70" font-weight="600" class="m">Model (10.1M Dense vs 13.6M Active)</text>
-<text x="424" y="242" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
-<text x="494" y="242" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
-<line x1="232.48" y1="250" x2="232.48" y2="364" stroke="#E6EAEF" stroke-width="1"/>
-<text x="232.48" y="380" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.25</text>
-<line x1="274.91" y1="250" x2="274.91" y2="364" stroke="#E6EAEF" stroke-width="1"/>
-<text x="274.91" y="380" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.35</text>
-<line x1="317.33" y1="250" x2="317.33" y2="364" stroke="#E6EAEF" stroke-width="1"/>
-<text x="317.33" y="380" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.45</text>
-<line x1="359.76" y1="250" x2="359.76" y2="364" stroke="#E6EAEF" stroke-width="1"/>
-<text x="359.76" y="380" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.55</text>
-<rect x="38" y="332" width="464" height="26" rx="6" fill="#EFF7F3" stroke="#1A754E" stroke-width="1" stroke-opacity="0.55"/>
-<line x1="346.82" y1="250" x2="346.82" y2="364" stroke="#D0D7DE" stroke-width="1.25"/>
-<text x="46" y="268" font-size="11.5" fill="#1F2328">Standard Transformer (12L)</text>
-<circle cx="346.82" cy="264" r="5.7" fill="#F6F8FA"/>
-<circle cx="346.82" cy="264" r="3.9" fill="#57606A"/>
-<text x="424" y="268" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.5195</text>
-<text x="494" y="268" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">base</text>
-<text x="46" y="295" font-size="11.5" fill="#424A53">Kora v3.0 V_Stack (12L)</text>
-<line x1="238.3" y1="291" x2="346.82" y2="291" stroke="#2563A8" stroke-width="1.5"/>
-<circle cx="238.3" cy="291" r="5.7" fill="#F6F8FA"/>
-<circle cx="238.3" cy="291" r="3.9" fill="#2563A8"/>
-<text x="424" y="295" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.2637</text>
-<text x="494" y="295" font-size="11.5" fill="#185fa4" font-weight="500" text-anchor="end" class="m">−16.83%</text>
-<text x="46" y="322" font-size="11.5" fill="#424A53">Kora v4.0 Hybrid (12L)</text>
-<line x1="238.04" y1="318" x2="346.82" y2="318" stroke="#2563A8" stroke-width="1.5"/>
-<circle cx="238.04" cy="318" r="5.7" fill="#F6F8FA"/>
-<circle cx="238.04" cy="318" r="3.9" fill="#2563A8"/>
-<text x="424" y="322" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.2631</text>
-<text x="494" y="322" font-size="11.5" fill="#185fa4" font-weight="500" text-anchor="end" class="m">−16.87%</text>
-<text x="46" y="349" font-size="11.5" fill="#0c7450" font-weight="700">Kora v4.0 Hybrid-Loop (18L)</text>
-<line x1="236.53" y1="345" x2="346.82" y2="345" stroke="#1A754E" stroke-width="2"/>
-<circle cx="236.53" cy="345" r="6.2" fill="#EFF7F3"/>
-<circle cx="236.53" cy="345" r="4.4" fill="#1A754E"/>
-<text x="424" y="349" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">1.2595</text>
-<text x="494" y="349" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−17.11%</text>
-<line x1="528" y1="234" x2="528" y2="388" stroke="#E6EAEF" stroke-width="1"/>
-<text x="546" y="242" font-size="11" fill="#4e5e70" font-weight="600" class="m">v4.0 Hybrid-Loop vs Transformer</text>
-<text x="994" y="242" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">v4.0 BPB · Δ%</text>
-<text x="546" y="266.5" font-size="11.2" fill="#0c7450" font-weight="600">Code</text>
-<rect x="686" y="259" width="172" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="686" y="259" width="160.49" height="8" rx="4" fill="#1A754E"/>
-<text x="932" y="266.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.0195</text>
-<text x="994" y="266.5" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−28.0%</text>
-<text x="546" y="289" font-size="11.2" fill="#0c7450" font-weight="600">Held-Out Wiki OOD</text>
-<rect x="686" y="281.5" width="172" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="686" y="281.5" width="124.08" height="8" rx="4" fill="#1A754E"/>
-<text x="932" y="289" font-size="11" fill="#424A53" text-anchor="end" class="m">1.6350</text>
-<text x="994" y="289" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−21.6%</text>
-<text x="546" y="311.5" font-size="11.2" fill="#0c7450" font-weight="600">Overall Mix (2-seed)</text>
-<rect x="686" y="304" width="172" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="686" y="304" width="98.09" height="8" rx="4" fill="#1A754E"/>
-<text x="932" y="311.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.2595</text>
-<text x="994" y="311.5" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−17.1%</text>
-<text x="546" y="334" font-size="11.2" fill="#1F2328">Cosmopedia</text>
-<rect x="686" y="326.5" width="172" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="686" y="326.5" width="86.57" height="8" rx="4" fill="#2563A8"/>
-<text x="932" y="334" font-size="11" fill="#424A53" text-anchor="end" class="m">1.1450</text>
-<text x="994" y="334" font-size="11.2" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−15.1%</text>
-<text x="546" y="356.5" font-size="11.2" fill="#1F2328">English Web</text>
-<rect x="686" y="349" width="172" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="686" y="349" width="75.19" height="8" rx="4" fill="#2563A8"/>
-<text x="932" y="356.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.4692</text>
-<text x="994" y="356.5" font-size="11.2" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−13.1%</text>
-<line x1="544" y1="368" x2="996" y2="368" stroke="#E6EAEF" stroke-width="1"/>
-<text x="546" y="388" font-size="11" fill="#0c7450" font-weight="600" class="m">Sweeps v3.0 12/12 (−0.0105 OOD Wiki) · 20.41 MiB 4K KV (−57.5%)</text>
-<rect x="28" y="418" width="484" height="476" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
-<text x="46" y="445" font-size="14" fill="#1F2328" font-weight="600">65.83M Tokens · Evolution to Kora v3.0-E</text>
-<text x="494" y="444" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">RX 7900 XTX</text>
-<line x1="44" y1="458" x2="496" y2="458" stroke="#E6EAEF" stroke-width="1"/>
-<text x="46" y="478" font-size="11" fill="#4e5e70" font-weight="600" class="m">Milestone</text>
-<text x="420" y="478" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
-<text x="494" y="478" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
-<line x1="206" y1="490" x2="206" y2="774" stroke="#E6EAEF" stroke-width="1"/>
-<text x="206" y="790" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.95</text>
-<line x1="253.59" y1="490" x2="253.59" y2="774" stroke="#E6EAEF" stroke-width="1"/>
-<text x="253.59" y="790" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.00</text>
-<line x1="301.18" y1="490" x2="301.18" y2="774" stroke="#E6EAEF" stroke-width="1"/>
-<text x="301.18" y="790" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.05</text>
-<line x1="348.77" y1="490" x2="348.77" y2="774" stroke="#E6EAEF" stroke-width="1"/>
-<text x="348.77" y="790" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.10</text>
-<rect x="38" y="710" width="464" height="58" rx="8" fill="#EFF7F3" stroke="#1A754E" stroke-width="1" stroke-opacity="0.55"/>
-<line x1="355.03" y1="490" x2="355.03" y2="774" stroke="#D0D7DE" stroke-width="1.25"/>
-<text x="46" y="510" font-size="12" fill="#1F2328">Standard Transformer</text>
-<circle cx="355.03" cy="506" r="6.1" fill="#F6F8FA"/>
-<circle cx="355.03" cy="506" r="4.3" fill="#57606A"/>
-<text x="420" y="510" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.1066</text>
-<text x="494" y="510" font-size="11.5" fill="#4e5e70" text-anchor="end" class="m">base</text>
-<text x="46" y="545" font-size="12" fill="#424A53">+ Kora optimizer</text>
-<line x1="303.09" y1="541" x2="355.03" y2="541" stroke="#8AAEDB" stroke-width="1.7"/>
-<circle cx="303.09" cy="541" r="6.1" fill="#F6F8FA"/>
-<circle cx="303.09" cy="541" r="4.3" fill="#8AAEDB"/>
-<text x="420" y="545" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.0520</text>
-<text x="494" y="545" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−4.93%</text>
-<text x="46" y="580" font-size="12" fill="#424A53">Frozen Kora v2.0</text>
-<line x1="249.87" y1="576" x2="355.03" y2="576" stroke="#5689C6" stroke-width="1.7"/>
-<circle cx="249.87" cy="576" r="6.1" fill="#F6F8FA"/>
-<circle cx="249.87" cy="576" r="4.3" fill="#5689C6"/>
-<text x="420" y="580" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9961</text>
-<text x="494" y="580" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−9.98%</text>
-<text x="46" y="615" font-size="12" fill="#424A53">Kora v2.5</text>
-<line x1="244.51" y1="611" x2="355.03" y2="611" stroke="#954713" stroke-width="1.7"/>
-<circle cx="244.51" cy="611" r="6.1" fill="#F6F8FA"/>
-<circle cx="244.51" cy="611" r="4.3" fill="#954713"/>
-<text x="420" y="615" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9905</text>
-<text x="494" y="615" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−10.49%</text>
-<text x="46" y="650" font-size="12" fill="#424A53">Kora v2.6</text>
-<line x1="240.65" y1="646" x2="355.03" y2="646" stroke="#2563A8" stroke-width="1.7"/>
-<circle cx="240.65" cy="646" r="6.1" fill="#F6F8FA"/>
-<circle cx="240.65" cy="646" r="4.3" fill="#2563A8"/>
-<text x="420" y="650" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9864</text>
-<text x="494" y="650" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−10.86%</text>
-<text x="46" y="685" font-size="12" fill="#1F2328" font-weight="600">Kora v2.7</text>
-<line x1="233.24" y1="681" x2="355.03" y2="681" stroke="#1A754E" stroke-width="1.7"/>
-<circle cx="233.24" cy="681" r="6.1" fill="#F6F8FA"/>
-<circle cx="233.24" cy="681" r="4.3" fill="#1A754E"/>
-<text x="420" y="685" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.9786</text>
-<text x="494" y="685" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−11.56%</text>
-<text x="46" y="733" font-size="11.5" fill="#0c7450" font-weight="600">Kora v3.0-E · s4829</text>
-<line x1="232.63" y1="729" x2="355.03" y2="729" stroke="#1A754E" stroke-width="1.5" stroke-dasharray="3 2.5"/>
-<circle cx="232.63" cy="729" r="5.9" fill="#EFF7F3"/>
-<circle cx="232.63" cy="729" r="4.1" fill="#EFF7F3" stroke="#1A754E" stroke-width="1.7"/>
-<text x="420" y="733" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.9780</text>
-<text x="494" y="733" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−11.62%</text>
-<text x="46" y="756" font-size="12" fill="#0c7450" font-weight="700">Kora v3.0-E · s9059</text>
-<line x1="231.25" y1="752" x2="355.03" y2="752" stroke="#1A754E" stroke-width="2.1"/>
-<circle cx="231.25" cy="752" r="6.6" fill="#EFF7F3"/>
-<circle cx="231.25" cy="752" r="4.8" fill="#1A754E"/>
-<text x="420" y="756" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">0.9765</text>
-<text x="494" y="756" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−11.75%</text>
-<line x1="44" y1="806" x2="496" y2="806" stroke="#E6EAEF" stroke-width="1"/>
-<text x="46" y="830" font-size="12" fill="#0c7450" font-weight="600">2-seed pooled vs v2.7: −0.00352 BPB (p = 1.000)</text>
-<text x="46" y="852" font-size="11" fill="#424A53" class="m">OOD Wiki −0.00807 (114/124 docs) · 0 inference cost</text>
-<text x="46" y="873" font-size="11" fill="#4e5e70" class="n">56.64M active / 103.8M stored · seeds 4829 &amp; 9059</text>
-<rect x="528" y="418" width="484" height="476" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
-<text x="546" y="445" font-size="14" fill="#1F2328" font-weight="600">131.8M Tokens · 60.31M Active &amp; Domains</text>
-<text x="994" y="444" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">G4 Blackwell</text>
-<line x1="544" y1="458" x2="996" y2="458" stroke="#E6EAEF" stroke-width="1"/>
-<text x="546" y="477" font-size="11" fill="#4e5e70" font-weight="600" class="m">Milestone</text>
-<text x="920" y="477" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
-<text x="994" y="477" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
-<line x1="729.43" y1="486" x2="729.43" y2="624" stroke="#E6EAEF" stroke-width="1"/>
-<text x="729.43" y="638" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.93</text>
-<line x1="786.57" y1="486" x2="786.57" y2="624" stroke="#E6EAEF" stroke-width="1"/>
-<text x="786.57" y="638" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.98</text>
-<line x1="843.71" y1="486" x2="843.71" y2="624" stroke="#E6EAEF" stroke-width="1"/>
-<text x="843.71" y="638" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.03</text>
-<rect x="538" y="573" width="464" height="24" rx="6" fill="#F2F6FC" stroke="#2563A8" stroke-width="1" stroke-opacity="0.45"/>
-<line x1="852.53" y1="486" x2="852.53" y2="624" stroke="#D0D7DE" stroke-width="1.25"/>
-<text x="546" y="505" font-size="11.5" fill="#1F2328">Standard Transformer</text>
-<circle cx="852.53" cy="501" r="5.7" fill="#F6F8FA"/>
-<circle cx="852.53" cy="501" r="3.9" fill="#57606A"/>
-<text x="920" y="505" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.0377</text>
-<text x="994" y="505" font-size="11.5" fill="#4e5e70" text-anchor="end" class="m">base</text>
-<text x="546" y="533" font-size="11.5" fill="#424A53">Kora Dense (v2.3)</text>
-<line x1="786.53" y1="529" x2="852.53" y2="529" stroke="#8AAEDB" stroke-width="1.5"/>
-<circle cx="786.53" cy="529" r="5.7" fill="#F6F8FA"/>
-<circle cx="786.53" cy="529" r="3.9" fill="#8AAEDB"/>
-<text x="920" y="533" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9800</text>
-<text x="994" y="533" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−5.57%</text>
-<text x="546" y="561" font-size="11.5" fill="#424A53">Kora Dense + FastWeight</text>
-<line x1="753.66" y1="557" x2="852.53" y2="557" stroke="#5689C6" stroke-width="1.5"/>
-<circle cx="753.66" cy="557" r="5.7" fill="#F6F8FA"/>
-<circle cx="753.66" cy="557" r="3.9" fill="#5689C6"/>
-<text x="920" y="561" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9512</text>
-<text x="994" y="561" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−8.34%</text>
-<text x="546" y="589" font-size="11.5" fill="#185fa4" font-weight="600">Kora v2.0 Sparse MoE</text>
-<line x1="733.83" y1="585" x2="852.53" y2="585" stroke="#2563A8" stroke-width="1.8"/>
-<circle cx="733.83" cy="585" r="6.1" fill="#F2F6FC"/>
-<circle cx="733.83" cy="585" r="4.3" fill="#2563A8"/>
-<text x="920" y="589" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">0.9338</text>
-<text x="994" y="589" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−10.01%</text>
-<text x="546" y="617" font-size="11.5" fill="#0c7450" font-weight="600">No-MTP / KoraFlash</text>
-<line x1="735.12" y1="613" x2="852.53" y2="613" stroke="#1A754E" stroke-width="1.5" stroke-dasharray="4 2.5"/>
-<circle cx="735.12" cy="613" r="5.7" fill="#F6F8FA"/>
-<circle cx="735.12" cy="613" r="3.9" fill="#1A754E"/>
-<text x="920" y="617" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9350</text>
-<text x="994" y="617" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−9.90%</text>
-<line x1="544" y1="648" x2="996" y2="648" stroke="#E6EAEF" stroke-width="1"/>
-<text x="546" y="668" font-size="12.5" fill="#1F2328" font-weight="600">Domain gains vs Transformer</text>
-<text x="994" y="668" font-size="11" fill="#4e5e70" text-anchor="end" class="m">best BPB · Δ%</text>
-<text x="546" y="694.5" font-size="11.5" fill="#1F2328" font-weight="600">Overall Mix</text>
-<rect x="660" y="687" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="687" width="79.27" height="8" rx="4" fill="#2563A8"/>
-<text x="930" y="694.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.9338</text>
-<text x="994" y="694.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−10.0%</text>
-<text x="546" y="718" font-size="11.5" fill="#1F2328">Code</text>
-<rect x="660" y="710.5" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="710.5" width="106.65" height="8" rx="4" fill="#2563A8"/>
-<text x="930" y="718" font-size="11" fill="#424A53" text-anchor="end" class="m">0.6730</text>
-<text x="994" y="718" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−13.5%</text>
-<text x="546" y="741.5" font-size="11.5" fill="#1F2328">Held-Out Wiki</text>
-<rect x="660" y="734" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="734" width="69.39" height="8" rx="4" fill="#1A754E"/>
-<text x="930" y="741.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.3988</text>
-<text x="994" y="741.5" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−8.8%</text>
-<text x="546" y="765" font-size="11.5" fill="#1F2328" font-weight="600">Repeat-Rare</text>
-<rect x="660" y="757.5" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="757.5" width="177.17" height="8" rx="4" fill="#2563A8"/>
-<text x="930" y="765" font-size="11" fill="#424A53" text-anchor="end" class="m">0.6482</text>
-<text x="994" y="765" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−22.4%</text>
-<text x="546" y="788.5" font-size="11.5" fill="#1F2328" font-weight="600">HumanEval</text>
-<rect x="660" y="781" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="781" width="126.54" height="8" rx="4" fill="#2563A8"/>
-<text x="930" y="788.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.7673</text>
-<text x="994" y="788.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−16.0%</text>
-<text x="546" y="812" font-size="11.5" fill="#1F2328">MBPP</text>
-<rect x="660" y="804.5" width="198" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="660" y="804.5" width="97.24" height="8" rx="4" fill="#1A754E"/>
-<text x="930" y="812" font-size="11" fill="#424A53" text-anchor="end" class="m">1.1058</text>
-<text x="994" y="812" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−12.3%</text>
-<line x1="544" y1="830" x2="996" y2="830" stroke="#E6EAEF" stroke-width="1"/>
-<text x="546" y="852" font-size="11.5" fill="#0c7450" font-weight="600">No-MTP leads Wiki 1.3988 · MBPP 1.1058 · ARC 39.8%</text>
-<text x="546" y="873" font-size="11" fill="#4e5e70" class="n">60.31M active with MTP (56.64M without) · 107.5M stored MoE</text>
-<text x="28" y="914" font-size="11" fill="#4e5e70">Three separate controlled arenas: 19.66M 1 GiB Burn Vulkan, 65.83M RX 7900 XTX, and 131.8M G4 Blackwell. Do not compare raw BPB across token budgets.</text>
+<text x="28" y="64" font-size="12.5" fill="#424A53">Compare only within each arena (different token budgets produce different raw BPB scales).</text>
+<rect x="28" y="79.2" width="10" height="6" rx="3" fill="#57606A"/>
+<text x="43" y="86" font-size="11" fill="#424A53">Transformer baseline</text>
+<rect x="197.4" y="79.2" width="10" height="6" rx="3" fill="#2563A8"/>
+<text x="212.4" y="86" font-size="11" fill="#424A53">Kora milestone / Joint-MTP lead</text>
+<rect x="441.82" y="79.2" width="10" height="6" rx="3" fill="#1A754E"/>
+<text x="456.82" y="86" font-size="11" fill="#424A53">Best Kora / No-MTP lead</text>
+<rect x="631.68" y="79.2" width="10" height="6" rx="3" fill="#954713"/>
+<text x="646.68" y="86" font-size="11" fill="#424A53">Early v2.5 milestone</text>
+<rect x="28" y="102" width="984" height="86" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="44" y="134" font-size="20.5" fill="#0c7450" font-weight="700" class="m">−17.11%</text>
+<text x="44" y="155" font-size="12" fill="#1F2328" font-weight="600">Kora v4.0 vs Transf.</text>
+<text x="44" y="173" font-size="11" fill="#4e5e70" class="n">1.5195 → 1.2595 · 1 GiB RX</text>
+<line x1="222" y1="116" x2="222" y2="174" stroke="#E6EAEF" stroke-width="1"/>
+<text x="238" y="134" font-size="20.5" fill="#0c7450" font-weight="700" class="m">−11.75%</text>
+<text x="238" y="155" font-size="12" fill="#1F2328" font-weight="600">Kora v3.0-E vs Transf.</text>
+<text x="238" y="173" font-size="11" fill="#4e5e70" class="n">1.1066 → 0.9765 · 65.83M RX</text>
+<line x1="416" y1="116" x2="416" y2="174" stroke="#E6EAEF" stroke-width="1"/>
+<text x="432" y="134" font-size="20.5" fill="#185fa4" font-weight="700" class="m">−10.01%</text>
+<text x="432" y="155" font-size="12" fill="#1F2328" font-weight="600">Kora v2.0 vs Transf.</text>
+<text x="432" y="173" font-size="11" fill="#4e5e70" class="n">1.0377 → 0.9338 · 131.8M G4</text>
+<line x1="610" y1="116" x2="610" y2="174" stroke="#E6EAEF" stroke-width="1"/>
+<text x="626" y="134" font-size="20.5" fill="#1F2328" font-weight="700" class="m">−57.5%</text>
+<text x="626" y="155" font-size="12" fill="#1F2328" font-weight="600">Live 4K KV Cache (v4.0)</text>
+<text x="626" y="173" font-size="11" fill="#4e5e70" class="n">48.0 → 20.4 MiB (−74% 12L)</text>
+<line x1="812" y1="116" x2="812" y2="174" stroke="#E6EAEF" stroke-width="1"/>
+<text x="828" y="134" font-size="20.5" fill="#1F2328" font-weight="700" class="m">−13.4%</text>
+<text x="828" y="155" font-size="12" fill="#1F2328" font-weight="600">Active FLOPs / tok</text>
+<text x="828" y="173" font-size="11" fill="#4e5e70" class="n">138.4M → 119.9M · 0 cost v3.0</text>
+<rect x="28" y="204" width="984" height="220" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="46" y="231" font-size="14" fill="#1F2328" font-weight="600">Arena 1 · 19.7M tok (1 GiB probe): Kora v4.0 Hybrid-Loop vs Transformer</text>
+<text x="994" y="230" font-size="11" fill="#0c7450" font-weight="500" text-anchor="end" class="m">2-seed · RX 7900 XTX Vulkan</text>
+<line x1="44" y1="244" x2="996" y2="244" stroke="#E6EAEF" stroke-width="1"/>
+<text x="46" y="264" font-size="11" fill="#4e5e70" font-weight="600" class="m">Model (10.1M Dense vs 13.6M Active)</text>
+<text x="424" y="264" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
+<text x="494" y="264" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
+<line x1="253.27" y1="272" x2="253.27" y2="386" stroke="#E6EAEF" stroke-width="1"/>
+<text x="253.27" y="402" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.25</text>
+<line x1="289.64" y1="272" x2="289.64" y2="386" stroke="#E6EAEF" stroke-width="1"/>
+<text x="289.64" y="402" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.35</text>
+<line x1="326" y1="272" x2="326" y2="386" stroke="#E6EAEF" stroke-width="1"/>
+<text x="326" y="402" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.45</text>
+<line x1="362.36" y1="272" x2="362.36" y2="386" stroke="#E6EAEF" stroke-width="1"/>
+<text x="362.36" y="402" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.55</text>
+<rect x="38" y="354" width="464" height="26" rx="6" fill="#EFF7F3" stroke="#1A754E" stroke-width="1" stroke-opacity="0.55"/>
+<line x1="351.27" y1="272" x2="351.27" y2="386" stroke="#D0D7DE" stroke-width="1.25"/>
+<text x="46" y="290" font-size="11.5" fill="#1F2328">Standard Transformer (12L)</text>
+<circle cx="351.27" cy="286" r="5.7" fill="#F6F8FA"/>
+<circle cx="351.27" cy="286" r="3.9" fill="#57606A"/>
+<text x="424" y="290" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.5195</text>
+<text x="494" y="290" font-size="11.5" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">base</text>
+<text x="46" y="317" font-size="11.5" fill="#424A53">Kora v3.0 V_Stack (12L)</text>
+<line x1="258.26" y1="313" x2="351.27" y2="313" stroke="#2563A8" stroke-width="1.5"/>
+<circle cx="258.26" cy="313" r="5.7" fill="#F6F8FA"/>
+<circle cx="258.26" cy="313" r="3.9" fill="#2563A8"/>
+<text x="424" y="317" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.2637</text>
+<text x="494" y="317" font-size="11.5" fill="#185fa4" font-weight="500" text-anchor="end" class="m">−16.83%</text>
+<text x="46" y="344" font-size="11.5" fill="#424A53">Kora v4.0 Hybrid (12L)</text>
+<line x1="258.04" y1="340" x2="351.27" y2="340" stroke="#2563A8" stroke-width="1.5"/>
+<circle cx="258.04" cy="340" r="5.7" fill="#F6F8FA"/>
+<circle cx="258.04" cy="340" r="3.9" fill="#2563A8"/>
+<text x="424" y="344" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.2631</text>
+<text x="494" y="344" font-size="11.5" fill="#185fa4" font-weight="500" text-anchor="end" class="m">−16.87%</text>
+<text x="46" y="371" font-size="11.5" fill="#0c7450" font-weight="700">Kora v4.0 Hybrid-Loop (18L)</text>
+<line x1="256.74" y1="367" x2="351.27" y2="367" stroke="#1A754E" stroke-width="2"/>
+<circle cx="256.74" cy="367" r="6.2" fill="#EFF7F3"/>
+<circle cx="256.74" cy="367" r="4.4" fill="#1A754E"/>
+<text x="424" y="371" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">1.2595</text>
+<text x="494" y="371" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−17.11%</text>
+<line x1="528" y1="256" x2="528" y2="410" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="264" font-size="11" fill="#4e5e70" font-weight="600" class="m">v4.0 Hybrid-Loop vs Transformer</text>
+<text x="994" y="264" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">v4.0 BPB · Δ%</text>
+<text x="546" y="288.5" font-size="11.2" fill="#0c7450" font-weight="600">Code</text>
+<rect x="694" y="281" width="164" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="694" y="281" width="153.02" height="8" rx="4" fill="#1A754E"/>
+<text x="932" y="288.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.0195</text>
+<text x="994" y="288.5" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−28.0%</text>
+<text x="546" y="311" font-size="11.2" fill="#0c7450" font-weight="600">Held-Out Wiki OOD</text>
+<rect x="694" y="303.5" width="164" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="694" y="303.5" width="118.31" height="8" rx="4" fill="#1A754E"/>
+<text x="932" y="311" font-size="11" fill="#424A53" text-anchor="end" class="m">1.6350</text>
+<text x="994" y="311" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−21.6%</text>
+<text x="546" y="333.5" font-size="11.2" fill="#0c7450" font-weight="600">Overall Mix (2-seed)</text>
+<rect x="694" y="326" width="164" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="694" y="326" width="93.53" height="8" rx="4" fill="#1A754E"/>
+<text x="932" y="333.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.2595</text>
+<text x="994" y="333.5" font-size="11.2" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−17.1%</text>
+<text x="546" y="356" font-size="11.2" fill="#1F2328">Cosmopedia</text>
+<rect x="694" y="348.5" width="164" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="694" y="348.5" width="82.54" height="8" rx="4" fill="#1A754E"/>
+<text x="932" y="356" font-size="11" fill="#424A53" text-anchor="end" class="m">1.1450</text>
+<text x="994" y="356" font-size="11.2" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−15.1%</text>
+<text x="546" y="378.5" font-size="11.2" fill="#1F2328">English Web</text>
+<rect x="694" y="371" width="164" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="694" y="371" width="71.7" height="8" rx="4" fill="#1A754E"/>
+<text x="932" y="378.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.4692</text>
+<text x="994" y="378.5" font-size="11.2" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−13.1%</text>
+<line x1="544" y1="390" x2="996" y2="390" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="410" font-size="11" fill="#0c7450" font-weight="600" class="m">Sweeps v3.0 12/12 (−0.0105 OOD Wiki) · 20.41 MiB 4K KV (−57.5%)</text>
+<rect x="28" y="440" width="484" height="476" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="46" y="467" font-size="14" fill="#1F2328" font-weight="600">Arena 2 · 65.8M tok (RX 7900 XTX)</text>
+<text x="494" y="466" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">Evolution to v3.0-E</text>
+<line x1="44" y1="480" x2="496" y2="480" stroke="#E6EAEF" stroke-width="1"/>
+<text x="46" y="500" font-size="11" fill="#4e5e70" font-weight="600" class="m">Milestone</text>
+<text x="420" y="500" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
+<text x="494" y="500" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
+<line x1="206" y1="512" x2="206" y2="796" stroke="#E6EAEF" stroke-width="1"/>
+<text x="206" y="812" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.95</text>
+<line x1="253.59" y1="512" x2="253.59" y2="796" stroke="#E6EAEF" stroke-width="1"/>
+<text x="253.59" y="812" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.00</text>
+<line x1="301.18" y1="512" x2="301.18" y2="796" stroke="#E6EAEF" stroke-width="1"/>
+<text x="301.18" y="812" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.05</text>
+<line x1="348.77" y1="512" x2="348.77" y2="796" stroke="#E6EAEF" stroke-width="1"/>
+<text x="348.77" y="812" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.10</text>
+<rect x="38" y="732" width="464" height="58" rx="8" fill="#EFF7F3" stroke="#1A754E" stroke-width="1" stroke-opacity="0.55"/>
+<line x1="355.03" y1="512" x2="355.03" y2="796" stroke="#D0D7DE" stroke-width="1.25"/>
+<text x="46" y="532" font-size="12" fill="#1F2328">Standard Transformer</text>
+<circle cx="355.03" cy="528" r="6.1" fill="#F6F8FA"/>
+<circle cx="355.03" cy="528" r="4.3" fill="#57606A"/>
+<text x="420" y="532" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.1066</text>
+<text x="494" y="532" font-size="11.5" fill="#4e5e70" text-anchor="end" class="m">base</text>
+<text x="46" y="567" font-size="12" fill="#424A53">+ Kora optimizer</text>
+<line x1="303.09" y1="563" x2="355.03" y2="563" stroke="#8AAEDB" stroke-width="1.7"/>
+<circle cx="303.09" cy="563" r="6.1" fill="#F6F8FA"/>
+<circle cx="303.09" cy="563" r="4.3" fill="#8AAEDB"/>
+<text x="420" y="567" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.0520</text>
+<text x="494" y="567" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−4.93%</text>
+<text x="46" y="602" font-size="12" fill="#424A53">Frozen Kora v2.0</text>
+<line x1="249.87" y1="598" x2="355.03" y2="598" stroke="#5689C6" stroke-width="1.7"/>
+<circle cx="249.87" cy="598" r="6.1" fill="#F6F8FA"/>
+<circle cx="249.87" cy="598" r="4.3" fill="#5689C6"/>
+<text x="420" y="602" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9961</text>
+<text x="494" y="602" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−9.98%</text>
+<text x="46" y="637" font-size="12" fill="#424A53">Kora v2.5</text>
+<line x1="244.51" y1="633" x2="355.03" y2="633" stroke="#954713" stroke-width="1.7"/>
+<circle cx="244.51" cy="633" r="6.1" fill="#F6F8FA"/>
+<circle cx="244.51" cy="633" r="4.3" fill="#954713"/>
+<text x="420" y="637" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9905</text>
+<text x="494" y="637" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−10.49%</text>
+<text x="46" y="672" font-size="12" fill="#424A53">Kora v2.6</text>
+<line x1="240.65" y1="668" x2="355.03" y2="668" stroke="#2563A8" stroke-width="1.7"/>
+<circle cx="240.65" cy="668" r="6.1" fill="#F6F8FA"/>
+<circle cx="240.65" cy="668" r="4.3" fill="#2563A8"/>
+<text x="420" y="672" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9864</text>
+<text x="494" y="672" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−10.86%</text>
+<text x="46" y="707" font-size="12" fill="#1F2328" font-weight="600">Kora v2.7</text>
+<line x1="233.24" y1="703" x2="355.03" y2="703" stroke="#1A754E" stroke-width="1.7"/>
+<circle cx="233.24" cy="703" r="6.1" fill="#F6F8FA"/>
+<circle cx="233.24" cy="703" r="4.3" fill="#1A754E"/>
+<text x="420" y="707" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.9786</text>
+<text x="494" y="707" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−11.56%</text>
+<text x="46" y="755" font-size="11.5" fill="#0c7450" font-weight="600">Kora v3.0-E · s4829</text>
+<line x1="232.63" y1="751" x2="355.03" y2="751" stroke="#1A754E" stroke-width="1.5" stroke-dasharray="3 2.5"/>
+<circle cx="232.63" cy="751" r="5.9" fill="#EFF7F3"/>
+<circle cx="232.63" cy="751" r="4.1" fill="#EFF7F3" stroke="#1A754E" stroke-width="1.7"/>
+<text x="420" y="755" font-size="11.5" fill="#1F2328" font-weight="600" text-anchor="end" class="m">0.9780</text>
+<text x="494" y="755" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−11.62%</text>
+<text x="46" y="778" font-size="12" fill="#0c7450" font-weight="700">Kora v3.0-E · s9059</text>
+<line x1="231.25" y1="774" x2="355.03" y2="774" stroke="#1A754E" stroke-width="2.1"/>
+<circle cx="231.25" cy="774" r="6.6" fill="#EFF7F3"/>
+<circle cx="231.25" cy="774" r="4.8" fill="#1A754E"/>
+<text x="420" y="778" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">0.9765</text>
+<text x="494" y="778" font-size="11.5" fill="#0c7450" font-weight="700" text-anchor="end" class="m">−11.75%</text>
+<line x1="44" y1="828" x2="496" y2="828" stroke="#E6EAEF" stroke-width="1"/>
+<text x="46" y="852" font-size="12" fill="#0c7450" font-weight="600">2-seed pooled vs v2.7: −0.00352 BPB (p = 1.000)</text>
+<text x="46" y="874" font-size="11" fill="#424A53" class="m">OOD Wiki −0.00807 (114/124 docs) · 0 inference cost</text>
+<text x="46" y="895" font-size="11" fill="#4e5e70" class="n">56.64M active / 103.8M stored · seeds 4829 &amp; 9059</text>
+<rect x="528" y="440" width="484" height="476" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
+<text x="546" y="467" font-size="14" fill="#1F2328" font-weight="600">Arena 3 · 131.8M tok (G4 Blackwell)</text>
+<text x="994" y="466" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">60.31M Active</text>
+<line x1="544" y1="480" x2="996" y2="480" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="499" font-size="11" fill="#4e5e70" font-weight="600" class="m">Milestone</text>
+<text x="920" y="499" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">Mix BPB</text>
+<text x="994" y="499" font-size="11" fill="#4e5e70" font-weight="600" text-anchor="end" class="m">vs Base</text>
+<line x1="729.43" y1="508" x2="729.43" y2="642" stroke="#E6EAEF" stroke-width="1"/>
+<text x="729.43" y="655" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.93</text>
+<line x1="786.57" y1="508" x2="786.57" y2="642" stroke="#E6EAEF" stroke-width="1"/>
+<text x="786.57" y="655" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">0.98</text>
+<line x1="843.71" y1="508" x2="843.71" y2="642" stroke="#E6EAEF" stroke-width="1"/>
+<text x="843.71" y="655" font-size="11" fill="#4e5e70" text-anchor="middle" class="m">1.03</text>
+<rect x="538" y="590" width="464" height="24" rx="6" fill="#F2F6FC" stroke="#2563A8" stroke-width="1" stroke-opacity="0.45"/>
+<line x1="852.53" y1="508" x2="852.53" y2="642" stroke="#D0D7DE" stroke-width="1.25"/>
+<text x="546" y="525" font-size="11.5" fill="#1F2328">Standard Transformer</text>
+<circle cx="852.53" cy="521" r="5.7" fill="#F6F8FA"/>
+<circle cx="852.53" cy="521" r="3.9" fill="#57606A"/>
+<text x="920" y="525" font-size="11.5" fill="#424A53" text-anchor="end" class="m">1.0377</text>
+<text x="994" y="525" font-size="11.5" fill="#4e5e70" text-anchor="end" class="m">base</text>
+<text x="546" y="552" font-size="11.5" fill="#424A53">Kora Dense (v2.3)</text>
+<line x1="786.53" y1="548" x2="852.53" y2="548" stroke="#8AAEDB" stroke-width="1.5"/>
+<circle cx="786.53" cy="548" r="5.7" fill="#F6F8FA"/>
+<circle cx="786.53" cy="548" r="3.9" fill="#8AAEDB"/>
+<text x="920" y="552" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9800</text>
+<text x="994" y="552" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−5.57%</text>
+<text x="546" y="579" font-size="11.5" fill="#424A53">Kora Dense + FastWeight</text>
+<line x1="753.66" y1="575" x2="852.53" y2="575" stroke="#5689C6" stroke-width="1.5"/>
+<circle cx="753.66" cy="575" r="5.7" fill="#F6F8FA"/>
+<circle cx="753.66" cy="575" r="3.9" fill="#5689C6"/>
+<text x="920" y="579" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9512</text>
+<text x="994" y="579" font-size="11.5" fill="#424A53" text-anchor="end" class="m">−8.34%</text>
+<text x="546" y="606" font-size="11.5" fill="#185fa4" font-weight="600">Kora v2.0 Sparse MoE</text>
+<line x1="733.83" y1="602" x2="852.53" y2="602" stroke="#2563A8" stroke-width="1.8"/>
+<circle cx="733.83" cy="602" r="6.1" fill="#F2F6FC"/>
+<circle cx="733.83" cy="602" r="4.3" fill="#2563A8"/>
+<text x="920" y="606" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">0.9338</text>
+<text x="994" y="606" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−10.01%</text>
+<text x="546" y="633" font-size="11.5" fill="#0c7450" font-weight="600">No-MTP / KoraFlash</text>
+<line x1="735.12" y1="629" x2="852.53" y2="629" stroke="#1A754E" stroke-width="1.5" stroke-dasharray="4 2.5"/>
+<circle cx="735.12" cy="629" r="5.7" fill="#F6F8FA"/>
+<circle cx="735.12" cy="629" r="3.9" fill="#1A754E"/>
+<text x="920" y="633" font-size="11.5" fill="#424A53" text-anchor="end" class="m">0.9350</text>
+<text x="994" y="633" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−9.90%</text>
+<line x1="544" y1="665" x2="996" y2="665" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="684" font-size="12.5" fill="#1F2328" font-weight="600">Domain gains vs Transformer</text>
+<text x="994" y="684" font-size="11" fill="#4e5e70" text-anchor="end" class="m">best BPB · Δ%</text>
+<rect x="546" y="694.2" width="10" height="6" rx="3" fill="#2563A8"/>
+<text x="561" y="701" font-size="11" fill="#424A53">Joint-MTP best</text>
+<rect x="672.48" y="694.2" width="10" height="6" rx="3" fill="#1A754E"/>
+<text x="687.48" y="701" font-size="11" fill="#424A53">No-MTP best</text>
+<text x="546" y="723.5" font-size="11.5" fill="#1F2328" font-weight="600">Overall Mix</text>
+<rect x="660" y="716" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="716" width="79.27" height="8" rx="4" fill="#2563A8"/>
+<text x="930" y="723.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.9338</text>
+<text x="994" y="723.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−10.0%</text>
+<text x="546" y="745.5" font-size="11.5" fill="#1F2328">Code</text>
+<rect x="660" y="738" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="738" width="106.65" height="8" rx="4" fill="#2563A8"/>
+<text x="930" y="745.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.6730</text>
+<text x="994" y="745.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−13.5%</text>
+<text x="546" y="767.5" font-size="11.5" fill="#1F2328">Held-Out Wiki</text>
+<rect x="660" y="760" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="760" width="69.39" height="8" rx="4" fill="#1A754E"/>
+<text x="930" y="767.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.3988</text>
+<text x="994" y="767.5" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−8.8%</text>
+<text x="546" y="789.5" font-size="11.5" fill="#1F2328" font-weight="600">Repeat-Rare</text>
+<rect x="660" y="782" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="782" width="177.17" height="8" rx="4" fill="#2563A8"/>
+<text x="930" y="789.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.6482</text>
+<text x="994" y="789.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−22.4%</text>
+<text x="546" y="811.5" font-size="11.5" fill="#1F2328" font-weight="600">HumanEval</text>
+<rect x="660" y="804" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="804" width="126.54" height="8" rx="4" fill="#2563A8"/>
+<text x="930" y="811.5" font-size="11" fill="#424A53" text-anchor="end" class="m">0.7673</text>
+<text x="994" y="811.5" font-size="11.5" fill="#185fa4" font-weight="600" text-anchor="end" class="m">−16.0%</text>
+<text x="546" y="833.5" font-size="11.5" fill="#1F2328">MBPP</text>
+<rect x="660" y="826" width="198" height="8" rx="4" fill="#E6EAEF"/>
+<rect x="660" y="826" width="97.24" height="8" rx="4" fill="#1A754E"/>
+<text x="930" y="833.5" font-size="11" fill="#424A53" text-anchor="end" class="m">1.1058</text>
+<text x="994" y="833.5" font-size="11.5" fill="#0c7450" font-weight="600" text-anchor="end" class="m">−12.3%</text>
+<line x1="544" y1="852" x2="996" y2="852" stroke="#E6EAEF" stroke-width="1"/>
+<text x="546" y="874" font-size="11.5" fill="#0c7450" font-weight="600">No-MTP leads Wiki 1.3988 · MBPP 1.1058 · ARC 39.8%</text>
+<text x="546" y="895" font-size="11" fill="#4e5e70" class="n">60.31M active with MTP (56.64M without) · 107.5M stored MoE</text>
+<text x="28" y="936" font-size="11" fill="#4e5e70">Three controlled arenas: 19.7M (1 GiB Burn Vulkan), 65.8M (RX 7900 XTX), 131.8M (G4 Blackwell) — do not compare raw BPB across arenas.</text>
 </svg>
