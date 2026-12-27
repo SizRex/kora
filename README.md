@@ -36,7 +36,7 @@ These separate G4 experiments share a tokenizer, packed example order, 131,761,1
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_vs_transformer_dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/kora_vs_transformer_light.svg">
-  <img alt="Kora vs a standard Transformer across two controlled arenas: RX 7900 XTX 65.83M-token evolution from Transformer 1.1066 through Kora v3.0-E 0.9765 (-11.75%, two-seed verified, zero inference cost) and G4 Blackwell 131.8M-token ladder from 1.0377 to 0.9338 (-10.01%)" src="docs/diagrams/kora_vs_transformer_light.svg">
+  <img alt="Kora vs a standard Transformer across three controlled arenas: 1 GiB unique Burn/CubeCL Vulkan two-seed arena with Kora v4.0 Hybrid-Loop at 1.2595 vs 1.5195 (-17.11%, -57.5% 4K KV), RX 7900 XTX 65.83M-token evolution to Kora v3.0-E 0.9765 (-11.75%), and G4 Blackwell 131.8M-token ladder from 1.0377 to 0.9338 (-10.01%)" src="docs/diagrams/kora_vs_transformer_light.svg">
 </picture>
 
 | Model (131.8M tokens) | Params, active / total | Mix BPB ↓ | vs Transformer | Code BPB ↓ | Held-out Wiki BPB ↓ | Repeat-Rare BPB ↓ | ARC-Easy ↑ |

@@ -202,9 +202,9 @@ class _ChartSvg:
 
 
 def build_vs_transformer(theme: str, rd=None) -> str:
-    """Build minimalist monograph Kora vs Standard Transformer figure across both arenas."""
+    """Build minimalist monograph Kora vs Standard Transformer figure across all three arenas."""
     rd = _get_rd(rd)
-    W, H = 1040, 718
+    W, H = 1040, 932
     t0_rx = rd.V27_LADDER["T0"]
     v30_48, v30_90 = rd.V30_REP["V30E"]
     t0_g4 = rd.SUMMARY["T0"]
@@ -212,12 +212,21 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     e4_g4 = rd.SUMMARY["E4"]
     w_won, w_tot = rd.V30_DOMAINS["wiki_wins"]
 
+    # Verified 1 GiB unique Burn/CubeCL Vulkan 2-seed records (benchmarks/kora_rs_burn_v40_report/comparison.md)
+    v4_dense_mix = 1.519499
+    v4_v30_mix = 0.5 * (1.263903 + 1.263519)
+    v4_hyb_mix = 0.5 * (1.261908 + 1.264300)
+    v4_loop_mix = 0.5 * (1.259680 + 1.259371)
+
     title = "Kora vs Standard Transformer"
     desc = (
-        "Minimalist side-by-side monograph comparison of Kora against a matched Standard Transformer across "
-        "two separate controlled arenas: 65.83M tokens on RX 7900 XTX tracking the full evolution from "
-        "Standard Transformer (1.1066 BPB) to Kora v3.0-E (0.9765 BPB, -11.75 percent), and 131.8M tokens "
-        "on G4 Blackwell tracking 60.31M-active scaling and six evaluation domains."
+        "Minimalist monograph comparison of Kora against a Standard Transformer across three separate "
+        "controlled arenas: top band shows the latest 1 GiB unique Burn/CubeCL Vulkan two-seed arena "
+        "(19.66M tokens on RX 7900 XTX) where Kora v4.0 Hybrid-Loop reaches 1.2595 vs 1.5195 Mix BPB "
+        "(-17.11 percent, Code -28.0 percent, OOD Wiki -21.6 percent, 57.5 percent smaller 4K KV cache); "
+        "bottom-left shows the 65.83M-token RX 7900 XTX evolution from Transformer (1.1066) to Kora v3.0-E "
+        "(0.9765, -11.75 percent); bottom-right shows the 131.8M-token G4 Blackwell matched 60.31M-active "
+        "ladder from 1.0377 to 0.9338 (-10.01 percent) and six evaluation domains."
     )
     s = _ChartSvg("vs", W, H, theme, rd, title, desc)
     c = s.c
@@ -229,14 +238,20 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(
         28,
         64,
-        f"Two separate controlled arenas: {rd.V30_META['tokens_total'] / 1e6:.2f}M tokens (RX 7900 XTX) "
-        f"and {t0_g4['tokens'] / 1e6:.1f}M tokens (G4 Blackwell).",
+        f"Three separate controlled arenas: 19.66M tok (1 GiB v4.0), "
+        f"{rd.V30_META['tokens_total'] / 1e6:.2f}M tok (RX v3.0-E), and {t0_g4['tokens'] / 1e6:.1f}M tok (G4 Blackwell).",
         12.5,
         c["ink2"],
     )
 
     # Top 5-metric unified hairline KPI strip
     kpi_items = [
+        {
+            "value": f"{rd.signed(rd.change(v4_loop_mix, v4_dense_mix), 2)}%",
+            "label": "Kora v4.0 vs Transf.",
+            "subs": (f"{v4_dense_mix:.4f} \u2192 {v4_loop_mix:.4f} \u00b7 1 GiB RX",),
+            "accent": green,
+        },
         {
             "value": f"{rd.signed(rd.change(v30_90, t0_rx), 2)}%",
             "label": "Kora v3.0-E vs Transf.",
@@ -250,15 +265,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
             "accent": blue,
         },
         {
-            "value": f"{rd.signed(rd.change(e1_g4['rare'], t0_g4['rare']), 1)}%",
-            "label": "Repeat-Rare BPB",
-            "subs": (f"{t0_g4['rare']:.4f} \u2192 {e1_g4['rare']:.4f} \u00b7 131.8M",),
-            "accent": c["ink"],
-        },
-        {
-            "value": f"{rd.signed(rd.change(e1_g4['human'], t0_g4['human']), 1)}%",
-            "label": "HumanEval BPB",
-            "subs": (f"{t0_g4['human']:.4f} \u2192 {e1_g4['human']:.4f} \u00b7 131.8M",),
+            "value": f"{MINUS}57.5%",
+            "label": "Live 4K KV Cache (v4.0)",
+            "subs": (f"48.0 \u2192 20.4 MiB ({MINUS}74.4% 12L)",),
             "accent": c["ink"],
         },
         {
@@ -268,12 +277,96 @@ def build_vs_transformer(theme: str, rd=None) -> str:
             "accent": c["ink"],
         },
     ]
-    s.kpi_strip(28, 80, 984, 86, kpi_items, col_widths=(208, 206, 186, 186, 198))
+    s.kpi_strip(28, 80, 984, 86, kpi_items, col_widths=(202, 202, 200, 190, 190))
 
     # ======================================================================
-    # Left Panel: 65.83M RX 7900 XTX Evolution to Kora v3.0-E
+    # Top Full-Width Band: Latest 1 GiB Unique Arena (Kora v4.0 Hybrid-Loop)
     # ======================================================================
-    lx, ly, lw, lh = 28, 182, 484, 486
+    tx, ty, tw, th = 28, 182, 984, 220
+    s.card(tx, ty, tw, th)
+    s.card_header(
+        tx,
+        ty,
+        tw,
+        "Latest: Kora v4.0 Hybrid-Loop vs Standard Transformer (1 GiB Unique)",
+        "19.66M tok \u00b7 2-seed \u00b7 RX 7900 XTX Vulkan",
+        meta_fill=green,
+    )
+
+    # Left half: Lollipop progression (x = 28..512)
+    vlw = 484
+    s.text(tx + 18, ty + 60, "Model (10.1M Dense vs 13.6M Active)", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(tx + vlw - 88, ty + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
+    s.text(tx + vlw - 18, ty + 60, "vs Base", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
+
+    vg0, vg1 = tx + 196, tx + 336
+    sx_v4 = _lin(1.23, 1.56, vg0, vg1)
+    vg_top, vg_bot = ty + 68, ty + 182
+    for gv in (1.25, 1.35, 1.45, 1.55):
+        gx = sx_v4(gv)
+        s.line(gx, vg_top, gx, vg_bot, c["hair"], sw=1.0)
+        s.text(gx, vg_bot + 16, f"{gv:.2f}", 11.0, c["ink3"], anchor="middle", mono=True)
+    x_ref_v4 = sx_v4(v4_dense_mix)
+
+    # Highlight v4.0 Hybrid-Loop champion row before reference line
+    s.rect(tx + 10, ty + 150, vlw - 20, 26, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.55)
+    s.line(x_ref_v4, vg_top, x_ref_v4, vg_bot, c["axis"], sw=1.25)
+
+    v4_rows = (
+        ("Standard Transformer (12L)", v4_dense_mix, "base", c["series"]["T0"], False, c["panel"]),
+        ("Kora v3.0 V_Stack (12L)", v4_v30_mix, f"{rd.signed(rd.change(v4_v30_mix, v4_dense_mix), 2)}%", blue, False, c["panel"]),
+        ("Kora v4.0 Hybrid (12L)", v4_hyb_mix, f"{rd.signed(rd.change(v4_hyb_mix, v4_dense_mix), 2)}%", blue, False, c["panel"]),
+        ("Kora v4.0 Hybrid-Loop (18L)", v4_loop_mix, f"{rd.signed(rd.change(v4_loop_mix, v4_dense_mix), 2)}%", green, True, c["green_fill"]),
+    )
+    for i, (lbl, val, pct, col, is_champ, surf) in enumerate(v4_rows):
+        ry = ty + 82 + i * 27
+        s.text(tx + 18, ry + 4, lbl, 11.5, green if is_champ else (c["ink"] if i == 0 else c["ink2"]), weight=700 if is_champ else 400)
+        if i > 0:
+            s.line(sx_v4(val), ry, x_ref_v4, ry, col, sw=2.0 if is_champ else 1.5)
+        s.ringed_dot(sx_v4(val), ry, col, surf, r=4.4 if is_champ else 3.9)
+        s.text(tx + vlw - 88, ry + 4, f"{val:.4f}", 11.5, green if is_champ else c["ink2"], weight=700 if is_champ else 400, anchor="end", mono=True)
+        s.text(tx + vlw - 18, ry + 4, pct, 11.5, green if is_champ else (c["ink3"] if i == 0 else blue), weight=700 if is_champ else 500, anchor="end", mono=True)
+
+    # Vertical hairline divider between left & right halves of top band
+    s.line(tx + 500, ty + 52, tx + 500, ty + th - 14, c["hair"], sw=1.0)
+
+    # Right half: Domain gains of Kora v4.0 Hybrid-Loop vs Standard Transformer (x = 528..1012)
+    vrx, vrw = 528, 484
+    s.text(vrx + 18, ty + 60, "v4.0 Hybrid-Loop vs Transformer", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(vrx + vrw - 18, ty + 60, "v4.0 BPB \u00b7 \u0394%", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
+
+    v4_doms = (
+        ("Code", 1.01947, 1.41578, green, True),
+        ("Held-Out Wiki OOD", 1.63503, 2.08660, green, True),
+        ("Overall Mix (2-seed)", 1.25953, 1.51950, green, True),
+        ("Cosmopedia", 1.14503, 1.34867, blue, False),
+        ("English Web", 1.46922, 1.69100, blue, False),
+    )
+    vbx0, vbw_max = vrx + 158, 172
+    for i, (dlabel, v_val, base_val, col, emph) in enumerate(v4_doms):
+        y = ty + 81 + i * 22.5
+        pct = rd.change(v_val, base_val)
+        s.text(vrx + 18, y + 3.5, dlabel, 11.2, green if emph else c["ink"], weight=600 if emph else 400)
+        s.rect(vbx0, y - 4, vbw_max, 8, c["hair"], rx=4.0)
+        s.rect(vbx0, y - 4, max(8.0, vbw_max * min(1.0, abs(pct) / 30.0)), 8, col, rx=4.0)
+        s.text(vrx + vrw - 80, y + 3.5, f"{v_val:.4f}", 11.0, c["ink2"], anchor="end", mono=True)
+        s.text(vrx + vrw - 18, y + 3.5, f"{rd.signed(pct, 1)}%", 11.2, col, weight=700 if emph else 600, anchor="end", mono=True)
+
+    s.line(vrx + 16, ty + 186, vrx + vrw - 16, ty + 186, c["hair"], sw=1.0)
+    s.text(
+        vrx + 18,
+        ty + 206,
+        f"Sweeps v3.0 12/12 ({MINUS}0.0105 OOD Wiki) \u00b7 20.41 MiB 4K KV ({MINUS}57.5%)",
+        11.0,
+        green,
+        weight=600,
+        mono=True,
+    )
+
+    # ======================================================================
+    # Bottom-Left Panel: 65.83M RX 7900 XTX Evolution to Kora v3.0-E
+    # ======================================================================
+    lx, ly, lw, lh = 28, 418, 484, 476
     s.card(lx, ly, lw, lh)
     s.card_header(lx, ly, lw, "65.83M Tokens \u00b7 Evolution to Kora v3.0-E", "RX 7900 XTX")
 
@@ -283,7 +376,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
 
     gx0, gx1 = lx + 178, lx + 336
     sx_l = _lin(0.950, 1.116, gx0, gx1)
-    g_top, g_bot = ly + 72, ly + 362
+    g_top, g_bot = ly + 72, ly + 356
     for gv in (0.95, 1.00, 1.05, 1.10):
         gx = sx_l(gv)
         s.line(gx, g_top, gx, g_bot, c["hair"], sw=1.0)
@@ -291,7 +384,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     x_ref_l = sx_l(t0_rx)
 
     # Kora v3.0-E highlighted two-seed band (drawn before reference line so anchor stays continuous)
-    v30_top = ly + 298
+    v30_top = ly + 292
     s.rect(lx + 10, v30_top, lw - 20, 58, c["green_fill"], stroke=green, sw=1.0, rx=8.0, stroke_opacity=0.55)
     s.line(x_ref_l, g_top, x_ref_l, g_bot, c["axis"], sw=1.25)
 
@@ -304,7 +397,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         ("Kora v2.7", rd.V27_LADDER["V27"], f"{rd.signed(rd.change(rd.V27_LADDER['V27'], t0_rx), 2)}%", green, False),
     )
     for i, (lbl, val, pct, col, _) in enumerate(rx_rows):
-        ry = ly + 90 + i * 36
+        ry = ly + 88 + i * 35
         s.text(lx + 18, ry + 4, lbl, 12.0, c["ink"] if i in (0, 5) else c["ink2"], weight=600 if i == 5 else 400)
         if i > 0:
             s.line(sx_l(val), ry, x_ref_l, ry, col, sw=1.7)
@@ -328,10 +421,10 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(lx + lw - 18, y90 + 4, f"{rd.signed(rd.change(v30_90, t0_rx), 2)}%", 11.5, green, weight=700, anchor="end", mono=True)
 
     # Bottom calm editorial callout (separated by 1px hairline)
-    s.line(lx + 16, ly + 394, lx + lw - 16, ly + 394, c["hair"], sw=1.0)
+    s.line(lx + 16, ly + 388, lx + lw - 16, ly + 388, c["hair"], sw=1.0)
     s.text(
         lx + 18,
-        ly + 418,
+        ly + 412,
         f"2-seed pooled vs v2.7: {rd.signed(rd.V30_DOMAINS['mix'], 5)} BPB (p = 1.000)",
         12.0,
         green,
@@ -339,7 +432,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
     s.text(
         lx + 18,
-        ly + 440,
+        ly + 434,
         f"OOD Wiki {rd.signed(rd.V30_DOMAINS['wiki'], 5)} ({w_won}/{w_tot} docs) \u00b7 0 inference cost",
         11.0,
         c["ink2"],
@@ -347,7 +440,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
     s.text(
         lx + 18,
-        ly + 462,
+        ly + 455,
         f"{rd.V30_META['active_params'] / 1e6:.2f}M active / {rd.V30_META['stored_params'] / 1e6:.1f}M stored \u00b7 seeds 4829 & 9059",
         11.0,
         c["ink3"],
@@ -355,9 +448,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
 
     # ======================================================================
-    # Right Panel: 131.8M G4 Blackwell Scaling Ladder & Domain Gains
+    # Bottom-Right Panel: 131.8M G4 Blackwell Scaling Ladder & Domain Gains
     # ======================================================================
-    rx, ry_p, rw, rh = 528, 182, 484, 486
+    rx, ry_p, rw, rh = 528, 418, 484, 476
     s.card(rx, ry_p, rw, rh)
     s.card_header(rx, ry_p, rw, "131.8M Tokens \u00b7 60.31M Active & Domains", "G4 Blackwell")
 
@@ -413,9 +506,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         )
 
     # Hairline separator before lower domain sub-block
-    s.line(rx + 16, ry_p + 232, rx + rw - 16, ry_p + 232, c["hair"], sw=1.0)
-    s.text(rx + 18, ry_p + 253, "Domain gains vs Transformer", 12.5, c["ink"], weight=600)
-    s.text(rx + rw - 18, ry_p + 253, "best BPB \u00b7 \u0394%", 11.0, c["ink3"], anchor="end", mono=True)
+    s.line(rx + 16, ry_p + 230, rx + rw - 16, ry_p + 230, c["hair"], sw=1.0)
+    s.text(rx + 18, ry_p + 250, "Domain gains vs Transformer", 12.5, c["ink"], weight=600)
+    s.text(rx + rw - 18, ry_p + 250, "best BPB \u00b7 \u0394%", 11.0, c["ink3"], anchor="end", mono=True)
 
     dom_specs = (
         ("mix", "Overall Mix"),
@@ -427,7 +520,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
     bx0, bw_max = rx + 132, 198
     for i, (dkey, dlabel) in enumerate(dom_specs):
-        y = ry_p + 278 + i * 24
+        y = ry_p + 273 + i * 23.5
         p_e1 = rd.change(e1_g4[dkey], t0_g4[dkey])
         p_e4 = rd.change(e4_g4[dkey], t0_g4[dkey])
         nomtp_wins = p_e4 < p_e1
@@ -441,10 +534,10 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         s.text(rx + rw - 18, y + 3.5, f"{rd.signed(best_pct, 1)}%", 11.5, bar_col, weight=600, anchor="end", mono=True)
 
     # Bottom No-MTP / KoraFlash editorial note
-    s.line(rx + 16, ry_p + 418, rx + rw - 16, ry_p + 418, c["hair"], sw=1.0)
+    s.line(rx + 16, ry_p + 412, rx + rw - 16, ry_p + 412, c["hair"], sw=1.0)
     s.text(
         rx + 18,
-        ry_p + 441,
+        ry_p + 434,
         f"No-MTP leads Wiki {e4_g4['wiki']:.4f} \u00b7 MBPP {e4_g4['mbpp']:.4f} \u00b7 ARC {e4_g4['arc']:.1%}",
         11.5,
         green,
@@ -452,7 +545,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     )
     s.text(
         rx + 18,
-        ry_p + 462,
+        ry_p + 455,
         f"{e1_g4['active'] / 1e6:.2f}M active with MTP ({e4_g4['active'] / 1e6:.2f}M without) \u00b7 "
         f"{e1_g4['params'] / 1e6:.1f}M stored MoE",
         11.0,
@@ -464,9 +557,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(
         28,
         H - 18,
-        f"Separate controlled arenas: left ({rd.V30_META['tokens_total'] / 1e6:.2f}M RX 7900 XTX, "
-        f"{rd.V30_META['active_params'] / 1e6:.2f}M active) vs right ({t0_g4['tokens'] / 1e6:.1f}M G4 Blackwell, "
-        f"{e1_g4['active'] / 1e6:.2f}M active incl. draft). Do not compare raw BPB across token budgets.",
+        "Three separate controlled arenas: 19.66M 1 GiB Burn Vulkan, 65.83M RX 7900 XTX, and 131.8M G4 Blackwell. Do not compare raw BPB across token budgets.",
         11.0,
         c["ink3"],
     )
