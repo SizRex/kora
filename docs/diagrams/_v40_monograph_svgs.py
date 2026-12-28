@@ -8,6 +8,7 @@ no nested colored boxes).
 
 Exports:
     build_v40_hybrid_loop_architecture(theme: str, rd=None) -> str
+    build_v50_architecture(theme: str, rd=None) -> str
     build_v40_burn_benchmarks(theme: str, rd=None) -> str
     build_chinchilla_1gib_tournament(theme: str, rd=None) -> str
 """
@@ -366,6 +367,352 @@ def build_v40_hybrid_loop_architecture(theme: str, rd=None) -> str:
         ("blue", "DeltaNet attention & BOS reset"),
         ("amber", "Sparse Top-2 MoE & CopyDoc"),
         ("green", "2× loop, memory & KV savings"),
+    ))
+    parts.append("</svg>")
+    return "\n".join(parts) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# 1b. Kora v5.0 Iso-Param Lean-A Architecture (Cartesia / _arch_core_svgs style)
+# ---------------------------------------------------------------------------
+
+V50_ARCH_DESC = (
+    "Minimalist monograph schematic of the Kora v5.0 Iso-Param Lean-A architecture (3:1 channel-wise "
+    "Kimi KDA DeltaNet plus two Shared Global KV banks, Zero-Centered RMSNorm, iso-parameter FFN "
+    "reinvestment removing SharedSemBank and auxiliary trunk regularization, and a 2x recurrent core "
+    "with opt-in Ouro adaptive early-exit expanding 12 stored layers to 18 effective layers at 25.49M "
+    "weights). Bottom concrete tokens including a BOS boundary feed Embedding, SkipHashEngram and "
+    "Entry blocks (L0-L2) into a stacked 2x recurrent core (L3-L8) combining CanonConv to 3:1 Kimi "
+    "KDA (64-channel decay alpha_t, Householder beta in (0, 2), exact BOS state reset S_t = 0) with "
+    "two Shared Global KV banks (L3 and L7 reused by L11), two-stream mHC2 residual rails, expanded "
+    "Shared FFN and Top-2 Sparse MoE re-routed on Pass 2 via Loop Cue or Ouro Halt Head, and "
+    "Multi-Anchor Value routes, exiting through L9-L11 into Linear plus DualCopyDoc and softmax "
+    "while cutting live 4K FP32 KV cache by 82.5 percent to 8.41 MiB."
+)
+
+
+def build_v50_architecture(theme: str, rd=None) -> str:
+    """Build minimalist Cartesia-style Kora v5.0 Iso-Param Lean-A schematic."""
+    c = ARCH_THEMES[theme]
+    W, H = 1040, 742
+    parts = _arch_header(
+        W,
+        H,
+        f"kora-v50-arch-title-{theme}",
+        f"kora-v50-arch-desc-{theme}",
+        "Kora v5.0 Iso-Param Lean-A architecture",
+        V50_ARCH_DESC,
+        c,
+    )
+
+    _arch_caption(parts, c, "Kora v5.0 Lean-A \u00b7 3:1 Kimi KDA + 2 Shared KV + Sparse MoE")
+    cx = 488
+
+    # Top Output Pill
+    _arch_pill(parts, c, cx - 175, 36, 350, 42, "Linear + DualCopyDoc + softmax", rx=13, fs=14)
+    _arch_leader(
+        parts,
+        c,
+        cx - 175,
+        57,
+        cx - 218,
+        48,
+        "Pointer copy mix",
+        c["amber"],
+        sub="(1 \u2212 \u03bb) P_vocab + \u03bb P_copy",
+        align="end",
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 175,
+        57,
+        cx + 236,
+        48,
+        "4K live KV cache",
+        c["green"],
+        sub="8.41 MiB (\u221282.5% vs v3.0)",
+        align="start",
+    )
+
+    # Exit blocks (L9-L11) between Recurrent Core and Output
+    _arch_pill(parts, c, cx - 145, 98, 290, 32, "Exit blocks \u00b7 L9\u2013L11", stroke=c["stroke_mid"], rx=10, fs=12.5)
+    parts.append(
+        f'<line x1="{cx}" y1="98" x2="{cx}" y2="84" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 145,
+        114,
+        cx + 236,
+        114,
+        "2 Shared Global KV",
+        c["text"],
+        sub="L3 & L7 banks reused by L11",
+        align="start",
+        dot_color=c["green"],
+    )
+
+    # Stacked Recurrent Core Frame (L3-L8, 2x loop)
+    bx, by, bw, bh = cx - 195, 166, 390, 316
+    _stacked_frame(parts, c, bx, by, bw, bh, "\u00d72 loop", rx=20, dx=10, dy=8)
+
+    # Exit arrow from core top to Exit pill
+    parts.append(
+        f'<line x1="{cx}" y1="{by}" x2="{cx}" y2="136" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+
+    # External Pass-2 feedback loop on the right of the stacked frame
+    loop_x = bx + bw + 72
+    cue_y, cue_h = by + 132, 30
+    parts.append(
+        f'<path d="M {bx + bw + 20:.1f} {by + 30:.1f} L {loop_x:.1f} {by + 30:.1f} '
+        f'L {loop_x:.1f} {cue_y}" fill="none" stroke="{c["green"]}" stroke-width="1.45"/>'
+    )
+    parts.append(
+        f'<path d="M {loop_x:.1f} {cue_y + cue_h} '
+        f'L {loop_x:.1f} {by + bh - 28:.1f} L {bx + bw + 6:.1f} {by + bh - 28:.1f}" '
+        f'fill="none" stroke="{c["green"]}" stroke-width="1.45" marker-end="url(#arr-green)"/>'
+    )
+    _arch_pill(
+        parts,
+        c,
+        loop_x - 48,
+        cue_y,
+        96,
+        cue_h,
+        "+Cue / Ouro",
+        stroke=c["green"],
+        fill=c["green_fill"],
+        txt_color=c["green"],
+        rx=9,
+        fs=11.5,
+    )
+    _arch_leader(
+        parts,
+        c,
+        loop_x + 48,
+        cue_y + cue_h / 2,
+        loop_x + 74,
+        cue_y + cue_h / 2,
+        "2\u00d7 Loop \u00b7 Ouro",
+        c["green"],
+        sub="18 eff. L \u00b7 E[r] = 1.35",
+        align="start",
+    )
+
+    # Entry arrow into core bottom
+    parts.append(
+        f'<line x1="{cx}" y1="510" x2="{cx}" y2="466" stroke="{c["arrow"]}" stroke-width="1.4" marker-end="url(#arr)"/>'
+    )
+
+    # Inside Recurrent Core (Bottom -> Top)
+    _arch_pill(
+        parts,
+        c,
+        cx - 148,
+        412,
+        296,
+        48,
+        "Canon -> 3:1 Kimi KDA",
+        stroke=c["blue"],
+        fill=c["blue_fill"],
+        rx=11,
+        fs=13,
+        sub="64-ch \u03b1_t \u00b7 \u03b2 \u2208 (0,2) \u00b7 2 Shared KV",
+    )
+    parts.append(
+        f'<line x1="{cx}" y1="412" x2="{cx}" y2="394" stroke="{c["arrow"]}" stroke-width="1.35" marker-end="url(#arr)"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 356, 296, 32, "mHC2 mix & Zero-Centered Norm", stroke=c["stroke_mid"], rx=10, fs=12.0)
+
+    # Two-stream residual skips around Attention
+    rx1, rx2 = cx + 165, cx + 174
+    parts.append(
+        f'<path d="M {cx} 470 L {rx1} 470 L {rx1} 372 L {cx + 154} 372" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 476 L {rx2} 476 L {rx2} 366 L {cx + 154} 366" '
+        f'fill="none" stroke="{c["stroke_mid"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
+    )
+
+    # Split into Parallel Iso-Param Shared FFN + Top-2 Sparse MoE
+    parts.append(f'<line x1="{cx}" y1="356" x2="{cx}" y2="338" stroke="{c["arrow"]}" stroke-width="1.3"/>')
+    parts.append(
+        f'<path d="M {cx} 338 L {cx - 76} 338 L {cx - 76} 326" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 338 L {cx + 76} 338 L {cx + 76} 326" '
+        f'fill="none" stroke="{c["amber"]}" stroke-width="1.25" marker-end="url(#arr-amber)"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 272, 140, 48, "Iso-Param FFN", rx=11, fs=12.5, sub="Expanded ReLU\u00b2")
+    _arch_pill(
+        parts,
+        c,
+        cx + 8,
+        272,
+        140,
+        48,
+        "Top-2 Sparse MoE",
+        stroke=c["amber"],
+        fill=c["amber_fill"],
+        rx=11,
+        fs=12.5,
+        sub="2 of 12 \u00b7 ReLU\u00b2",
+    )
+
+    # Merge into upper mHC2 mix & Zero-Centered Norm
+    parts.append(
+        f'<path d="M {cx - 76} 272 L {cx - 76} 258 L {cx} 258 L {cx} 248" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx + 76} 272 L {cx + 76} 258 L {cx} 258" '
+        f'fill="none" stroke="{c["amber"]}" stroke-width="1.25"/>'
+    )
+    _arch_pill(parts, c, cx - 148, 212, 296, 32, "mHC2 mix & Zero-Centered Norm", stroke=c["stroke_mid"], rx=10, fs=12.0)
+    parts.append(
+        f'<path d="M {cx} 345 L {rx1} 345 L {rx1} 228 L {cx + 154} 228" '
+        f'fill="none" stroke="{c["arrow"]}" stroke-width="1.25" marker-end="url(#arr)"/>'
+    )
+    parts.append(
+        f'<path d="M {cx} 350 L {rx2} 350 L {rx2} 222 L {cx + 154} 222" '
+        f'fill="none" stroke="{c["stroke_mid"]}" stroke-width="1.25" stroke-dasharray="4 3"/>'
+    )
+
+    # Lean top hook inside core: Multi-Anchor Value Routes only (SharedSemBank removed & reinvested)
+    parts.append(f'<line x1="{cx}" y1="212" x2="{cx}" y2="198" stroke="{c["arrow"]}" stroke-width="1.25"/>')
+    _arch_pill(
+        parts,
+        c,
+        cx - 124,
+        174,
+        248,
+        24,
+        "Multi-Anchor Value Routes (Lean)",
+        stroke=c["green"],
+        fill=c["green_fill"],
+        rx=8,
+        fs=11.0,
+    )
+    parts.append(f'<line x1="{cx}" y1="174" x2="{cx}" y2="166" stroke="{c["arrow"]}" stroke-width="1.15"/>')
+
+    # Left-side calm dot leaders
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        186,
+        bx - 38,
+        180,
+        "Lean reinvestment",
+        c["text"],
+        sub="No SemBank \u00b7 +FFN width",
+        align="end",
+        dot_color=c["green"],
+    )
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        296,
+        bx - 38,
+        296,
+        "Sparse MoE \u00b7 18L",
+        c["amber"],
+        sub="13.69M active / 25.49M wt",
+        align="end",
+    )
+    _arch_leader(
+        parts,
+        c,
+        bx,
+        436,
+        bx - 38,
+        436,
+        "Channel-wise KDA",
+        c["blue"],
+        sub="S_t = Diag(\u03b1_t)S + \u03b2(v\u2212Sk)k\u1d40",
+        align="end",
+    )
+
+    # Embedding + SkipHashEngram + Entry L0-L2
+    _arch_pill(
+        parts,
+        c,
+        cx - 165,
+        510,
+        330,
+        38,
+        "Embedding + Engram + L0\u2013L2",
+        stroke=c["stroke"],
+        fill=c["pill"],
+        rx=12,
+        fs=13,
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx - 165,
+        529,
+        bx - 38,
+        529,
+        "3:1 Hybrid stack",
+        c["text"],
+        sub="9 Kimi KDA + 2 Shared GQA",
+        align="end",
+        dot_color=c["stroke"],
+    )
+    _arch_leader(
+        parts,
+        c,
+        cx + 165,
+        529,
+        cx + 236,
+        529,
+        "16 CubeCL kernels",
+        c["text"],
+        sub="\u226414.72 KiB LDS \u00b7 0 atomics",
+        align="start",
+    )
+
+    # Concrete tokens at bottom with BOS boundary highlighting state reset
+    toks = [("def", 66), ("_kora", 80), ("<BOS>", 82), ("_next", 80)]
+    gap = 10
+    total_w = sum(w for _, w in toks) + gap * (len(toks) - 1)
+    tx = cx - total_w / 2
+    ty = 584
+    for tok, tw in toks:
+        if tok == "<BOS>":
+            _arch_pill(parts, c, tx, ty, tw, 40, tok, stroke=c["blue"], fill=c["blue_fill"], rx=10, fs=14.5)
+            _arch_leader(
+                parts,
+                c,
+                tx + tw / 2,
+                ty + 40,
+                tx + tw / 2 + 76,
+                ty + 66,
+                "BOS resets S_t = 0",
+                c["blue"],
+                sub="0.00e0 cross-doc leak",
+                align="start",
+            )
+        else:
+            _arch_pill(parts, c, tx, ty, tw, 40, tok, stroke=c["stroke_mid"], txt_color=c["muted"], rx=10, fs=14.5)
+        parts.append(
+            f'<line x1="{tx + tw/2:.1f}" y1="{ty}" x2="{tx + tw/2:.1f}" y2="{ty - 34}" '
+            f'stroke="{c["arrow"]}" stroke-width="1.3" marker-end="url(#arr)"/>'
+        )
+        tx += tw + gap
+
+    _arch_legend(parts, c, H - 18, (
+        ("stroke", "Trunk & zero-centered norms"),
+        ("blue", "Kimi KDA, Shared KV & BOS reset"),
+        ("amber", "Sparse Top-2 MoE & CopyDoc"),
+        ("green", "2\u00d7 loop, Ouro & \u221282.5% KV"),
     ))
     parts.append("</svg>")
     return "\n".join(parts) + "\n"

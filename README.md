@@ -43,13 +43,13 @@ The G4 pair used the same tokenizer, example order and draft size. Kora used 13.
 
 ## How Kora Works
 
-### Sparse MoE + 3:1 Gated DeltaNet
+### Sparse MoE + 3:1 Kimi KDA & Shared Global KV (Kora v5.0 Lean-A)
 
-In a dense Transformer layer, every token uses the same feed-forward network. In each routed v4.0 block, a token uses a shared network plus two of twelve experts. **v4.0 keeps 100% of the sparse MoE blocks.** DeltaNet replaces nine of twelve attention operations with a running state. The remaining three use grouped-query attention (GQA) to look back across the sequence.
+In a dense Transformer layer, every token uses the same feed-forward network. In each routed **Kora v5.0 Lean-A** block, a token uses an expanded iso-parameter shared FFN plus two of twelve experts (16×640 on Kora-150M, 24×864 on Flagship 510M). **v5.0 keeps 100% of the sparse MoE blocks**, upgrades 9 of 12 layers to 64-channel **Kimi KDA** DeltaNet, collapses global GQA KV into **two Shared Global KV banks** (`L3` and `L7` reused by `L11`, cutting 4K trunk KV by **82.5%** to `8.41 MiB`), switches norms to **Zero-Centered RMSNorm**, removes `SharedSemBank`/`E2` to expand FFN width, and adds opt-in **Ouro** adaptive early-exit (`E[r] = 1.35`).
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_hybrid_loop_architecture_dark.svg"><img src="docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg" alt="Nine DeltaNet layers and three attention layers surround a six-layer core that runs twice with fresh expert routing."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v50_architecture_dark.svg"><img src="docs/diagrams/kora_v50_architecture_light.svg" alt="Kora v5.0 Lean-A architecture: nine channel-wise Kimi KDA layers and two Shared Global KV banks surround a six-layer recurrent core with iso-parameter FFN, Top-2 Sparse MoE and opt-in Ouro early-exit."></picture>
 
-Follow the green loop through the middle six layers. The second pass reuses the weights and reruns Top-2 routing, so each token can reach a different pair of experts.
+Follow the green loop through the middle six layers (`L3–L8`). The second pass reuses the weights and reruns Top-2 routing, so each token can reach a different pair of experts (or exit early with Ouro enabled).
 
 ### Tri-Memory
 
@@ -63,7 +63,11 @@ Follow the green loop through the middle six layers. The second pass reuses the 
 
 In v3.0-E, training encourages the model to use more memory entries, limits sudden spikes in updates and balances two parallel paths through the decoder. These controls disappear at export, so the decoder runs the same operations as v2.7.
 
-<details><summary>Earlier architecture schematics (v1, v2.7, v3.0)</summary>
+<details><summary>Earlier architecture schematics (v1, v2.7, v3.0, v4.0)</summary>
+
+**v4.0 Hybrid-Loop** introduced 3:1 scalar Gated DeltaNet and the 2× recurrent core alongside SharedSemBank (`−57.5%` 4K KV).
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_hybrid_loop_architecture_dark.svg"><img src="docs/diagrams/kora_v40_hybrid_loop_architecture_light.svg" alt="Nine DeltaNet layers and three attention layers surround a six-layer core that runs twice with fresh expert routing."></picture>
 
 **v1** uses a dense decoder with a one-token draft head.
 
@@ -83,7 +87,7 @@ In v3.0-E, training encourages the model to use more memory entries, limits sudd
 
 ### v4.0 through v5.0 on the RX 7900 XTX
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_burn_benchmarks_dark.svg"><img src="docs/diagrams/kora_v40_burn_benchmarks_light.svg" alt="Two-seed quality comparison from v3.0 through v5.0 Lean-A above, pure-Rust Vulkan throughput and 150M/510M scaling below."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v50_benchmarks_dark.svg"><img src="docs/diagrams/kora_v50_benchmarks_light.svg" alt="Two-seed quality comparison from v3.0 through v5.0 Lean-A above, pure-Rust Vulkan throughput and 150M/510M scaling below."></picture>
 
 In the [600-step probe](benchmarks/kora_rs_burn_v50_report/comparison.md), **v5.0 Iso-Param Lean-A** swept v3.0 across every domain on both seeds (`−0.00656` Mix BPB, `−0.01519` OOD Wiki) and beat both v4.0 Hybrid-Loop (`−0.00237` Mix) and v4.5 Full (`−0.00062` Mix, `−0.00874` OOD Wiki, `+12.5%` faster) while cutting 4K trunk KV by **82.5%**.
 

@@ -3502,7 +3502,9 @@ FIGURES_V30_MECHANICS = (
 FIGURES_V40 = (
     "kora_chinchilla_1gib_tournament",
     "kora_v40_hybrid_loop_architecture",
+    "kora_v50_architecture",
     "kora_v40_burn_benchmarks",
+    "kora_v50_benchmarks",
 )
 
 
@@ -3521,7 +3523,9 @@ FIGURES = {
     "kora_rs_decoder_speculative": _build_arch_systems("build_kora_rs_decoder_speculative"),
     "kora_chinchilla_1gib_tournament": _build_chart_module("_v40_monograph_svgs", "build_chinchilla_1gib_tournament"),
     "kora_v40_hybrid_loop_architecture": _build_chart_module("_v40_monograph_svgs", "build_v40_hybrid_loop_architecture"),
+    "kora_v50_architecture": _build_chart_module("_v40_monograph_svgs", "build_v50_architecture"),
     "kora_v40_burn_benchmarks": _build_chart_module("_v40_monograph_svgs", "build_v40_burn_benchmarks"),
+    "kora_v50_benchmarks": _build_chart_module("_v40_monograph_svgs", "build_v40_burn_benchmarks"),
     "kora_block_anatomy": _build_arch_legacy("build_block_anatomy"),
     "kora_vs_transformer": _build_chart_module("_charts_readme_minimal_svgs", "build_vs_transformer"),
     "kora_learning_curves": _build_chart_module("_charts_log_minimal_svgs", "build_learning_curves"),
@@ -3586,8 +3590,14 @@ def inspect_svg(name, theme, source):
         "kora_v40_hybrid_loop_architecture": ("×2 loop", "Canon -> 3:1 Gated DeltaNet",
                                               "BOS resets S_t = 0", "−57.5% Loop · −74.4% Hybrid",
                                               "12 CubeCL kernels", "Top-2 MoE"),
+        "kora_v50_architecture": ("×2 loop", "Canon -> 3:1 Kimi KDA",
+                                  "BOS resets S_t = 0", "8.41 MiB (−82.5% vs v3.0)",
+                                  "16 CubeCL kernels", "Top-2 Sparse MoE",
+                                  "2 Shared Global KV", "Iso-Param FFN"),
         "kora_v40_burn_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "97.6K tok/s",
                                      "21.9K tok/s", "10/10 wins", "6.72×"),
+        "kora_v50_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "97.6K tok/s",
+                                "21.9K tok/s", "10/10 wins", "6.72×"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):
