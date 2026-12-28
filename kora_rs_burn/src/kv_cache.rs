@@ -1,4 +1,4 @@
-//! Single-sequence Kora inference. Prefill batches the live document. Each
+//! Single-sequence Kora inference. Fixed-depth prefill batches the live document. Each
 //! subsequent query attends only to its own document's projected keys and values.
 //! Keep the model, load biases, precision and device fixed until the next prefill.
 
@@ -39,6 +39,24 @@ impl KvAppendBuf {
 
     fn clear(&mut self) {
         self.len = 0;
+    }
+
+    fn view(&self) -> Tensor<4> {
+        self.buf
+            .as_ref()
+            .expect("shared donor KV buffer not populated")
+            .clone()
+            .narrow(2, 0, self.len)
+    }
+
+    fn full_with_len(&self) -> (Tensor<4>, usize) {
+        (
+            self.buf
+                .as_ref()
+                .expect("shared donor KV buffer not populated")
+                .clone(),
+            self.len,
+        )
     }
 
     /// Consume the returned view before the next append so Burn can update
@@ -118,8 +136,36 @@ impl CanonHistory {
     }
 }
 
+/// One executed token's write operands. Each skipped visit uses its own
+/// incoming state, even when the previous token ran to a different depth.
+struct DeltaWrite {
+    k: Tensor<3>,
+    v: Tensor<3>,
+    decay: Tensor<4>,
+    beta: Tensor<2>,
+}
+
+impl DeltaWrite {
+    fn apply(&self, state: Option<Tensor<4>>) -> Tensor<4> {
+        let [b, g, d] = self.k.dims();
+        let state = state.unwrap_or_else(|| Tensor::zeros([b, g, d, d], &self.k.device()));
+        let p = state * self.decay.clone();
+        let prediction = p
+            .clone()
+            .matmul(self.k.clone().unsqueeze_dim::<4>(3))
+            .squeeze_dim::<3>(3);
+        let update = (self.v.clone() - prediction) * self.beta.clone().unsqueeze_dim::<3>(2);
+        (p + update
+            .unsqueeze_dim::<4>(3)
+            .matmul(self.k.clone().unsqueeze_dim::<4>(2)))
+        .detach()
+    }
+}
+
 #[derive(Default)]
 struct LayerKvState {
+    record_write: bool,
+    delta_write: Option<DeltaWrite>,
     k_rot: KvAppendBuf,
     v_mixed: KvAppendBuf,
     delta_state: Option<Tensor<4>>, // [1, kv, hd, hd] FP32 O(1) recurrent Gated DeltaNet state
@@ -140,8 +186,23 @@ impl LayerKvState {
         self.k_rot.clear();
         self.v_mixed.clear();
         self.delta_state = None;
+        self.delta_write = None;
         self.canon0_hist = CanonHistory::default();
         self.canon1_hist = CanonHistory::default();
+    }
+
+    /// A-carry copies only this row's writes, never the source history.
+    fn carry(&mut self, source: &Self, pos: usize, shared: bool) {
+        let slot = pos % 3;
+        self.canon0_hist.0[slot] = source.canon0_hist.0[slot].clone();
+        self.canon1_hist.0[slot] = source.canon1_hist.0[slot].clone();
+        if let Some(write) = &source.delta_write {
+            self.delta_state = Some(write.apply(self.delta_state.take()));
+        } else if !shared {
+            let row = |buf: &KvAppendBuf| buf.view().narrow(2, pos, 1);
+            let _ = self.k_rot.append_full(row(&source.k_rot));
+            let _ = self.v_mixed.append_full(row(&source.v_mixed));
+        }
     }
 
     // Fold consecutive query heads into the row axis of each KV head. Both
@@ -229,17 +290,19 @@ impl LayerKvState {
         let (h, kv, hd) = (attn.n_heads, attn.n_kv, attn.head_dim);
         let kv_w = kv * hd;
 
-        let q = silu(layers::rms_norm_4d(
+        let q = silu(layers::rms_norm_4d_zc(
             &attn.qn,
             attn.q.forward_3d(z.clone(), amp).reshape([1, t, h, hd]),
+            attn.zero_centered_rms,
         ));
         let q_norm = q.clone().powf_scalar(2.0).sum_dim(3).sqrt().clamp_min(1e-6);
         let q = q / q_norm;
 
         let kv_all = attn.kv.forward_3d(z.clone(), amp);
-        let k = silu(layers::rms_norm_4d(
+        let k = silu(layers::rms_norm_4d_zc(
             &attn.kn,
             kv_all.clone().narrow(2, 0, kv_w).reshape([1, t, kv, hd]),
+            attn.zero_centered_rms,
         ));
         let k_norm = k.clone().powf_scalar(2.0).sum_dim(3).sqrt().clamp_min(1e-6);
         let k = k / k_norm;
@@ -256,73 +319,159 @@ impl LayerKvState {
             (v_raw, v_bhsd)
         };
 
-        let w_alpha = attn.delta_alpha.as_ref().expect("delta_alpha");
         let w_beta = attn.delta_beta.as_ref().expect("delta_beta");
-        let a_bias = attn
-            .delta_alpha_bias
-            .as_ref()
-            .expect("delta_alpha_bias")
-            .val()
-            .reshape([1, 1, kv]);
-        let alpha = sigmoid(w_alpha.forward_3d(z.clone(), AmpPrecision::F32) + a_bias);
         // Exact ICLR 2025 Householder write strength in (0, 2) matching KoraAttention::forward_deltanet.
         let beta = sigmoid(w_beta.forward_3d(z.clone(), AmpPrecision::F32) - 3.0f32.ln()) * 2.0;
 
-        let mut ctx = if t == 1 {
-            let is_reset = layout.rel_cpu[0] == 0;
-            let (state_in, a_t) = if is_reset {
-                self.delta_state = None;
-                (
-                    Tensor::zeros([1, kv, hd, hd], &dev),
-                    Tensor::zeros([1, kv], &dev),
-                )
-            } else {
-                (
-                    self.delta_state
-                        .take()
-                        .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev)),
-                    alpha.squeeze_dim::<2>(1),
-                )
-            };
-            let (out_3d, next_state) = crate::kernels_deltanet::gated_deltanet_recurrent_step(
-                state_in,
-                q.squeeze_dim::<3>(1),
-                k.squeeze_dim::<3>(1),
-                v.squeeze_dim::<3>(1),
-                a_t,
-                beta.squeeze_dim::<2>(1),
-            );
-            self.delta_state = Some(next_state.detach());
-            out_3d.reshape([1, 1, h, hd])
-        } else {
-            let mut state = self
-                .delta_state
-                .take()
-                .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev));
-            let mut outs = Vec::with_capacity(t);
-            for pos in 0..t {
-                let is_reset = layout.rel_cpu[pos] == 0
-                    || (pos > 0 && layout.docs_cpu[pos] != layout.docs_cpu[pos - 1]);
-                let q_t = q.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
-                let k_t = k.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
-                let v_t = v.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+        let mut ctx = if let Some(kda_down) = &attn.delta_kda_down {
+            let kda_up = attn.delta_kda_up.as_ref().expect("delta_kda_up");
+            let kda_bias = attn
+                .delta_kda_bias
+                .as_ref()
+                .expect("delta_kda_bias")
+                .val()
+                .reshape([1, 1, kv * hd]);
+            let mid = kda_down.forward_3d(z.clone(), AmpPrecision::F32);
+            let alpha = sigmoid(kda_up.forward_3d(mid, AmpPrecision::F32) + kda_bias)
+                .reshape([1, t, kv, hd]);
+            if t == 1 {
+                let is_reset = layout.rel_cpu[0] == 0;
                 let (state_in, a_t) = if is_reset {
+                    self.delta_state = None;
+                    (
+                        Tensor::zeros([1, kv, hd, hd], &dev),
+                        Tensor::zeros([1, kv, hd], &dev),
+                    )
+                } else {
+                    (
+                        self.delta_state
+                            .take()
+                            .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev)),
+                        alpha.squeeze_dim::<3>(1),
+                    )
+                };
+                if self.record_write {
+                    self.delta_write = Some(DeltaWrite {
+                        k: k.clone().squeeze_dim::<3>(1),
+                        v: v.clone().squeeze_dim::<3>(1),
+                        decay: a_t.clone().unsqueeze_dim::<4>(2),
+                        beta: beta.clone().squeeze_dim::<2>(1),
+                    });
+                }
+                let (out_3d, next_state) = crate::kernels_kda::kda_deltanet_recurrent_step(
+                    state_in,
+                    q.squeeze_dim::<3>(1),
+                    k.squeeze_dim::<3>(1),
+                    v.squeeze_dim::<3>(1),
+                    a_t,
+                    beta.squeeze_dim::<2>(1),
+                );
+                self.delta_state = Some(next_state.detach());
+                out_3d.reshape([1, 1, h, hd])
+            } else {
+                let mut state = self
+                    .delta_state
+                    .take()
+                    .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev));
+                let mut outs = Vec::with_capacity(t);
+                for pos in 0..t {
+                    let is_reset = layout.rel_cpu[pos] == 0
+                        || (pos > 0 && layout.docs_cpu[pos] != layout.docs_cpu[pos - 1]);
+                    let q_t = q.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let k_t = k.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let v_t = v.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let (state_in, a_t) = if is_reset {
+                        (
+                            Tensor::zeros([1, kv, hd, hd], &dev),
+                            Tensor::zeros([1, kv, hd], &dev),
+                        )
+                    } else {
+                        (state, alpha.clone().narrow(1, pos, 1).squeeze_dim::<3>(1))
+                    };
+                    let b_t = beta.clone().narrow(1, pos, 1).squeeze_dim::<2>(1);
+                    let (out_t, next_state) = crate::kernels_kda::kda_deltanet_recurrent_step(
+                        state_in, q_t, k_t, v_t, a_t, b_t,
+                    );
+                    state = next_state;
+                    outs.push(out_t.unsqueeze_dim::<4>(1));
+                }
+                self.delta_state = Some(state.detach());
+                Tensor::cat(outs, 1)
+            }
+        } else {
+            let w_alpha = attn.delta_alpha.as_ref().expect("delta_alpha");
+            let a_bias = attn
+                .delta_alpha_bias
+                .as_ref()
+                .expect("delta_alpha_bias")
+                .val()
+                .reshape([1, 1, kv]);
+            let alpha = sigmoid(w_alpha.forward_3d(z.clone(), AmpPrecision::F32) + a_bias);
+            if t == 1 {
+                let is_reset = layout.rel_cpu[0] == 0;
+                let (state_in, a_t) = if is_reset {
+                    self.delta_state = None;
                     (
                         Tensor::zeros([1, kv, hd, hd], &dev),
                         Tensor::zeros([1, kv], &dev),
                     )
                 } else {
-                    (state, alpha.clone().narrow(1, pos, 1).squeeze_dim::<2>(1))
+                    (
+                        self.delta_state
+                            .take()
+                            .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev)),
+                        alpha.squeeze_dim::<2>(1),
+                    )
                 };
-                let b_t = beta.clone().narrow(1, pos, 1).squeeze_dim::<2>(1);
-                let (out_t, next_state) = crate::kernels_deltanet::gated_deltanet_recurrent_step(
-                    state_in, q_t, k_t, v_t, a_t, b_t,
+                if self.record_write {
+                    self.delta_write = Some(DeltaWrite {
+                        k: k.clone().squeeze_dim::<3>(1),
+                        v: v.clone().squeeze_dim::<3>(1),
+                        decay: a_t.clone().reshape([1, kv, 1, 1]),
+                        beta: beta.clone().squeeze_dim::<2>(1),
+                    });
+                }
+                let (out_3d, next_state) = crate::kernels_deltanet::gated_deltanet_recurrent_step(
+                    state_in,
+                    q.squeeze_dim::<3>(1),
+                    k.squeeze_dim::<3>(1),
+                    v.squeeze_dim::<3>(1),
+                    a_t,
+                    beta.squeeze_dim::<2>(1),
                 );
-                state = next_state;
-                outs.push(out_t.unsqueeze_dim::<4>(1));
+                self.delta_state = Some(next_state.detach());
+                out_3d.reshape([1, 1, h, hd])
+            } else {
+                let mut state = self
+                    .delta_state
+                    .take()
+                    .unwrap_or_else(|| Tensor::zeros([1, kv, hd, hd], &dev));
+                let mut outs = Vec::with_capacity(t);
+                for pos in 0..t {
+                    let is_reset = layout.rel_cpu[pos] == 0
+                        || (pos > 0 && layout.docs_cpu[pos] != layout.docs_cpu[pos - 1]);
+                    let q_t = q.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let k_t = k.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let v_t = v.clone().narrow(1, pos, 1).squeeze_dim::<3>(1);
+                    let (state_in, a_t) = if is_reset {
+                        (
+                            Tensor::zeros([1, kv, hd, hd], &dev),
+                            Tensor::zeros([1, kv], &dev),
+                        )
+                    } else {
+                        (state, alpha.clone().narrow(1, pos, 1).squeeze_dim::<2>(1))
+                    };
+                    let b_t = beta.clone().narrow(1, pos, 1).squeeze_dim::<2>(1);
+                    let (out_t, next_state) =
+                        crate::kernels_deltanet::gated_deltanet_recurrent_step(
+                            state_in, q_t, k_t, v_t, a_t, b_t,
+                        );
+                    state = next_state;
+                    outs.push(out_t.unsqueeze_dim::<4>(1));
+                }
+                self.delta_state = Some(state.detach());
+                Tensor::cat(outs, 1)
             }
-            self.delta_state = Some(state.detach());
-            Tensor::cat(outs, 1)
         };
         if let Some(gate) = &attn.output_gate {
             ctx = ctx * sigmoid(gate.forward_3d(z, amp)).unsqueeze_dim::<4>(3);
@@ -333,6 +482,7 @@ impl LayerKvState {
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn attention(
         &mut self,
         attn: &KoraAttention,
@@ -341,50 +491,79 @@ impl LayerKvState {
         anchors: &[Tensor<4>],
         route: Option<&DepthRoute>,
         amp: AmpPrecision,
+        shared_donor: Option<(&KvAppendBuf, &KvAppendBuf)>,
     ) -> (Tensor<3>, Tensor<4>) {
-        if attn.delta_alpha.is_some() {
+        if attn.is_deltanet() {
             return self.attention_deltanet(attn, z, layout, anchors, route, amp);
         }
         let [_, t, d] = z.dims();
         let (h, kv, hd) = (attn.n_heads, attn.n_kv, attn.head_dim);
         let q = attn.q.forward_3d(z.clone(), amp).reshape([1, t, h, hd]);
-        let kv_all = attn.kv.forward_3d(z.clone(), amp);
-        let k = kv_all.clone().narrow(2, 0, kv * hd).reshape([1, t, kv, hd]);
-        let v = kv_all.narrow(2, kv * hd, kv * hd).reshape([1, t, kv, hd]);
         let q = layers::apply_split_half_prope(
-            layers::rms_norm_4d(&attn.qn, q).swap_dims(1, 2),
+            layers::rms_norm_4d_zc(&attn.qn, q, attn.zero_centered_rms).swap_dims(1, 2),
             layout,
         );
-        let k = layers::apply_split_half_prope(
-            layers::rms_norm_4d(&attn.kn, k).swap_dims(1, 2),
-            layout,
-        );
-        let mut v = v.swap_dims(1, 2);
-        if !anchors.is_empty()
-            && let Some(route) = route
-        {
-            v = route.mix_values_multi(v, anchors);
-        }
-        // V0/V4 pass just this chunk's mixed values to later layers.
-        let mut ctx = if t == 1 && crate::kernels::is_cube_device(&z.device()) {
-            let (keys, valid_len) = self.k_rot.append_full(k);
-            let (values, _) = self.v_mixed.append_full(v.clone());
-            let cap = keys.dims()[2];
-            let bias = (valid_len < cap).then(|| {
-                let mut mask = vec![0.0f32; cap];
-                mask[valid_len..cap].fill(-1.0e9);
-                Tensor::<4>::from_data(TensorData::new(mask, [1, 1, 1, cap]), &z.device())
-            });
-            Self::attend(q, keys, values, bias, amp).swap_dims(1, 2)
+        let (mut ctx, v_chunk) = if let Some((donor_k, donor_v)) = shared_donor {
+            if t == 1 && crate::kernels::is_cube_device(&z.device()) {
+                let (keys, valid_len) = donor_k.full_with_len();
+                let (values, _) = donor_v.full_with_len();
+                let cap = keys.dims()[2];
+                let bias = (valid_len < cap).then(|| {
+                    let mut mask = vec![0.0f32; cap];
+                    mask[valid_len..cap].fill(-1.0e9);
+                    Tensor::<4>::from_data(TensorData::new(mask, [1, 1, 1, cap]), &z.device())
+                });
+                let v_tail = values.clone().narrow(2, valid_len - t, t);
+                (
+                    Self::attend(q, keys, values, bias, amp).swap_dims(1, 2),
+                    v_tail,
+                )
+            } else {
+                let keys = donor_k.view();
+                let values = donor_v.view();
+                let len = values.dims()[2];
+                let v_tail = values.clone().narrow(2, len - t, t);
+                (
+                    Self::causal_context(q, keys, values, &layout.attn_bias, amp).swap_dims(1, 2),
+                    v_tail,
+                )
+            }
         } else {
-            let keys = self.k_rot.append(k);
-            let values = self.v_mixed.append(v.clone());
-            Self::causal_context(q, keys, values, &layout.attn_bias, amp).swap_dims(1, 2)
+            let kv_all = attn.kv.forward_3d(z.clone(), amp);
+            let k = kv_all.clone().narrow(2, 0, kv * hd).reshape([1, t, kv, hd]);
+            let v = kv_all.narrow(2, kv * hd, kv * hd).reshape([1, t, kv, hd]);
+            let k = layers::apply_split_half_prope(
+                layers::rms_norm_4d_zc(&attn.kn, k, attn.zero_centered_rms).swap_dims(1, 2),
+                layout,
+            );
+            let mut v = v.swap_dims(1, 2);
+            if !anchors.is_empty()
+                && let Some(route) = route
+            {
+                v = route.mix_values_multi(v, anchors);
+            }
+            // V0/V4 pass just this chunk's mixed values to later layers.
+            let ctx = if t == 1 && crate::kernels::is_cube_device(&z.device()) {
+                let (keys, valid_len) = self.k_rot.append_full(k);
+                let (values, _) = self.v_mixed.append_full(v.clone());
+                let cap = keys.dims()[2];
+                let bias = (valid_len < cap).then(|| {
+                    let mut mask = vec![0.0f32; cap];
+                    mask[valid_len..cap].fill(-1.0e9);
+                    Tensor::<4>::from_data(TensorData::new(mask, [1, 1, 1, cap]), &z.device())
+                });
+                Self::attend(q, keys, values, bias, amp).swap_dims(1, 2)
+            } else {
+                let keys = self.k_rot.append(k);
+                let values = self.v_mixed.append(v.clone());
+                Self::causal_context(q, keys, values, &layout.attn_bias, amp).swap_dims(1, 2)
+            };
+            (ctx, v)
         };
         if let Some(gate) = &attn.output_gate {
             ctx = ctx * sigmoid(gate.forward_3d(z, amp)).unsqueeze_dim::<4>(3);
         }
-        (attn.out.forward_3d(ctx.reshape([1, t, d]), amp), v)
+        (attn.out.forward_3d(ctx.reshape([1, t, d]), amp), v_chunk)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -398,21 +577,30 @@ impl LayerKvState {
         route: Option<&DepthRoute>,
         moe_load: Option<&crate::moe::MoeLoadState>,
         amp: AmpPrecision,
+        shared_donor: Option<(&KvAppendBuf, &KvAppendBuf)>,
     ) -> (Tensor<3>, Tensor<3>, Tensor<4>) {
         let hc0 = block.hc0.as_ref().expect("hc0");
         let (read, ctrl) = hc0.read_fused(&s0, &s1);
         let z = self.canon0_hist.apply(
             block.canon0.as_ref().expect("canon0"),
-            layers::rms_norm_3d(&block.pre, read),
+            layers::rms_norm_3d_zc(&block.pre, read, block.zero_centered_rms),
             layout,
         );
-        let (att, v) = self.attention(&block.attn, z, layout, value_anchors, route, amp);
+        let (att, v) = self.attention(
+            &block.attn,
+            z,
+            layout,
+            value_anchors,
+            route,
+            amp,
+            shared_donor,
+        );
         let (s0, s1) = hc0.write_fused(s0, s1, ctrl, att);
         let hc1 = block.hc1.as_ref().expect("hc1");
         let (read, ctrl) = hc1.read_fused(&s0, &s1);
         let z = self.canon1_hist.apply(
             block.canon1.as_ref().expect("canon1"),
-            post_norm(block, read),
+            block.post_norm(read),
             layout,
         );
         let mut delta = block.ffn.forward(z.clone(), amp);
@@ -422,18 +610,6 @@ impl LayerKvState {
         let (s0, s1) = hc1.write_fused(s0, s1, ctrl, delta);
         (s0, s1, v)
     }
-}
-
-// KoraBlock::post_norm is private. Arena's folded channel gains have a unit tail.
-fn post_norm(block: &KoraBlock, x: Tensor<3>) -> Tensor<3> {
-    let d = x.dims()[2];
-    let trained = block.post.gamma.dims()[0];
-    if trained == d {
-        return layers::rms_norm_3d(&block.post, x);
-    }
-    let tail = Tensor::<1>::ones([d - trained], &x.device());
-    let gamma = Tensor::cat(vec![block.post.gamma.val(), tail], 0);
-    layers::rms_norm_unit_3d(x) * gamma.reshape([1, 1, d])
 }
 
 fn trunk(
@@ -455,13 +631,13 @@ fn trunk(
     if model.arch_mode() == ArchMode::Dense {
         let mut x = emb;
         for (block, cache) in model.layers.iter().zip(layers) {
-            let z = layers::rms_norm_3d(&block.pre, x.clone());
-            let (delta, _) = cache.attention(&block.attn, z, layout, &[], None, amp);
+            let z = layers::rms_norm_3d_zc(&block.pre, x.clone(), block.zero_centered_rms);
+            let (delta, _) = cache.attention(&block.attn, z, layout, &[], None, amp, None);
             x = x + delta;
-            let z = post_norm(block, x.clone());
+            let z = block.post_norm(x.clone());
             x = x + block.ffn.forward(z, amp);
         }
-        return layers::rms_norm_3d(&model.final_norm, x);
+        return layers::rms_norm_3d_zc(&model.final_norm, x, model.zero_centered_rms);
     }
 
     let d = model.d_model;
@@ -496,7 +672,7 @@ fn trunk(
         Vec::new()
     };
     let mut moe_idx = 0usize;
-    for (i, (block, layer_cache)) in model.layers.iter().zip(layers).enumerate() {
+    for (i, block) in model.layers.iter().enumerate() {
         let before = s0.clone() * 0.6 + s1.clone() * 0.4;
         let mut h = before.clone();
         let anchor_layer = i % model.depth_stride == 0;
@@ -576,8 +752,35 @@ fn trunk(
         if has_loop {
             va_len_at_layer[i] = value_anchors.len();
         }
-        let (ns0, ns1, v) =
-            layer_cache.step_kora_block(block, s0, s1, layout, &value_anchors, route, m_load, amp);
+        let adaptive = model.ouro_halt.is_some() && layout.seq_len == 1;
+        layers[i].record_write = adaptive && (loop_start..loop_end).contains(&i);
+        let (ns0, ns1, v) = if let Some(owner) = model.global_kv_owner(i).filter(|&o| o < i) {
+            let (left, right) = layers.split_at_mut(i);
+            let donor = &left[owner];
+            right[0].step_kora_block(
+                block,
+                s0,
+                s1,
+                layout,
+                &value_anchors,
+                route,
+                m_load,
+                amp,
+                Some((&donor.k_rot, &donor.v_mixed)),
+            )
+        } else {
+            layers[i].step_kora_block(
+                block,
+                s0,
+                s1,
+                layout,
+                &value_anchors,
+                route,
+                m_load,
+                amp,
+                None,
+            )
+        };
         s0 = ns0;
         s1 = ns1;
         if i == 0 || (model.vstack && anchor_layer && value_anchors.len() < 3) {
@@ -588,16 +791,50 @@ fn trunk(
             && i + 1 == loop_end
         {
             let extra_passes = model.loop_passes.saturating_sub(1).max(1);
-            for (pass_idx, pass_layers) in loop_layers.iter_mut().enumerate().take(extra_passes) {
+            let (mut survival, mut mass) = (1.0, 0.0);
+            for pass_idx in 0..extra_passes {
+                let (done, pending) = loop_layers.split_at_mut(pass_idx);
+                if adaptive && let Some(head) = &model.ouro_halt {
+                    let hazard: f32 = head.halt_prob(&s0, &s1).into_scalar();
+                    let exit;
+                    (exit, survival, mass) = crate::loop_adaptive::decide_hard_exit_step(
+                        hazard,
+                        survival,
+                        mass,
+                        model.adaptive_exit_threshold,
+                        false,
+                    );
+                    if exit {
+                        let source = done
+                            .last()
+                            .map(Vec::as_slice)
+                            .unwrap_or(&layers[loop_start..loop_end]);
+                        for skipped in pending {
+                            for (offset, (dst, src)) in skipped.iter_mut().zip(source).enumerate() {
+                                dst.carry(
+                                    src,
+                                    layout.rel_cpu[0],
+                                    model.global_kv_owner(loop_start + offset).is_some(),
+                                );
+                            }
+                        }
+                        break;
+                    }
+                }
+                let pass_layers = &mut pending[0];
                 let pass = pass_idx + 1;
                 let cue = (le.val() * (pass as f32)).reshape([1, 1, d]);
                 s0 = s0 + cue.clone();
                 s1 = s1 + cue;
                 for (offset, pass_cache) in pass_layers.iter_mut().enumerate() {
+                    pass_cache.record_write = adaptive && pass_idx + 1 < extra_passes;
                     let j = loop_start + offset;
                     let m_load2 = moe_layer_slot[j].map(|slot| &loads.moe[slot]);
                     let va_slice = &value_anchors[..va_len_at_layer[j]];
                     let dr2 = (j > 0).then(|| &model.depth[j - 1]);
+                    let shared_donor = model
+                        .global_kv_owner(j)
+                        .map(|owner| (&layers[owner].k_rot, &layers[owner].v_mixed));
                     let (ns0, ns1, _) = pass_cache.step_kora_block(
                         &model.layers[j],
                         s0,
@@ -607,9 +844,18 @@ fn trunk(
                         dr2,
                         m_load2,
                         amp,
+                        shared_donor,
                     );
                     s0 = ns0;
                     s1 = ns1;
+                }
+            }
+            if adaptive {
+                for state in layers[loop_start..loop_end]
+                    .iter_mut()
+                    .chain(loop_layers.iter_mut().flatten())
+                {
+                    state.delta_write = None;
                 }
             }
         }
@@ -628,7 +874,7 @@ fn trunk(
         let back = a1.clone() * weight(0) + a2.clone() * weight(1) + a3.clone() * weight(2);
         h = h - rho * back;
     }
-    layers::rms_norm_3d(&model.final_norm, h)
+    layers::rms_norm_3d_zc(&model.final_norm, h, model.zero_centered_rms)
 }
 
 #[derive(Default)]
@@ -1212,7 +1458,10 @@ impl KoraKvCache {
         // The trunk depends on earlier KV and Canon rows, but never on the
         // pointer. Batch all new pointer projections and cache appends below.
         let mut pointer_rows = Vec::new();
-        if cached > 0 && suffix.len() > 1 {
+        // Adaptive prefill advances the same per-token state machine as decode.
+        // Pointer projections remain batched, including across context rebuilds.
+        let tokenwise = model.ouro_halt.is_some() || cached > 0;
+        if tokenwise && t > cached + 1 {
             if model.pointer.is_some() {
                 pointer_rows.reserve_exact(suffix.len());
             }
@@ -1224,7 +1473,7 @@ impl KoraKvCache {
                 }
             }
         }
-        let layout = if cached == 0 && t > 1 {
+        let layout = if !tokenwise && t > 1 {
             let ids = &self.window[self.doc_start..];
             let mut layout = DocumentLayout::build(
                 ids,
@@ -1511,6 +1760,108 @@ mod tests {
         let prompt = [0, 68, 11, 0, 15, 17, 19, 23, 15, 17, 19, 23, 15];
         let steps = [17, 19, 23, 0, 15, 17, 15, 17, 15, 17];
         check_prefixes(cfg, &prompt, &steps);
+    }
+
+    #[test]
+    fn adaptive_loop_carries_each_visit_and_matches_tokenwise_prefill() {
+        let dev = Device::flex();
+        for (hybrid, kda, shared) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let cfg = KoraConfig::mini(ArchMode::Full)
+                .with_vstack(true)
+                .with_hybrid_deltanet(hybrid)
+                .with_deltanet_kda(kda)
+                .with_shared_global_kv(shared)
+                .with_loop_passes(3)
+                .with_adaptive_loop(true);
+            let mut model = fixture(&cfg, &dev);
+            let loads = KoraLoadStates::new(&cfg, &dev);
+            let rope = RopeTable::new(&cfg);
+            let mut cache = KoraKvCache::new(&cfg, &dev);
+            let ids = [0, 5, 7, 5, 9];
+            let out = cache.prefill(&model, &loads, &cfg, &rope, &ids, false, &dev);
+            // Compare each forced depth with the ordinary fixed-depth decoder
+            // sharing the exact same initialized weights and nonzero loop cue.
+            for (depth, threshold) in [(1, 0.5), (2, 0.75), (3, 1.0)] {
+                let mut hard = model.clone();
+                hard.adaptive_exit_threshold = threshold;
+                let fixed_cfg = cfg
+                    .clone()
+                    .with_adaptive_loop(false)
+                    .with_loop_passes(depth);
+                let mut fixed = model.clone();
+                fixed.ouro_halt = None;
+                fixed.loop_passes = depth;
+                if depth == 1 {
+                    fixed.loop_embed = None;
+                }
+                let mut h = KoraKvCache::new(&cfg, &dev);
+                let mut f = KoraKvCache::new(&fixed_cfg, &dev);
+                for (i, &id) in ids.iter().enumerate() {
+                    let actual = h.decode_step(&hard, &loads, &cfg, &rope, id, false, &dev);
+                    let expected =
+                        f.decode_step(&fixed, &loads, &fixed_cfg, &rope, id, false, &dev);
+                    assert_close(actual, expected, &ids[..=i]);
+                }
+            }
+            let mut single = KoraKvCache::new(&cfg, &dev);
+            for (i, &id) in ids.iter().enumerate() {
+                let got = single.decode_step(&model, &loads, &cfg, &rope, id, false, &dev);
+                if i + 1 == ids.len() {
+                    assert_close(got, out.clone(), &ids);
+                }
+            }
+            // The initially symmetric gate crosses the threshold on pass one.
+            let equal = |a: Tensor<4>, b: Tensor<4>| {
+                assert_eq!(a.into_data(), b.into_data());
+            };
+            for pass in &cache.loop_layers {
+                for (offset, state) in pass.iter().enumerate() {
+                    let j = cfg.layers / 4 + offset;
+                    let source = &cache.layers[j];
+                    if cfg.is_deltanet_layer(j) {
+                        equal(
+                            state.delta_state.clone().unwrap(),
+                            source.delta_state.clone().unwrap(),
+                        );
+                    } else if cfg.global_kv_owner(j).is_none() {
+                        assert_eq!(state.k_rot.len(), ids.len());
+                        equal(state.k_rot.view(), source.k_rot.view());
+                        equal(state.v_mixed.view(), source.v_mixed.view());
+                    } else {
+                        assert_eq!(state.k_rot.len(), 0);
+                    }
+                    for (dst, src) in [
+                        (&state.canon0_hist, &source.canon0_hist),
+                        (&state.canon1_hist, &source.canon1_hist),
+                    ] {
+                        for i in 0..3 {
+                            assert_eq!(
+                                dst.0[i].clone().unwrap().into_data(),
+                                src.0[i].clone().unwrap().into_data()
+                            );
+                        }
+                    }
+                }
+            }
+            for (id, threshold) in [(3, 1.0), (7, 0.7), (1, 0.5), (2, 1.0), (0, 0.5), (4, 1.0)] {
+                model.adaptive_exit_threshold = threshold;
+                let a = cache.decode_step(&model, &loads, &cfg, &rope, id, false, &dev);
+                let b = single.decode_step(&model, &loads, &cfg, &rope, id, false, &dev);
+                assert_close(a, b, cache.window());
+                for pass in &cache.loop_layers {
+                    for (offset, state) in pass.iter().enumerate() {
+                        let j = cfg.layers / 4 + offset;
+                        if !cfg.is_deltanet_layer(j) && cfg.global_kv_owner(j).is_none() {
+                            assert_eq!(state.k_rot.len(), cache.len() - cache.doc_start);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -2221,6 +2572,7 @@ mod tests {
             &[],
             None,
             AmpPrecision::F32,
+            None,
         );
         let (ref_att, ref_v) =
             model.layers[0]
@@ -2392,5 +2744,71 @@ mod tests {
         eprintln!(
             "[TEST v4_hybrid_loop] h_diff={h_diff:.2e} p_diff={p_diff:.2e} lam_diff={l_diff:.2e} turn_p_diff={max_turn_p_diff:.2e} turn_lam_diff={max_turn_l_diff:.2e}"
         );
+    }
+
+    #[test]
+    fn kv_cache_v45_kda_shared_kv_zero_centered_loop2_matches_full_forward() {
+        let dev = Device::flex();
+        dev.seed(4829);
+        // 9-layer Mini-width model: globals at {3, 7, 8} so L8 is a strict upper shared-KV
+        // reader of L7, while Loop2 (layers 2..7) repeats L3 reading L3's first-visit bank.
+        let mut cfg = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2);
+        cfg.layers = 9;
+        cfg.routed_sites_list = vec![2, 3, 4, 5, 6, 7, 8];
+        cfg.static_layers = vec![1, 7];
+        cfg.readers = vec![2, 5, 8];
+        cfg.depth_stride = 2;
+        cfg.validate();
+
+        let model = KoraModel::new(&cfg, &dev);
+        assert_eq!(model.census(), cfg.expected_full_counts());
+        let loads = KoraLoadStates::new(&cfg, &dev);
+        let rope = RopeTable::new(&cfg);
+        let prompt = [0, 15, 17, 19, 15, 17, 19, 0, 21, 23, 25, 21, 23];
+
+        let opts = GenerateConfig {
+            max_new_tokens: 6,
+            temperature: 0.0,
+            ..Default::default()
+        };
+        let cached =
+            KvCachedGenerator::generate(&model, &loads, &cfg, &rope, &prompt, &opts, false, &dev);
+        let full =
+            KoraGenerator::generate(&model, &loads, &cfg, &rope, &prompt, &opts, false, &dev);
+        assert_eq!(cached.ids, full.ids);
+        assert!((cached.mean_copy_weight - full.mean_copy_weight).abs() < 1e-5);
+
+        let mut cache = KoraKvCache::new(&cfg, &dev);
+        let (p_prefill, lam_prefill) =
+            cache.prefill(&model, &loads, &cfg, &rope, &prompt, false, &dev);
+        let (p_ref, lam_ref) =
+            KoraGenerator::next_token_probs(&model, &loads, &cfg, &rope, &prompt, false, &dev);
+        assert_close((p_prefill, lam_prefill), (p_ref, lam_ref), &prompt);
+
+        let mut seq = prompt.to_vec();
+        for tok in [25u32, 0, 15, 17, 19] {
+            let step = cache.decode_step(&model, &loads, &cfg, &rope, tok, false, &dev);
+            seq.push(tok);
+            let exp =
+                KoraGenerator::next_token_probs(&model, &loads, &cfg, &rope, &seq, false, &dev);
+            assert_close(step, exp, &seq);
+        }
+
+        // Verify ZERO KV allocations on DeltaNet layers, upper shared-KV reader L8, AND all Loop2 layers!
+        assert_eq!(cache.layers[8].k_rot.allocations, 0);
+        assert_eq!(cache.layers[8].v_mixed.allocations, 0);
+        assert!(cache.layers[3].k_rot.allocations >= 1);
+        assert!(cache.layers[7].k_rot.allocations >= 1);
+        for pass_layers in &cache.loop_layers {
+            for layer in pass_layers {
+                assert_eq!(layer.k_rot.allocations, 0);
+                assert_eq!(layer.v_mixed.allocations, 0);
+            }
+        }
     }
 }

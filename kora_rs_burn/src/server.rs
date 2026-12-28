@@ -826,26 +826,96 @@ fn sampling_params(fields: &Object) -> Parsed<SamplingParams> {
     })
 }
 
-fn chat_messages(fields: &Object) -> Parsed<Vec<ChatMessage>> {
+fn chat_messages(fields: &Object) -> Parsed<(Vec<ChatMessage>, bool)> {
     let Some(Json::Array(messages)) = field(fields, "messages") else {
         return Err("expected a messages array");
     };
-    let mut result = Vec::with_capacity(messages.len());
+    let tools = if let Some(raw_tools) = field(fields, "tools") {
+        let parsed_json =
+            crate::generate::Json::parse(&raw_tools.to_string()).map_err(|_| "invalid tools")?;
+        crate::tool_calling::parse_openai_tools(&parsed_json).map_err(|_| "invalid tools")?
+    } else {
+        Vec::new()
+    };
+    let mut result = Vec::with_capacity(messages.len() + usize::from(!tools.is_empty()));
     for item in messages {
         let message = item.as_object()?;
-        result.push(ChatMessage {
-            role: field(message, "role")
-                .ok_or("missing message role")?
-                .as_str()?
-                .into(),
-            content: field(message, "content")
+        let role = field(message, "role")
+            .ok_or("missing message role")?
+            .as_str()?;
+        if role == "tool" {
+            let content = field(message, "content")
                 .ok_or("missing message content")?
-                .as_str()?
-                .into(),
+                .as_str()?;
+            let name = field(message, "name").and_then(|v| v.as_str().ok());
+            let call_id = field(message, "tool_call_id").and_then(|v| v.as_str().ok());
+            let formatted =
+                crate::tool_calling::format_tool_response_message(name, call_id, content);
+            if let Some(prev) = result
+                .last_mut()
+                .filter(|m: &&mut ChatMessage| m.role == "user")
+            {
+                prev.content.push('\n');
+                prev.content.push_str(&formatted);
+            } else {
+                result.push(ChatMessage {
+                    role: "user".into(),
+                    content: formatted,
+                });
+            }
+            continue;
+        }
+        let content_opt = field(message, "content").map(|v| v.as_str()).transpose()?;
+        let content = if let Some(text) = content_opt
+            && !text.is_empty()
+        {
+            text.to_owned()
+        } else if role == "assistant"
+            && let Some(Json::Array(calls)) = field(message, "tool_calls")
+        {
+            let mut rendered = Vec::with_capacity(calls.len());
+            for call in calls {
+                let obj = call.as_object()?;
+                let func = field(obj, "function")
+                    .ok_or("missing tool_calls function")?
+                    .as_object()?;
+                let name = field(func, "name")
+                    .ok_or("missing tool_calls function name")?
+                    .as_str()?;
+                let args = field(func, "arguments")
+                    .ok_or("missing tool_calls function arguments")?
+                    .as_str()?;
+                let parsed_args =
+                    Json::parse(args.as_bytes()).map_err(|_| "invalid tool_calls arguments")?;
+                rendered.push(object([("name", string(name)), ("arguments", parsed_args)]));
+            }
+            format!("<tool_call>{}</tool_call>", Json::Array(rendered))
+        } else {
+            content_opt.ok_or("missing message content")?.to_owned()
+        };
+        result.push(ChatMessage {
+            role: role.into(),
+            content,
         });
     }
+    if !tools.is_empty() {
+        if result.first().is_some_and(|m| m.role == "system") {
+            let merged =
+                crate::tool_calling::render_tools_system_prompt(Some(&result[0].content), &tools);
+            result[0].content = merged;
+        } else {
+            let sys = crate::tool_calling::render_tools_system_prompt(None, &tools);
+            result.insert(
+                0,
+                ChatMessage {
+                    role: "system".into(),
+                    content: sys,
+                },
+            );
+        }
+    }
     validate_chat(&result)?;
-    Ok(result)
+    Ok((result, !tools.is_empty()))
 }
 
 fn completion_id(chat: bool) -> (String, u64) {
@@ -859,7 +929,7 @@ fn completion_id(chat: bool) -> (String, u64) {
     (format!("{prefix}-{created:x}-{serial:x}"), created)
 }
 
-fn completion_response(model: &str, reply: CompletionResult, chat: bool) -> Json {
+fn completion_response(model: &str, reply: CompletionResult, chat: bool, has_tools: bool) -> Json {
     let (id, created) = completion_id(chat);
     let kind = if chat {
         "chat.completion"
@@ -873,14 +943,47 @@ fn completion_response(model: &str, reply: CompletionResult, chat: bool) -> Json
     } else {
         0.0
     };
+    let mut finish_reason = reply.finish_reason;
     let content = if chat {
-        (
-            "message",
-            object([
-                ("role", string("assistant")),
-                ("content", string(reply.text)),
-            ]),
-        )
+        if has_tools {
+            let parsed = crate::tool_calling::parse_assistant_tool_calls(&reply.text);
+            if !parsed.tool_calls.is_empty() {
+                finish_reason = "tool_calls".into();
+                let calls_json =
+                    crate::tool_calling::render_openai_tool_calls_json(&parsed.tool_calls);
+                let calls_val =
+                    Json::parse(calls_json.as_bytes()).expect("valid OpenAI tool_calls JSON");
+                let text_val = if parsed.visible_text.trim().is_empty() {
+                    Json::Null
+                } else {
+                    string(parsed.visible_text)
+                };
+                (
+                    "message",
+                    object([
+                        ("role", string("assistant")),
+                        ("content", text_val),
+                        ("tool_calls", calls_val),
+                    ]),
+                )
+            } else {
+                (
+                    "message",
+                    object([
+                        ("role", string("assistant")),
+                        ("content", string(reply.text)),
+                    ]),
+                )
+            }
+        } else {
+            (
+                "message",
+                object([
+                    ("role", string("assistant")),
+                    ("content", string(reply.text)),
+                ]),
+            )
+        }
     } else {
         ("text", string(reply.text))
     };
@@ -888,7 +991,7 @@ fn completion_response(model: &str, reply: CompletionResult, chat: bool) -> Json
         ("index", Json::Number("0".into())),
         content,
         ("logprobs", Json::Null),
-        ("finish_reason", string(reply.finish_reason)),
+        ("finish_reason", string(finish_reason)),
     ]);
     object([
         ("id", string(id)),
@@ -1075,6 +1178,7 @@ enum Response {
         prompt: Prompt,
         params: SamplingParams,
         stream: bool,
+        has_tools: bool,
     },
 }
 
@@ -1133,16 +1237,18 @@ fn dispatch(request: Request, model_name: &str) -> Parsed<Response> {
                 _ => return Err("stream must be a boolean"),
             };
             let params = sampling_params(fields)?;
-            let prompt = if path == "/v1/chat/completions" {
-                Prompt::Chat(chat_messages(fields)?)
+            let (prompt, has_tools) = if path == "/v1/chat/completions" {
+                let (msgs, has_tools) = chat_messages(fields)?;
+                (Prompt::Chat(msgs), has_tools)
             } else {
                 let prompt = field(fields, "prompt").ok_or("missing prompt")?.as_str()?;
-                Prompt::Text(prompt.to_owned())
+                (Prompt::Text(prompt.to_owned()), false)
             };
             return Ok(Response::Completion {
                 prompt,
                 params,
                 stream,
+                has_tools,
             });
         }
     };
@@ -1154,6 +1260,7 @@ fn write_sse(
     engine: &mut impl InferenceEngine,
     prompt: &Prompt,
     params: &SamplingParams,
+    has_tools: bool,
 ) -> io::Result<()> {
     let chat = matches!(prompt, Prompt::Chat(_));
     let (id, created) = completion_id(chat);
@@ -1194,6 +1301,7 @@ fn write_sse(
     if chat {
         emit(object([("role", string("assistant"))]), None)?;
     }
+    let mut buffered = String::new();
     let result = stream_filtered(
         params,
         chat,
@@ -1202,16 +1310,39 @@ fn write_sse(
             Prompt::Text(text) => engine.stream_text(text, params, on_chunk),
         },
         |chunk| {
-            let content = if chat {
-                object([("content", string(chunk))])
+            if chat && has_tools {
+                buffered.push_str(chunk);
+                Ok(())
             } else {
-                string(chunk)
-            };
-            emit(content, None)
+                let content = if chat {
+                    object([("content", string(chunk))])
+                } else {
+                    string(chunk)
+                };
+                emit(content, None)
+            }
         },
     )?;
     match result {
-        Ok(reply) => emit(if chat { object([]) } else { string("") }, Some(&reply))?,
+        Ok(mut reply) => {
+            if chat && has_tools {
+                let parsed = crate::tool_calling::parse_assistant_tool_calls(&buffered);
+                if !parsed.visible_text.trim().is_empty() {
+                    emit(object([("content", string(&parsed.visible_text))]), None)?;
+                }
+                if !parsed.tool_calls.is_empty() {
+                    let delta_json =
+                        crate::tool_calling::render_openai_tool_calls_sse_delta(&parsed.tool_calls);
+                    let delta_val =
+                        Json::parse(delta_json.as_bytes()).expect("valid OpenAI SSE tool_calls");
+                    emit(object([("tool_calls", delta_val)]), None)?;
+                    reply.finish_reason = "tool_calls".into();
+                } else if parsed.visible_text.is_empty() && !buffered.is_empty() {
+                    emit(object([("content", string(&buffered))]), None)?;
+                }
+            }
+            emit(if chat { object([]) } else { string("") }, Some(&reply))?
+        }
         Err(message) => {
             // Headers are already on the wire, so report errors inside SSE.
             let frame = format!("data: {}\n\n", error_body("server_error", &message));
@@ -1229,7 +1360,7 @@ fn process(
     output: &mut impl Write,
 ) -> io::Result<()> {
     let plan = request.and_then(|req| dispatch(req, engine.model_name()).map_err(Into::into));
-    let (prompt, params) = match plan {
+    let (prompt, params, has_tools) = match plan {
         Err(RequestError::BadRequest(message)) => {
             return output.write_all(&error("400 Bad Request", message, None));
         }
@@ -1246,6 +1377,7 @@ fn process(
             prompt,
             params,
             stream,
+            has_tools,
         }) => {
             let validation = match &prompt {
                 Prompt::Text(text) => engine.validate_input(text),
@@ -1257,9 +1389,9 @@ fn process(
                 return output.write_all(&error("400 Bad Request", &message, None));
             }
             if stream {
-                return write_sse(output, engine, &prompt, &params);
+                return write_sse(output, engine, &prompt, &params, has_tools);
             }
-            (prompt, params)
+            (prompt, params, has_tools)
         }
     };
     let result = match &prompt {
@@ -1274,7 +1406,7 @@ fn process(
     };
     let chat = matches!(prompt, Prompt::Chat(_));
     reply.finish(&params, chat);
-    let body = completion_response(engine.model_name(), reply, chat);
+    let body = completion_response(engine.model_name(), reply, chat, has_tools);
     output.write_all(&response("200 OK", Some(body), None))
 }
 
@@ -2071,7 +2203,7 @@ mod tests {
             .unwrap();
         reply.elapsed_ms = 0.0;
         reply.mean_copy_weight = f32::NAN;
-        let response = completion_response("kora-test", reply, true).to_string();
+        let response = completion_response("kora-test", reply, true, false).to_string();
         let value = Json::parse(response.as_bytes()).unwrap();
         assert_eq!(
             value.as_object().unwrap()["kora"],
@@ -2240,5 +2372,104 @@ mod tests {
             first_choice(&response)["text"],
             string("<think>private</think>\nanswer: caf\u{e9}")
         );
+    }
+
+    #[test]
+    fn openai_chat_tools_non_streaming_and_sse_roundtrip() {
+        struct ToolEngine {
+            last_system: String,
+            reply: String,
+        }
+        impl InferenceEngine for ToolEngine {
+            fn model_name(&self) -> &str {
+                "kora-tools"
+            }
+            fn complete_text(
+                &mut self,
+                _: &str,
+                _: &SamplingParams,
+            ) -> Result<CompletionResult, String> {
+                unreachable!()
+            }
+            fn complete_chat(
+                &mut self,
+                messages: &[ChatMessage],
+                _: &SamplingParams,
+            ) -> Result<CompletionResult, String> {
+                self.last_system = messages[0].content.clone();
+                Ok(CompletionResult {
+                    text: self.reply.clone(),
+                    prompt_tokens: 12,
+                    completion_tokens: 8,
+                    mean_copy_weight: 0.4,
+                    elapsed_ms: 5.0,
+                    finish_reason: "stop".into(),
+                })
+            }
+            fn stream_chat(
+                &mut self,
+                messages: &[ChatMessage],
+                params: &SamplingParams,
+                on_chunk: &mut dyn FnMut(&str) -> bool,
+            ) -> Result<CompletionResult, String> {
+                let res = self.complete_chat(messages, params)?;
+                on_chunk(&res.text);
+                Ok(res)
+            }
+        }
+
+        let mut engine = ToolEngine {
+            last_system: String::new(),
+            reply: r#"<think>need weather</think><tool_call>[{"name":"get_weather","arguments":{"city":"Tokyo"}}]</tool_call>"#.into(),
+        };
+        let body = r#"{
+            "model":"kora-tools",
+            "tools":[{"type":"function","function":{"name":"get_weather","description":"Get weather","parameters":{"type":"object"}}}],
+            "messages":[{"role":"user","content":"Weather in Tokyo?"}]
+        }"#;
+        let mut out = Vec::new();
+        let req = post("/v1/chat/completions", body);
+        let mut cur = io::Cursor::new(req);
+        let parsed_req = read_request(&mut cur, &mut Vec::new());
+        process(parsed_req, &mut engine, &mut out).unwrap();
+        assert!(engine.last_system.contains("<tools>"));
+        assert!(engine.last_system.contains("get_weather"));
+        let resp = decode(&out, 200);
+        let ch = first_choice(&resp);
+        assert_eq!(ch["finish_reason"], string("tool_calls"));
+        let msg = ch["message"].as_object().unwrap();
+        let Json::Array(calls) = &msg["tool_calls"] else {
+            panic!("expected tool_calls array")
+        };
+        assert_eq!(calls.len(), 1);
+        let func = calls[0].as_object().unwrap()["function"]
+            .as_object()
+            .unwrap();
+        assert_eq!(func["name"], string("get_weather"));
+        assert!(func["arguments"].as_str().unwrap().contains("Tokyo"));
+
+        // Streaming SSE with tools + multi-turn role="tool" follow-up
+        let mut sse_out = Vec::new();
+        let sse_body = r#"{
+            "model":"kora-tools",
+            "stream":true,
+            "tools":[{"type":"function","function":{"name":"get_weather"}}],
+            "messages":[
+                {"role":"user","content":"Weather in Tokyo?"},
+                {"role":"assistant","content":null,"tool_calls":[{"id":"call_kora_0","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Tokyo\"}"}}]},
+                {"role":"tool","tool_call_id":"call_kora_0","name":"get_weather","content":"{\"temp_c\":18}"}
+            ]
+        }"#;
+        let mut cur2 = io::Cursor::new(post("/v1/chat/completions", sse_body));
+        process(
+            read_request(&mut cur2, &mut Vec::new()),
+            &mut engine,
+            &mut sse_out,
+        )
+        .unwrap();
+        let sse_text = String::from_utf8(sse_out).unwrap();
+        assert!(sse_text.contains("\"tool_calls\""));
+        assert!(sse_text.contains("\"finish_reason\":\"tool_calls\""));
+        assert!(sse_text.contains("data: [DONE]"));
     }
 }

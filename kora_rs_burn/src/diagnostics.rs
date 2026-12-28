@@ -5,6 +5,7 @@
 //! heuristics for one window. Persistent starvation and usefulness require
 //! repeated evaluations on representative documents.
 
+use std::collections::HashMap;
 use std::fmt::{self, Write};
 use std::path::Path;
 
@@ -18,7 +19,7 @@ use crate::copy::DualCopyDoc;
 use crate::dynamics::KoraLoadStates;
 use crate::generate::{linear_logits, token_tensor};
 use crate::kbin::{KbinArchive, load_pytorch_weights_strict};
-use crate::layers::{DocumentLayout, RopeTable, rms_norm_unit_3d};
+use crate::layers::{DocumentLayout, RopeTable, rms_norm_3d_zc, rms_norm_unit_3d};
 use crate::memory::{NormalizedSemBank, SemLoadState, SemanticReader, V3EngramParams};
 use crate::model::KoraModel;
 
@@ -164,6 +165,13 @@ pub struct CopyDocHealthReport {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HealthReport {
+    pub lean_isoparam: bool,
+    pub adaptive_loop: bool,
+    pub adaptive_prior_beta: f64,
+    pub adaptive_prior_tau: f64,
+    pub adaptive_exit_threshold: f64,
+    pub adaptive_expected_depth: Option<f64>,
+    pub adaptive_kl_loss: Option<f64>,
     pub status: HealthStatus,
     pub valid_targets: usize,
     pub mhc: MhcContrastReport,
@@ -707,6 +715,7 @@ fn copy_health(
 }
 
 struct ProbeTrace {
+    exits: crate::model::ExitStats,
     hidden: Tensor<3>,
     mhc: MhcContrastReport,
     readers: Vec<SemReaderHealth>,
@@ -854,6 +863,17 @@ fn trace_probe(
     let mut gates = Vec::new();
     let mut anchors = Vec::new();
     let mut values = Vec::new();
+    let v4_anchor_layers: Vec<usize> = (0..model.layers.len())
+        .step_by(model.depth_stride)
+        .take(3)
+        .collect();
+    let loop_start = model.layers.len() / 4;
+    let loop_end = model.layers.len().saturating_sub(loop_start);
+    let mut exits = crate::model::ExitStats::default();
+    let mut moe_layer_slot: Vec<Option<usize>> = vec![None; model.layers.len()];
+    let mut va_len_at_layer: Vec<usize> = vec![0; model.layers.len()];
+    let mut shared_kv_banks: HashMap<usize, (Tensor<4>, Tensor<4>)> = HashMap::new();
+    let mut moe_idx = 0usize;
     let x = embedding(model.emb.val(), token_tensor(&layout.ids_cpu, 1, &device));
     let delta = Tensor::cat(
         vec![
@@ -870,6 +890,65 @@ fn trace_probe(
         .map(|m| (m, m.lookup(layout, false, &device), m.v3_table_rms()));
     let bank = model.bank.as_ref().map(|b| (b, b.normalize_keys()));
     let amp = AmpPrecision::F32;
+
+    #[allow(clippy::too_many_arguments)]
+    let run_block = |block: &crate::model::KoraBlock,
+                     s0: Tensor<3>,
+                     s1: Tensor<3>,
+                     va_slice: &[Tensor<4>],
+                     route: Option<&crate::layers::DepthRoute>,
+                     moe_slot: Option<usize>,
+                     donor_kv: Option<&(Tensor<4>, Tensor<4>)>,
+                     mhc: &mut MhcContrastReport,
+                     products: &mut Vec<f64>|
+     -> (
+        Tensor<3>,
+        Tensor<3>,
+        Tensor<4>,
+        Option<Tensor<1>>,
+        Option<(Tensor<4>, Tensor<4>)>,
+    ) {
+        let hc = block.hc0.as_ref().unwrap();
+        let (h, ctrl) = hc.read(&s0, &s1);
+        mhc.record(&ctrl, hc.ortho, products, &mask);
+        let z = block.canon0.as_ref().unwrap().forward(
+            rms_norm_3d_zc(&block.pre, h, block.zero_centered_rms),
+            layout,
+        );
+        let (a, v, produced_kv) = block
+            .attn
+            .forward_with_shared(z, layout, va_slice, route, amp, donor_kv);
+        let (s0, s1) = hc.write(s0, s1, ctrl, a);
+
+        let hc = block.hc1.as_ref().unwrap();
+        let (h, ctrl) = hc.read(&s0, &s1);
+        mhc.record(&ctrl, hc.ortho, products, &mask);
+        // KoraBlock::post_norm folds the untrained Arena tail to unit gain.
+        let trained = block.post.gamma.dims()[0];
+        let post = if trained == d {
+            rms_norm_3d_zc(&block.post, h, block.zero_centered_rms)
+        } else {
+            let front = if block.zero_centered_rms {
+                block.post.gamma.val() + 1.0
+            } else {
+                block.post.gamma.val()
+            };
+            let gamma = Tensor::cat(vec![front, Tensor::ones([d - trained], &device)], 0);
+            rms_norm_unit_3d(h) * gamma.reshape([1, 1, d])
+        };
+        let z = block.canon1.as_ref().unwrap().forward(post, layout);
+        let mut delta = block.ffn.forward(z.clone(), amp);
+        let mc = if let (Some(exp), Some(slot)) = (&block.experts, moe_slot) {
+            let (routed, c) = exp.forward(z, &loads.moe[slot], layout, amp);
+            delta = delta + routed;
+            Some(c)
+        } else {
+            None
+        };
+        let (s0, s1) = hc.write(s0, s1, ctrl, delta);
+        (s0, s1, v, mc, produced_kv)
+    };
+
     for (i, block) in model.layers.iter().enumerate() {
         let before = combine(&s0, &s1);
         let mut h = before.clone();
@@ -944,42 +1023,92 @@ fn trace_probe(
             s1 = s1 + diff;
         }
 
-        let hc = block.hc0.as_ref().unwrap();
-        let (h, ctrl) = hc.read(&s0, &s1);
-        mhc.record(&ctrl, hc.ortho, &mut products, &mask);
-        let z = block
-            .canon0
-            .as_ref()
-            .unwrap()
-            .forward(block.pre.forward(h), layout);
-        let (a, v) = block.attn.forward(z, layout, &values, route, amp);
-        if i == 0 || (model.vstack && i.is_multiple_of(model.depth_stride) && values.len() < 3) {
+        let slot = if block.experts.is_some() {
+            let s = moe_idx;
+            moe_layer_slot[i] = Some(s);
+            moe_idx += 1;
+            Some(s)
+        } else {
+            None
+        };
+        va_len_at_layer[i] = values.len();
+        let kv_owner = model.global_kv_owner(i);
+        let donor_kv = kv_owner
+            .filter(|&owner| owner != i)
+            .and_then(|owner| shared_kv_banks.get(&owner));
+        let (ns0, ns1, v, mc, produced_kv) = run_block(
+            block,
+            s0,
+            s1,
+            &values,
+            route,
+            slot,
+            donor_kv,
+            &mut mhc,
+            &mut products,
+        );
+        if let (Some(owner), Some(kv_pair)) = (kv_owner, produced_kv)
+            && owner == i
+        {
+            shared_kv_banks.insert(owner, kv_pair);
+        }
+        s0 = ns0;
+        s1 = ns1;
+        if i == 0 || (model.vstack && v4_anchor_layers.contains(&i)) {
             values.push(v);
         }
-        (s0, s1) = hc.write(s0, s1, ctrl, a);
-
-        let hc = block.hc1.as_ref().unwrap();
-        let (h, ctrl) = hc.read(&s0, &s1);
-        mhc.record(&ctrl, hc.ortho, &mut products, &mask);
-        // KoraBlock::post_norm folds the untrained Arena tail to unit gain.
-        let trained = block.post.gamma.dims()[0];
-        let post = if trained == d {
-            block.post.forward(h)
-        } else {
-            let gamma = Tensor::cat(
-                vec![block.post.gamma.val(), Tensor::ones([d - trained], &device)],
-                0,
-            );
-            rms_norm_unit_3d(h) * gamma.reshape([1, 1, d])
-        };
-        let z = block.canon1.as_ref().unwrap().forward(post, layout);
-        let mut delta = block.ffn.forward(z.clone(), amp);
-        if let Some(exp) = &block.experts {
-            let (routed, c) = exp.forward(z, &loads.moe[counts.len()], layout, amp);
+        if let Some(c) = mc {
             counts.push(c);
-            delta = delta + routed;
         }
-        (s0, s1) = hc.write(s0, s1, ctrl, delta);
+        if let Some(le) = &model.loop_embed
+            && loop_end > loop_start
+            && i + 1 == loop_end
+        {
+            let extra_passes = model.loop_passes.saturating_sub(1).max(1);
+            let mut candidates = Vec::new();
+            for pass in 1..=extra_passes {
+                if model.ouro_halt.is_some() {
+                    candidates.push(Tensor::stack(vec![s0.clone(), s1.clone()], 2));
+                }
+                let cue = (le.val() * (pass as f32)).reshape([1, 1, d]);
+                s0 = s0 + cue.clone();
+                s1 = s1 + cue;
+                for (j, &slot_opt) in moe_layer_slot
+                    .iter()
+                    .enumerate()
+                    .take(loop_end)
+                    .skip(loop_start)
+                {
+                    let va_slice = &values[..va_len_at_layer[j]];
+                    let dr2 = (j > 0).then(|| &model.depth[j - 1]);
+                    let loop_donor = model
+                        .global_kv_owner(j)
+                        .and_then(|owner| shared_kv_banks.get(&owner));
+                    let (ns0_2, ns1_2, _, mc2, _) = run_block(
+                        &model.layers[j],
+                        s0,
+                        s1,
+                        va_slice,
+                        dr2,
+                        slot_opt,
+                        loop_donor,
+                        &mut mhc,
+                        &mut products,
+                    );
+                    s0 = ns0_2;
+                    s1 = ns1_2;
+                    if let (Some(c2), Some(slot2)) = (mc2, slot_opt) {
+                        counts[slot2] = counts[slot2].clone() + c2;
+                    }
+                }
+            }
+            if model.ouro_halt.is_some() {
+                candidates.push(Tensor::stack(vec![s0, s1], 2));
+                let (mixed, stats) = model.mix_exits(candidates, layout);
+                (s0, s1) = crate::model::unpack_streams(mixed);
+                exits = stats;
+            }
+        }
         if i >= 2 * model.layers.len() / 3 {
             // For two streams, ||QX||^2 = ||s0 - s1||^2 / 2.
             let diff = (s0.clone() - s1.clone()).square().sum_dim(2);
@@ -1012,7 +1141,8 @@ fn trace_probe(
         h = h - rho * (a.clone() * w(0) + b.clone() * w(1) + c.clone() * w(2));
     }
     ProbeTrace {
-        hidden: model.final_norm.forward(h),
+        exits,
+        hidden: rms_norm_3d_zc(&model.final_norm, h, model.zero_centered_rms),
         mhc,
         readers,
         counts,
@@ -1069,6 +1199,13 @@ pub fn audit_model_health(
     device: &Device,
 ) -> HealthReport {
     let mut report = HealthReport {
+        lean_isoparam: cfg.lean_isoparam,
+        adaptive_loop: cfg.adaptive_loop,
+        adaptive_prior_beta: cfg.adaptive_prior_beta.into(),
+        adaptive_prior_tau: cfg.adaptive_prior_tau.into(),
+        adaptive_exit_threshold: cfg.adaptive_exit_threshold.into(),
+        adaptive_expected_depth: None,
+        adaptive_kl_loss: None,
         status: HealthStatus::Ok,
         valid_targets: 0,
         mhc: empty_mhc(),
@@ -1111,6 +1248,8 @@ pub fn audit_model_health(
     );
     let warnings = &mut report.warnings;
     let trace = trace_probe(model, loads, &layout, valid, warnings);
+    report.adaptive_expected_depth = trace.exits.depth.map(|t| floats(t)[0] as f64);
+    report.adaptive_kl_loss = trace.exits.kl.map(|t| floats(t)[0] as f64);
     report.mhc = trace.mhc;
     report.sembank = model
         .bank
@@ -1174,6 +1313,16 @@ impl fmt::Display for HealthReport {
             "Kora health {:?} ({} valid targets)",
             self.status, self.valid_targets
         )?;
+        if self.lean_isoparam {
+            writeln!(f, "Lean-A with widened dense and shared FFNs")?;
+        }
+        if let (Some(depth), Some(kl)) = (self.adaptive_expected_depth, self.adaptive_kl_loss) {
+            writeln!(
+                f,
+                "Ouro mean depth {depth:.4}, KL {kl:.6} nats, threshold {:.4}",
+                self.adaptive_exit_threshold
+            )?;
+        }
         let m = &self.mhc;
         if !m.sublayers.is_empty() {
             writeln!(
@@ -1315,6 +1464,11 @@ impl JsonValue for f64 {
         }
     }
 }
+impl JsonValue for bool {
+    fn json(&self) -> String {
+        self.to_string()
+    }
+}
 impl JsonValue for usize {
     fn json(&self) -> String {
         self.to_string()
@@ -1361,6 +1515,13 @@ macro_rules! json_fields {
 }
 json_fields!(
     HealthReport,
+    lean_isoparam,
+    adaptive_loop,
+    adaptive_prior_beta,
+    adaptive_prior_tau,
+    adaptive_exit_threshold,
+    adaptive_expected_depth,
+    adaptive_kl_loss,
     status,
     valid_targets,
     mhc,
@@ -1750,6 +1911,62 @@ mod tests {
                 (lambda.mean().into_scalar::<f32>() as f64 - copy.mean_copy_probability).abs()
                     < 1e-6
             );
+        }
+    }
+
+    #[test]
+    fn probe_matches_production_trunk_on_v45_and_lean_loop2() {
+        let device = Device::flex();
+        let targets = &TOKENS[1..];
+        let t = targets.len();
+        for (no_sembank, adaptive) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut cfg = KoraConfig::mini(ArchMode::Full)
+                .with_vstack(true)
+                .with_deltanet_kda(true)
+                .with_shared_global_kv(true)
+                .with_zero_centered_rms(true)
+                .with_loop_passes(2);
+            if no_sembank {
+                cfg = cfg.with_no_sembank(true).with_lean_isoparam(adaptive);
+            }
+            cfg = cfg.with_adaptive_loop(adaptive);
+            let model = KoraModel::new(&cfg, &device);
+            let loads = KoraLoadStates::new(&cfg, &device);
+            let layout = DocumentLayout::build(
+                &TOKENS[..t],
+                targets,
+                1,
+                t,
+                cfg.bos_id,
+                cfg.vocab as u32,
+                &RopeTable::new(&cfg),
+                &device,
+            );
+            let ids = token_tensor(&layout.ids_cpu, 1, &device);
+            let (h, counts, _, _, _) =
+                model.forward_features(ids, &layout, &loads, None, 0.0, false, AmpPrecision::F32);
+            let trace = trace_probe(&model, &loads, &layout, 7, &mut Vec::new());
+            if adaptive {
+                let report = audit(&cfg, &model, &device);
+                assert_eq!(report.adaptive_expected_depth, Some(1.5));
+                assert!(report.adaptive_kl_loss.unwrap().abs() < 1e-6);
+                assert_eq!(report.lean_isoparam, no_sembank);
+            }
+            assert_eq!(
+                floats(h),
+                floats(trace.hidden),
+                "v4.5 trace_probe hidden mismatch (no_sembank={no_sembank})"
+            );
+            assert_eq!(trace.counts.len(), counts.len());
+            for (a, b) in trace.counts.into_iter().zip(counts) {
+                assert_eq!(
+                    floats(a),
+                    floats(b),
+                    "v4.5 trace_probe MoE counts mismatch (no_sembank={no_sembank})"
+                );
+            }
+            // Mini L=5 Loop2 executes 5 primary + 3 loop = 8 blocks = 16 mHC2 sublayer writes.
+            assert_eq!(trace.mhc.sublayers.len(), 16);
         }
     }
 

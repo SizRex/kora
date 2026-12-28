@@ -602,60 +602,88 @@ fn select_cast_3d_fwd_kernel<F: Float>(
     }
 }
 
-/// Coalesced zero-atomic FP32 backward for 3D expert weight gather + cast.
-/// One thread per `(expert, r, c)` element scans `owners` in 256-tile shared-memory
-/// chunks (1 KiB LDS), reading each `dy[tile, r, c]` globally at most once and
-/// accumulating strictly in FP32.
+/// One lane per expert (one workgroup for all supported routing geometries).
+/// Build exclusive boundaries once per owner slice, independent of weight size.
+/// Packed owners are sorted, so positions are already physical tile indices.
+/// Arbitrary public gather inputs use a stable permutation after the boundaries.
+#[cube(launch_unchecked)]
+fn select_segments_kernel(
+    owners: &Tensor<i32>,
+    plan: &mut Tensor<i32>,
+    experts: usize,
+    tiles: usize,
+) {
+    let e = ((CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) * CUBE_DIM_X + UNIT_POS_X) as usize;
+    if e >= experts {
+        terminate!();
+    }
+    let mut start = 0usize;
+    let mut previous = 0i32;
+    let mut sorted = 1i32;
+    for t in 0..tiles {
+        let owner = owners[t];
+        if owner < previous {
+            sorted = 0i32;
+        }
+        if owner < e as i32 {
+            start += 1usize;
+        }
+        previous = owner;
+    }
+    plan[e] = start as i32;
+    if e == 0usize {
+        plan[experts] = tiles as i32;
+        plan[experts + 1usize] = sorted;
+    }
+    if sorted == 0i32 {
+        let mut dst = experts + 2usize + start;
+        for t in 0..tiles {
+            if owners[t] == e as i32 {
+                plan[dst] = t as i32;
+                dst += 1usize;
+            }
+        }
+    }
+}
+
+/// Each workgroup owns a contiguous strip of one expert. Empty segments
+/// leave the FP32 accumulator untouched. Preserve tile order and add each
+/// chunk's sum once, just as separate gradient registrations would do.
 #[cube(launch_unchecked)]
 fn select_cast_3d_bwd_kernel<F: Float>(
     dy: &Tensor<F>,
-    owners: &Tensor<i32>,
+    plan: &Tensor<i32>,
     d_weight: &mut Tensor<f32>,
-    num_experts: usize,
-    tiles: usize,
+    experts: usize,
+    strips: usize,
     inner: usize,
     #[define(F)] _dy_dtype: ElemType,
 ) {
-    let total = num_experts * inner;
-    let idx = ((CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) * CUBE_DIM_X + UNIT_POS_X) as usize;
-    let lane = UNIT_POS_X as usize;
-    let mut sh_owners = Shared::<[i32]>::new_slice(256usize);
-
-    let mut expert_i = num_experts as i32;
-    let mut rem = 0usize;
-    if idx < total {
-        let expert = idx / inner;
-        rem = idx - expert * inner;
-        expert_i = expert as i32;
+    let group = (CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) as usize;
+    let e = group / strips;
+    if e >= experts {
+        terminate!();
     }
-    let mut acc = 0.0f32;
-
-    let mut tile_base = 0usize;
-    while tile_base < tiles {
-        let mut chunk_len = tiles - tile_base;
-        if chunk_len > 256usize {
-            chunk_len = 256usize;
-        }
-        if lane < chunk_len {
-            sh_owners[lane] = owners[tile_base + lane];
-        }
-        sync_cube();
-
-        if idx < total {
-            let mut k = 0usize;
-            while k < chunk_len {
-                if sh_owners[k] == expert_i {
-                    acc += f32::cast_from(dy[(tile_base + k) * inner + rem]);
-                }
-                k += 1usize;
+    let start = plan[e] as usize;
+    let end = plan[e + 1usize] as usize;
+    if start == end {
+        terminate!();
+    }
+    let rem = (group - e * strips) * CUBE_DIM_X as usize + UNIT_POS_X as usize;
+    if rem < inner {
+        let mut acc = 0.0f32;
+        if plan[experts + 1usize] != 0i32 {
+            for tile in start..end {
+                acc += f32::cast_from(dy[tile * inner + rem]);
+            }
+        } else {
+            for pos in start..end {
+                let tile = plan[experts + 2usize + pos] as usize;
+                acc += f32::cast_from(dy[tile * inner + rem]);
             }
         }
-        sync_cube();
-        tile_base += 256usize;
-    }
-
-    if idx < total {
-        d_weight[idx] = acc;
+        let idx = e * inner + rem;
+        d_weight[idx] += acc;
     }
 }
 
@@ -671,14 +699,11 @@ fn select_cast_3d_fwd_meta(
 }
 
 fn select_cast_3d_bwd_meta(
-    dy: &TensorSpec,
+    _dy: &TensorSpec,
     _owners: &TensorSpec,
-    num_experts: &usize,
+    accumulator: &TensorSpec,
 ) -> TensorSpec {
-    TensorSpec::new(
-        Shape::new([*num_experts, dy.shape[1], dy.shape[2]]),
-        DType::F32,
-    )
+    accumulator.clone()
 }
 
 #[backend_extension(Cube, Fusion, Autodiff)]
@@ -697,7 +722,7 @@ trait KoraMoeSelectBwdExt: Backend {
     fn select_cast_3d_bwd(
         dy: FloatTensor<Self>,
         owners: IntTensor<Self>,
-        num_experts: usize,
+        accumulator: FloatTensor<Self>,
     ) -> FloatTensor<Self>;
 }
 
@@ -705,7 +730,9 @@ trait KoraMoeSelectBwdExt: Backend {
 struct SelectCast3dGrad;
 
 impl<B: KoraMoeSelectBwdExt> Backward<B, 1> for SelectCast3dGrad {
-    type State = (IntTensor<B>, usize);
+    // Keep a handle to the master parameter so all slices sharing its node
+    // can take and return the same gradient via Burn's public Gradients API.
+    type State = (IntTensor<B>, FloatTensor<Autodiff<B>>);
 
     fn backward(
         self,
@@ -714,10 +741,13 @@ impl<B: KoraMoeSelectBwdExt> Backward<B, 1> for SelectCast3dGrad {
         _checkpointer: &mut Checkpointer,
     ) {
         let dy = grads.consume::<B>(&ops.node);
-        let (owners, num_experts) = ops.state;
-        let d_weight = B::select_cast_3d_bwd(dy, owners, num_experts);
+        let (owners, weight) = ops.state;
         let [pw] = ops.parents;
         if let Some(node) = pw {
+            let accumulator = grads.remove::<B>(&weight).unwrap_or_else(|| {
+                B::float_zeros(weight.shape(), &weight.device(), FloatDType::F32)
+            });
+            let d_weight = B::select_cast_3d_bwd(dy, owners, accumulator);
             grads.register::<B>(node.id, d_weight);
         }
     }
@@ -731,15 +761,15 @@ impl<B: KoraMoeSelectExt + KoraMoeSelectBwdExt, C: CheckpointStrategy> KoraMoeSe
         owners: IntTensor<Self>,
         out_dtype: FloatDType,
     ) -> FloatTensor<Self> {
-        let num_experts = weight.shape()[0];
         let prep =
             <SelectCast3dGrad as Backward<B, 1>>::prepare::<C>(SelectCast3dGrad, [weight.node()])
                 .compute_bound()
                 .stateful();
         match prep {
             OpsKind::Tracked(op) => {
-                let out = B::select_cast_3d_fwd(weight.into_primitive(), owners.clone(), out_dtype);
-                op.finish((owners, num_experts), out)
+                let out =
+                    B::select_cast_3d_fwd(weight.primitive().clone(), owners.clone(), out_dtype);
+                op.finish((owners, weight), out)
             }
             OpsKind::UnTracked(op) => op.finish(B::select_cast_3d_fwd(
                 weight.into_primitive(),
@@ -785,31 +815,56 @@ impl KoraMoeSelectExt for CubeBackend {
 }
 
 impl KoraMoeSelectBwdExt for CubeBackend {
-    fn select_cast_3d_bwd(dy: CubeTensor, owners: CubeTensor, num_experts: usize) -> CubeTensor {
+    fn select_cast_3d_bwd(
+        dy: CubeTensor,
+        owners: CubeTensor,
+        accumulator: CubeTensor,
+    ) -> CubeTensor {
         let dy = into_contiguous(dy);
         let owners = into_contiguous(owners);
+        let accumulator = into_contiguous(accumulator);
         let [tiles, d, w] = dy.meta.shape.dims::<3>();
-        debug_assert_eq!(owners.meta.shape.dims::<1>(), [tiles]);
-        assert_eq!(owners.dtype, DType::I32);
-        let d_weight = alloc_f32(&dy, Shape::new([num_experts, d, w]));
+        let [experts, rows, cols] = accumulator.meta.shape.dims::<3>();
+        assert_eq!([rows, cols], [d, w]);
+        assert_eq!(owners.meta.shape.dims::<1>(), [tiles]);
+        assert_eq!((owners.dtype, accumulator.dtype), (DType::I32, DType::F32));
+        assert!(tiles <= i32::MAX as usize);
         let inner = d * w;
-        let total = num_experts * inner;
-        if total > 0 {
-            // SAFETY: contiguous dy of float dtype matching _dy_dtype, I32 owners, and F32 d_weight.
-            unsafe {
-                select_cast_3d_bwd_kernel::launch_unchecked(
-                    &dy.client,
-                    grid_1d(total.div_ceil(THREADS as usize)),
-                    CubeDim::new_1d(THREADS),
-                    dy.clone().into_tensor_arg(),
-                    owners.clone().into_tensor_arg(),
-                    d_weight.clone().into_tensor_arg(),
-                    num_experts,
-                    tiles,
-                    inner,
-                    float_elem_type(dy.dtype),
-                );
-            }
+        if tiles == 0 || experts == 0 || inner == 0 {
+            return accumulator;
+        }
+        // A gradient from another use of the parameter can still be aliased.
+        let d_weight = if accumulator.can_mut() {
+            accumulator
+        } else {
+            accumulator.copy()
+        };
+        let plan = alloc_i32(&dy, Shape::new([experts + 2 + tiles]));
+        let strips = inner.div_ceil(THREADS as usize);
+        // SAFETY: owners are valid IDs from forward. The planner writes disjoint
+        // segments, and each reduction lane exclusively updates one FP32 element.
+        unsafe {
+            select_segments_kernel::launch_unchecked(
+                &dy.client,
+                grid_1d(experts.div_ceil(64)),
+                CubeDim::new_1d(64),
+                owners.into_tensor_arg(),
+                plan.clone().into_tensor_arg(),
+                experts,
+                tiles,
+            );
+            select_cast_3d_bwd_kernel::launch_unchecked(
+                &dy.client,
+                grid_1d(experts * strips),
+                CubeDim::new_1d(THREADS),
+                dy.clone().into_tensor_arg(),
+                plan.into_tensor_arg(),
+                d_weight.clone().into_tensor_arg(),
+                experts,
+                strips,
+                inner,
+                float_elem_type(dy.dtype),
+            );
         }
         d_weight
     }
@@ -943,7 +998,7 @@ fn ref_route_and_pack_flex(
 ///    (`E=48, M=96, k=4`), and Top-4 multi-way ties / extreme bias.
 /// 2. `moe_select_weight_cube` forward and FP32 backward gradient parity across `F32`,
 ///    `F16` (including an F16 overflow-safety test mirroring
-///    `repeated_tiles_accumulate_up_gradients_in_fp32`), multi-chunk `tiles > 256`,
+///    `repeated_tiles_accumulate_up_gradients_in_fp32`), chunked E=24 top-2/top-4 routes, unsorted owners,
 ///    and `BF16` when supported by the device.
 pub fn verify_moe_cube_parity(device: &Device) -> Result<String, String> {
     if !crate::kernels::is_cube_device(device) {
@@ -1394,7 +1449,7 @@ pub fn verify_moe_cube_parity(device: &Device) -> Result<String, String> {
         1e-3,
     )?;
 
-    // Multi-chunk owners (> 256 tiles) to exercise the 256-tile shared-memory chunk loop
+    // Unsorted public gather inputs must still accumulate in stable tile order.
     let owners_300: Vec<i32> = (0..300).map(|i| (i * 5) % 12).collect();
     let (chunk_fwd, chunk_bwd) = check_select_case(
         "select_f32_300tiles",
@@ -1406,6 +1461,88 @@ pub fn verify_moe_cube_parity(device: &Device) -> Result<String, String> {
         1e-5,
         1e-5,
     )?;
+
+    // Actual Flagship packing and slice boundaries, with a small non-aligned
+    // weight plane to exercise both full and partial strips. Every active
+    // expert crosses a chunk boundary, and most experts are absent entirely.
+    for top_k in [2usize, 4] {
+        let (m, e, d, w) = (16_384usize, 24usize, 17usize, 19usize);
+        let (tiles, width) = moe_tile_geometry_topk(m, e, top_k);
+        let batch = m / width;
+        let active = &[1usize, 7, 13, 19][..top_k];
+        let mut bias = vec![0.0f32; e];
+        let mut expected = Vec::with_capacity(tiles);
+        for &expert in active {
+            bias[expert] = 1.0;
+            expected.extend(std::iter::repeat_n(expert as i32, m.div_ceil(width)));
+        }
+        expected.resize(tiles, (e - 1) as i32);
+        let owners = moe_route_and_pack_topk_cube(
+            BT::zeros([m, e], &gpu_ad),
+            BT::from_data(TensorData::new(bias, [e]), &gpu_ad),
+            BT::ones([4, m / 4], &gpu_ad),
+            256,
+            top_k,
+        )
+        .owners;
+        if owners.clone().into_data().try_into_vec_as::<i32>().unwrap() != expected {
+            return Err(format!("select_e24_k{top_k}: incorrect packed owners"));
+        }
+        let weights = TensorData::new(make(e * d * w, 51, 1.0 / 128.0), [e, d, w]);
+        // All contributions are representable even in BF16. Sums exceed
+        // F16 range, and vary per tile so a wrong slice offset is visible.
+        let seed = TensorData::new(
+            make(tiles * d * w, 52, 32.0)
+                .into_iter()
+                .map(|v| v + 4096.0)
+                .collect::<Vec<_>>(),
+            [tiles, d, w],
+        );
+        let master_cpu = BT::<3>::from_data(weights.clone(), &cpu_ad).require_grad();
+        let indices = BT::from_data(TensorData::new(expected, [tiles]), &cpu_ad);
+        let sel = master_cpu.clone().select(0, indices);
+        let grads = (sel.clone() * BT::<3>::from_data(seed.clone(), &cpu_ad))
+            .sum()
+            .backward();
+        let ref_dw = master_cpu
+            .grad(&grads)
+            .unwrap()
+            .into_data()
+            .try_into_vec::<f32>()
+            .unwrap();
+        let ref_sel = sel.into_data().try_into_vec::<f32>().unwrap();
+        for dtype in [FloatDType::F32, FloatDType::F16, FloatDType::BF16] {
+            if dtype == FloatDType::BF16 && !device.supports_dtype(dtype) {
+                continue;
+            }
+            let master = BT::<3>::from_data(weights.clone(), &gpu_ad).require_grad();
+            let chunks = (0..tiles)
+                .step_by(batch)
+                .map(|start| {
+                    let slice = owners.clone().slice(start..(start + batch).min(tiles));
+                    moe_select_weight_cube(master.clone(), slice, dtype)
+                })
+                .collect();
+            let sel = BT::cat(chunks, 0).cast(FloatDType::F32);
+            let grads = (sel.clone() * BT::<3>::from_data(seed.clone(), &gpu_ad))
+                .sum()
+                .backward();
+            let dw = master
+                .grad(&grads)
+                .unwrap()
+                .into_data()
+                .try_into_vec::<f32>()
+                .unwrap();
+            let label = format!("select_e24_k{top_k}_{dtype:?}");
+            max_abs_diff(&format!("{label}.dw"), &dw, &ref_dw, 0.0)?;
+            max_abs_diff(
+                &format!("{label}.fwd"),
+                &sel.into_data().try_into_vec::<f32>().unwrap(),
+                &ref_sel,
+                0.0,
+            )?;
+        }
+    }
 
     // F16 overflow-safety check mirroring `repeated_tiles_accumulate_up_gradients_in_fp32`:
     // 9 tiles owned by expert 0 each contribute 64 * 160 = 10240.0 (exact in F16);
@@ -1469,6 +1606,6 @@ pub fn verify_moe_cube_parity(device: &Device) -> Result<String, String> {
     };
 
     Ok(format!(
-        "PASS moe_route_and_pack_topk_cube(6 top2 + 4 top4 cases bit-exact) + moe_select_weight_cube(f32 fwd={f32_fwd:.2e} dw={f32_bwd:.2e}, f16 fwd={f16_fwd:.2e} dw={f16_bwd:.2e}, tiles300 fwd={chunk_fwd:.2e} dw={chunk_bwd:.2e}, f16_fp32_overflow=exact 92160.0{bf16_note})"
+        "PASS moe_route_and_pack_topk_cube(6 top2 + 4 top4 cases bit-exact) + moe_select_weight_cube(f32 fwd={f32_fwd:.2e} dw={f32_bwd:.2e}, f16 fwd={f16_fwd:.2e} dw={f16_bwd:.2e}, chunked_e24_top2_top4=exact, unsorted300 fwd={chunk_fwd:.2e} dw={chunk_bwd:.2e}, f16_fp32_overflow=exact 92160.0{bf16_note})"
     ))
 }

@@ -5,7 +5,7 @@
 //!    with a coalesced zero-atomic FP32 backward pass driven by the bijective `inverse [top_k * M]`
 //!    route map (never reads padding slots in `dy`).
 //! 2. `moe_combine_cube`: Fused generic top-k inverse gather, probability weighting, reduction, and
-//!    scalar scaling (`([total_slots, D], [top_k * M], [M, top_k], scale) -> [M, D] F32`) with a
+//!    FP32 scaling of F16, BF16 or F32 tiles (`([total_slots, D], [top_k * M], [M, top_k], scale) -> [M, D] F32`) with a
 //!    zero-atomic race-free backward pass for both `d_packed_vals` (zero fill + injective
 //!    scatter) and `d_probs` (512 B LDS 128-lane coalesced dot-product reduction per route).
 //!
@@ -68,7 +68,7 @@ fn float_elem_type(dtype: DType) -> ElemType {
         DType::F16 => ElemType::Float(FloatKind::F16),
         DType::BF16 => ElemType::Float(FloatKind::BF16),
         DType::F64 => ElemType::Float(FloatKind::F64),
-        other => panic!("moe_gather_cast_cube: unsupported float dtype {other:?}"),
+        other => panic!("MoE dispatch: unsupported float dtype {other:?}"),
     }
 }
 
@@ -403,8 +403,8 @@ pub fn moe_gather_cast_cube(
 /// Forward fused top-k inverse gather + probability weighting + reduction + scaling:
 /// `out[m, c] = scale * sum_{r=0..top_k} probs[m, r] * packed_vals[inv[top_k * m + r], c]`.
 #[cube(launch_unchecked)]
-fn moe_combine_fwd_kernel(
-    packed_vals: &Tensor<f32>,
+fn moe_combine_fwd_kernel<F: Float>(
+    packed_vals: &Tensor<F>,
     inverse: &Tensor<i32>,
     probs: &Tensor<f32>,
     out: &mut Tensor<f32>,
@@ -412,6 +412,7 @@ fn moe_combine_fwd_kernel(
     d: usize,
     top_k: usize,
     scale: f32,
+    #[define(F)] _packed_dtype: ElemType,
 ) {
     let total = m * d;
     let idx = ((CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) * CUBE_DIM_X + UNIT_POS_X) as usize;
@@ -423,7 +424,7 @@ fn moe_combine_fwd_kernel(
         let mut r = 0usize;
         while r < top_k {
             let slot = inverse[p_off + r] as usize;
-            acc += probs[p_off + r] * packed_vals[slot * d + c];
+            acc += probs[p_off + r] * f32::cast_from(packed_vals[slot * d + c]);
             r += 1usize;
         }
         out[idx] = scale * acc;
@@ -436,15 +437,16 @@ fn moe_combine_fwd_kernel(
 /// Because `inverse [top_k * M]` is injective, every write targets a unique `(slot, c)` address
 /// with zero atomics and zero races, while all padding slots remain exact `0.0`.
 #[cube(launch_unchecked)]
-fn moe_combine_bwd_packed_scatter_kernel(
+fn moe_combine_bwd_packed_scatter_kernel<F: Float>(
     dy: &Tensor<f32>,
     inverse: &Tensor<i32>,
     probs: &Tensor<f32>,
-    d_packed: &mut Tensor<f32>,
+    d_packed: &mut Tensor<F>,
     m: usize,
     d: usize,
     top_k: usize,
     scale: f32,
+    #[define(F)] _packed_dtype: ElemType,
 ) {
     let total = m * d;
     let idx = ((CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) * CUBE_DIM_X + UNIT_POS_X) as usize;
@@ -456,7 +458,7 @@ fn moe_combine_bwd_packed_scatter_kernel(
         let mut r = 0usize;
         while r < top_k {
             let slot = inverse[p_off + r] as usize;
-            d_packed[slot * d + c] = g * probs[p_off + r];
+            d_packed[slot * d + c] = F::cast_from(g * probs[p_off + r]);
             r += 1usize;
         }
     }
@@ -466,15 +468,16 @@ fn moe_combine_bwd_packed_scatter_kernel(
 /// computes `d_probs[route] = scale * sum_c dy[route / top_k, c] * packed_vals[inv[route], c]`
 /// with 512 B LDS and zero atomics.
 #[cube(launch_unchecked)]
-fn moe_combine_bwd_probs_kernel(
+fn moe_combine_bwd_probs_kernel<F: Float>(
     dy: &Tensor<f32>,
-    packed_vals: &Tensor<f32>,
+    packed_vals: &Tensor<F>,
     inverse: &Tensor<i32>,
     d_probs: &mut Tensor<f32>,
     n_routes: usize,
     top_k: usize,
     d: usize,
     scale: f32,
+    #[define(F)] _packed_dtype: ElemType,
 ) {
     let route = (CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) as usize;
     if route >= n_routes {
@@ -492,7 +495,7 @@ fn moe_combine_bwd_probs_kernel(
     let mut acc = f32::new(0.0f32);
     let mut c = lane;
     while c < d {
-        acc += dy[dy_base + c] * packed_vals[v_base + c];
+        acc += dy[dy_base + c] * f32::cast_from(packed_vals[v_base + c]);
         c += stride;
     }
     sh[lane] = acc;
@@ -651,11 +654,11 @@ impl KoraMoeCombineExt for CubeBackend {
             total_slots >= n_routes,
             "moe_combine_cube: packed_vals rows {total_slots} < top_k * M ({n_routes})"
         );
-        assert_eq!(
-            (packed_vals.dtype, inverse.dtype, probs.dtype),
-            (DType::F32, DType::I32, DType::F32),
-            "moe_combine_cube: expected (F32, I32, F32) inputs"
-        );
+        assert!(matches!(
+            packed_vals.dtype,
+            DType::F16 | DType::BF16 | DType::F32
+        ));
+        assert_eq!((inverse.dtype, probs.dtype), (DType::I32, DType::F32));
         let total = m
             .checked_mul(d)
             .expect("moe_combine_cube: output size overflow");
@@ -683,6 +686,7 @@ impl KoraMoeCombineExt for CubeBackend {
                     d,
                     top_k,
                     scale,
+                    float_elem_type(packed_vals.dtype),
                 );
             }
         }
@@ -724,10 +728,13 @@ impl KoraMoeCombineBwdExt for CubeBackend {
             total_slots >= n_routes,
             "moe_combine_bwd: packed_vals rows {total_slots} < top_k * M ({n_routes})"
         );
+        assert!(matches!(
+            packed_vals.dtype,
+            DType::F16 | DType::BF16 | DType::F32
+        ));
         assert_eq!(
-            (dy.dtype, packed_vals.dtype, inverse.dtype, probs.dtype),
-            (DType::F32, DType::F32, DType::I32, DType::F32),
-            "moe_combine_bwd: expected (F32, F32, I32, F32) inputs"
+            (dy.dtype, inverse.dtype, probs.dtype),
+            (DType::F32, DType::I32, DType::F32)
         );
         let total = m
             .checked_mul(d)
@@ -742,11 +749,11 @@ impl KoraMoeCombineBwdExt for CubeBackend {
         let d_packed = into_contiguous(CubeBackend::float_zeros(
             Shape::new([total_slots, d]),
             &dy.device,
-            FloatDType::F32,
+            packed_vals.dtype.into(),
         ));
         let d_probs = alloc_f32(&probs, Shape::new([m, top_k]));
 
-        // SAFETY: all buffers are contiguous F32/I32 with validated shapes; d_packed is freshly
+        // SAFETY: packed values and gradients share the validated storage type. d_packed is freshly
         // zero-initialized on the same stream; inverse is injective into 0..total_slots so every
         // scatter write in kernel B1 is race-free; kernel B2 uses uniform workgroup termination
         // and 512 B LDS with 128 lanes.
@@ -764,6 +771,7 @@ impl KoraMoeCombineBwdExt for CubeBackend {
                     d,
                     top_k,
                     scale,
+                    float_elem_type(packed_vals.dtype),
                 );
             }
             if n_routes > 0 {
@@ -779,6 +787,7 @@ impl KoraMoeCombineBwdExt for CubeBackend {
                     top_k,
                     d,
                     scale,
+                    float_elem_type(packed_vals.dtype),
                 );
             }
         }
@@ -797,11 +806,34 @@ pub fn moe_combine_cube(
     probs: BT<2>,
     scale: f32,
 ) -> BT<2> {
+    moe_combine_scaled_topk_cube(packed_vals, inverse, probs, scale, 1.0)
+}
+
+/// Explicit top-k alias for [`moe_combine_cube`]. The probability width determines k.
+pub fn moe_combine_topk_cube(
+    packed_vals: BT<2>,
+    inverse: BT<1, Int>,
+    probs: BT<2>,
+    route_scale: f32,
+) -> BT<2> {
+    moe_combine_scaled_topk_cube(packed_vals, inverse, probs, route_scale, 1.0)
+}
+
+/// Combine reduced-precision expert outputs without materializing FP32 tiles.
+/// Fold the activation compensation (16 for unbounded F16 ReLU squared) into
+/// the route multiplier once. The result and gate gradients stay in FP32.
+pub fn moe_combine_scaled_topk_cube(
+    packed_vals: BT<2>,
+    inverse: BT<1, Int>,
+    probs: BT<2>,
+    route_scale: f32,
+    scale: f32,
+) -> BT<2> {
     let out = <Dispatch as KoraMoeCombineExt>::moe_combine_fwd(
         packed_vals.into_dispatch(),
         inverse.into_dispatch(),
         probs.into_dispatch(),
-        scale,
+        route_scale * scale,
     );
     BT::from_dispatch(out)
 }
@@ -1158,13 +1190,22 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
                               e: usize,
                               d: usize,
                               top_k: usize,
+                              route_scale: f32,
+                              dtype: FloatDType,
                               scale: f32,
                               poison_padding: bool,
                               gpu_dev: &Device|
      -> Result<(f32, f32, f32), String> {
         let (tiles, width, packed_v, inv_v) = build_test_pack_topk(m, e, top_k, 256);
         let total_slots = tiles * width;
-        let mut packed_vals_clean = make(total_slots * d, 41 + d + top_k, 0.004);
+        // Dyadic fixtures keep the scaled dot products exactly representable
+        // in FP32, even with 768 channels and different reduction orders.
+        let step = if dtype == FloatDType::F32 {
+            0.004
+        } else {
+            1.0 / 1024.0
+        };
+        let mut packed_vals_clean = make(total_slots * d, 41 + d + top_k, step);
         let mut packed_vals_gpu = packed_vals_clean.clone();
         let mut is_pad_slot = vec![false; total_slots];
 
@@ -1208,9 +1249,9 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
                 }
             }
         }
-        let dy_v = make(m * d, 67 + d + top_k, 0.004);
+        let dy_v = make(m * d, 67 + d + top_k, step);
 
-        // Flex CPU reference: gather(packed_vals, inv).reshape([m, top_k, d]) * probs -> sum * scale
+        // Flex FP32 oracle mirrors the unfused prescale before weighting.
         let pv_cpu = BT::<2>::from_data(
             TensorData::new(packed_vals_clean, [total_slots, d]),
             &cpu_ad,
@@ -1224,16 +1265,19 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
         let gathered_cpu = pv_cpu
             .clone()
             .gather(0, inv_cpu.unsqueeze_dim::<2>(1).expand([top_k * m, d]))
-            .reshape([m, top_k, d]);
+            .reshape([m, top_k, d])
+            * scale;
         let out_cpu = (gathered_cpu * probs_cpu.clone().unsqueeze_dim::<3>(2))
             .sum_dim(1)
             .squeeze_dim::<2>(1)
-            * scale;
+            * route_scale;
         let grads_cpu = (out_cpu.clone() * dy_cpu).sum().backward();
         let out_cpu_v = out_cpu.into_data().try_into_vec::<f32>().unwrap();
         let d_pv_cpu = pv_cpu
             .grad(&grads_cpu)
             .unwrap()
+            .cast(dtype)
+            .cast(FloatDType::F32)
             .into_data()
             .try_into_vec::<f32>()
             .unwrap();
@@ -1247,18 +1291,35 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
         // CubeCL GPU fused combine + zero-atomic backward for d_packed and d_probs
         let pv_gpu =
             BT::<2>::from_data(TensorData::new(packed_vals_gpu, [total_slots, d]), gpu_dev)
+                .cast(dtype)
                 .require_grad();
         let inv_gpu = BT::<1, Int>::from_data(TensorData::new(inv_v, [top_k * m]), gpu_dev);
         let probs_gpu =
             BT::<2>::from_data(TensorData::new(probs_v, [m, top_k]), gpu_dev).require_grad();
         let dy_gpu = BT::<2>::from_data(TensorData::new(dy_v, [m, d]), gpu_dev);
 
-        let out_gpu = moe_combine_cube(pv_gpu.clone(), inv_gpu, probs_gpu.clone(), scale);
+        let out_gpu = if scale == 1.0 {
+            moe_combine_topk_cube(pv_gpu.clone(), inv_gpu, probs_gpu.clone(), route_scale)
+        } else {
+            moe_combine_scaled_topk_cube(
+                pv_gpu.clone(),
+                inv_gpu,
+                probs_gpu.clone(),
+                route_scale,
+                scale,
+            )
+        };
         let out_gpu_v = out_gpu.clone().into_data().try_into_vec::<f32>().unwrap();
         let grads_gpu = (out_gpu * dy_gpu).sum().backward();
-        let d_pv_gpu = pv_gpu
-            .grad(&grads_gpu)
-            .unwrap()
+        let d_pv_gpu = pv_gpu.grad(&grads_gpu).unwrap();
+        if d_pv_gpu.dtype() != DType::from(dtype) {
+            return Err(format!(
+                "{label}.d_packed: expected {dtype:?}, got {:?}",
+                d_pv_gpu.dtype()
+            ));
+        }
+        let d_pv_gpu = d_pv_gpu
+            .cast(FloatDType::F32)
             .into_data()
             .try_into_vec::<f32>()
             .unwrap();
@@ -1328,12 +1389,42 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
         max_abs_diff("combine_d256_no_ad.fwd", &out_gpu, &expected, 1e-5)?;
     }
 
-    let (c256_fwd, c256_dpv, c256_dpr) =
-        check_combine_case("combine_d256", 320, 12, 256, 2, 2.0, false, &gpu_ad)?;
-    let (c768_fwd, c768_dpv, c768_dpr) =
-        check_combine_case("combine_d768", 258, 16, 768, 2, 2.0, false, &gpu_ad)?;
-    let (c96_fwd, c96_dpv, c96_dpr) =
-        check_combine_case("combine_d96", 192, 12, 96, 2, 1.5, false, &gpu_ad)?;
+    let (c256_fwd, c256_dpv, c256_dpr) = check_combine_case(
+        "combine_d256",
+        320,
+        12,
+        256,
+        2,
+        2.0,
+        FloatDType::F32,
+        1.0,
+        false,
+        &gpu_ad,
+    )?;
+    let (c768_fwd, c768_dpv, c768_dpr) = check_combine_case(
+        "combine_d768",
+        258,
+        16,
+        768,
+        2,
+        2.0,
+        FloatDType::F32,
+        1.0,
+        false,
+        &gpu_ad,
+    )?;
+    let (c96_fwd, c96_dpv, c96_dpr) = check_combine_case(
+        "combine_d96",
+        192,
+        12,
+        96,
+        2,
+        1.5,
+        FloatDType::F32,
+        1.0,
+        false,
+        &gpu_ad,
+    )?;
     let (cpad_fwd, cpad_dpv, cpad_dpr) = check_combine_case(
         "combine_d256_pad_poison",
         257,
@@ -1341,15 +1432,57 @@ pub fn verify_moe_dispatch_cube_parity(device: &Device) -> Result<String, String
         256,
         2,
         2.0,
+        FloatDType::F32,
+        1.0,
         true,
         &gpu_ad,
     )?;
-    let (cckpt_fwd, cckpt_dpv, cckpt_dpr) =
-        check_combine_case("combine_d256_ckpt", 192, 12, 256, 2, 2.0, true, &gpu_ckpt)?;
-    let (ck4_fwd, ck4_dpv, ck4_dpr) =
-        check_combine_case("combine_top4_e24_d256", 128, 24, 256, 4, 4.0, true, &gpu_ad)?;
+    let (cckpt_fwd, cckpt_dpv, cckpt_dpr) = check_combine_case(
+        "combine_d256_ckpt",
+        192,
+        12,
+        256,
+        2,
+        2.0,
+        FloatDType::F32,
+        1.0,
+        true,
+        &gpu_ckpt,
+    )?;
+    let (ck4_fwd, ck4_dpv, ck4_dpr) = check_combine_case(
+        "combine_top4_e24_d256",
+        128,
+        24,
+        256,
+        4,
+        4.0,
+        FloatDType::F32,
+        1.0,
+        true,
+        &gpu_ad,
+    )?;
+
+    let mut reduced_note = String::new();
+    for dtype in [FloatDType::F16, FloatDType::BF16] {
+        if dtype == FloatDType::BF16 && !device.supports_dtype(dtype) {
+            reduced_note.push_str(" BF16(skipped)");
+            continue;
+        }
+        for (k, d, scale, dev) in [
+            (2, 768, 16.0, &gpu_ad),
+            (4, 256, 16.0, &gpu_ckpt),
+            (2, 96, 1.0, &gpu_ad),
+        ] {
+            let label = format!("combine_{dtype:?}_e24_k{k}_d{d}_x{scale}");
+            let (fwd, dpv, dpr) =
+                check_combine_case(&label, 131, 24, d, k, k as f32, dtype, scale, true, dev)?;
+            reduced_note.push_str(&format!(
+                " {label}(fwd={fwd:.2e},d_pv={dpv:.2e},d_p={dpr:.2e})"
+            ));
+        }
+    }
 
     Ok(format!(
-        "PASS moe_gather_cast_cube(f32_d256 fwd={g_f32_fwd:.2e} d_rows={g_f32_bwd:.2e}, f16_d768 fwd={g_f16_fwd:.2e} d_rows={g_f16_bwd:.2e}, f32_d96 fwd={g_d96_fwd:.2e} d_rows={g_d96_bwd:.2e}, top4_f32 fwd={g_k4_f32_fwd:.2e} d_rows={g_k4_f32_bwd:.2e}, top4_f16 fwd={g_k4_f16_fwd:.2e} d_rows={g_k4_f16_bwd:.2e}, pad_poison=isolated, f16_fp32_overflow=exact 80000/98304{bf16_note}) + moe_combine_cube(d256 fwd={c256_fwd:.2e} d_pv={c256_dpv:.2e} d_p={c256_dpr:.2e}, d768 fwd={c768_fwd:.2e} d_pv={c768_dpv:.2e} d_p={c768_dpr:.2e}, d96 fwd={c96_fwd:.2e} d_pv={c96_dpv:.2e} d_p={c96_dpr:.2e}, pad_poison fwd={cpad_fwd:.2e} d_pv={cpad_dpv:.2e} d_p={cpad_dpr:.2e}, ckpt fwd={cckpt_fwd:.2e} d_pv={cckpt_dpv:.2e} d_p={cckpt_dpr:.2e}, top4_e24_d256 fwd={ck4_fwd:.2e} d_pv={ck4_dpv:.2e} d_p={ck4_dpr:.2e})"
+        "PASS moe_gather_cast_cube(f32_d256 fwd={g_f32_fwd:.2e} d_rows={g_f32_bwd:.2e}, f16_d768 fwd={g_f16_fwd:.2e} d_rows={g_f16_bwd:.2e}, f32_d96 fwd={g_d96_fwd:.2e} d_rows={g_d96_bwd:.2e}, top4_f32 fwd={g_k4_f32_fwd:.2e} d_rows={g_k4_f32_bwd:.2e}, top4_f16 fwd={g_k4_f16_fwd:.2e} d_rows={g_k4_f16_bwd:.2e}, pad_poison=isolated, f16_fp32_overflow=exact 80000/98304{bf16_note}) + moe_combine_cube(d256 fwd={c256_fwd:.2e} d_pv={c256_dpv:.2e} d_p={c256_dpr:.2e}, d768 fwd={c768_fwd:.2e} d_pv={c768_dpv:.2e} d_p={c768_dpr:.2e}, d96 fwd={c96_fwd:.2e} d_pv={c96_dpv:.2e} d_p={c96_dpr:.2e}, pad_poison fwd={cpad_fwd:.2e} d_pv={cpad_dpv:.2e} d_p={cpad_dpr:.2e}, ckpt fwd={cckpt_fwd:.2e} d_pv={cckpt_dpv:.2e} d_p={cckpt_dpr:.2e}, top4_e24_d256 fwd={ck4_fwd:.2e} d_pv={ck4_dpv:.2e} d_p={ck4_dpr:.2e}{reduced_note})"
     ))
 }

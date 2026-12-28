@@ -2871,6 +2871,7 @@ fn rms_norm_fwd_kernel(
     inv_out: &mut Tensor<f32>,
     n_rows: usize,
     d: usize,
+    #[comptime] zero_centered: bool,
 ) {
     let i = (CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) as usize;
     if i >= n_rows {
@@ -2907,7 +2908,12 @@ fn rms_norm_fwd_kernel(
     let inv = smem[0usize];
     let mut c2 = lane;
     while c2 < d {
-        y[base + c2] = x[base + c2] * inv * gamma[c2];
+        let g = if comptime![zero_centered] {
+            gamma[c2] + 1.0f32
+        } else {
+            gamma[c2]
+        };
+        y[base + c2] = x[base + c2] * inv * g;
         c2 += stride;
     }
 }
@@ -2921,6 +2927,7 @@ fn rms_norm_bwd_x_kernel(
     dx: &mut Tensor<f32>,
     n_rows: usize,
     d: usize,
+    #[comptime] zero_centered: bool,
 ) {
     let i = (CUBE_POS_Y * CUBE_COUNT_X + CUBE_POS_X) as usize;
     if i >= n_rows {
@@ -2934,7 +2941,12 @@ fn rms_norm_bwd_x_kernel(
     let mut dot = 0.0f32;
     let mut c = lane;
     while c < d {
-        dot += dy[base + c] * gamma[c] * x[base + c];
+        let g = if comptime![zero_centered] {
+            gamma[c] + 1.0f32
+        } else {
+            gamma[c]
+        };
+        dot += dy[base + c] * g * x[base + c];
         c += stride;
     }
     smem[lane] = dot;
@@ -2951,7 +2963,12 @@ fn rms_norm_bwd_x_kernel(
     let coeff = inv * inv * inv * smem[0usize] / d as f32;
     let mut c2 = lane;
     while c2 < d {
-        dx[base + c2] = inv * dy[base + c2] * gamma[c2] - coeff * x[base + c2];
+        let g2 = if comptime![zero_centered] {
+            gamma[c2] + 1.0f32
+        } else {
+            gamma[c2]
+        };
+        dx[base + c2] = inv * dy[base + c2] * g2 - coeff * x[base + c2];
         c2 += stride;
     }
 }
@@ -3025,6 +3042,9 @@ fn rms_bwd_meta(
 trait KoraRmsNormExt: Backend {
     #[fusion(dtype = x, shape = x)]
     fn rms_norm_fwd(x: FloatTensor<Self>, gamma: FloatTensor<Self>) -> FloatTensor<Self>;
+
+    #[fusion(dtype = x, shape = x)]
+    fn rms_norm_fwd_zc(x: FloatTensor<Self>, delta: FloatTensor<Self>) -> FloatTensor<Self>;
 }
 
 #[backend_extension(Cube, Fusion)]
@@ -3035,6 +3055,12 @@ trait KoraRmsNormRawExt: Backend {
         gamma: FloatTensor<Self>,
     ) -> (FloatTensor<Self>, FloatTensor<Self>);
 
+    #[fusion(meta = rms_raw_meta)]
+    fn rms_norm_raw_zc(
+        x: FloatTensor<Self>,
+        delta: FloatTensor<Self>,
+    ) -> (FloatTensor<Self>, FloatTensor<Self>);
+
     #[fusion(meta = rms_bwd_meta)]
     fn rms_norm_bwd(
         dy: FloatTensor<Self>,
@@ -3042,10 +3068,20 @@ trait KoraRmsNormRawExt: Backend {
         gamma: FloatTensor<Self>,
         inv: FloatTensor<Self>,
     ) -> (FloatTensor<Self>, FloatTensor<Self>);
+
+    #[fusion(meta = rms_bwd_meta)]
+    fn rms_norm_bwd_zc(
+        dy: FloatTensor<Self>,
+        x: FloatTensor<Self>,
+        delta: FloatTensor<Self>,
+        inv: FloatTensor<Self>,
+    ) -> (FloatTensor<Self>, FloatTensor<Self>);
 }
 
 #[derive(Debug)]
-struct RmsNormGrad;
+struct RmsNormGrad {
+    zero_centered: bool,
+}
 
 impl<B: KoraRmsNormRawExt> Backward<B, 2> for RmsNormGrad {
     type State = (NodeId, NodeId, FloatTensor<B>);
@@ -3060,7 +3096,11 @@ impl<B: KoraRmsNormRawExt> Backward<B, 2> for RmsNormGrad {
         let (x_id, g_id, inv) = ops.state;
         let x = checkpointer.retrieve_node_output::<FloatTensor<B>>(x_id);
         let gamma = checkpointer.retrieve_node_output::<FloatTensor<B>>(g_id);
-        let (dx, dg) = B::rms_norm_bwd(dy, x, gamma, inv);
+        let (dx, dg) = if self.zero_centered {
+            B::rms_norm_bwd_zc(dy, x, gamma, inv)
+        } else {
+            B::rms_norm_bwd(dy, x, gamma, inv)
+        };
         let [px, pg] = ops.parents;
         if let Some(n) = px {
             grads.register::<B>(n.id, dx);
@@ -3073,10 +3113,14 @@ impl<B: KoraRmsNormRawExt> Backward<B, 2> for RmsNormGrad {
 
 impl<B: KoraRmsNormRawExt, C: CheckpointStrategy> KoraRmsNormExt for Autodiff<B, C> {
     fn rms_norm_fwd(x: FloatTensor<Self>, gamma: FloatTensor<Self>) -> FloatTensor<Self> {
-        let prep =
-            <RmsNormGrad as Backward<B, 2>>::prepare::<C>(RmsNormGrad, [x.node(), gamma.node()])
-                .compute_bound()
-                .stateful();
+        let prep = <RmsNormGrad as Backward<B, 2>>::prepare::<C>(
+            RmsNormGrad {
+                zero_centered: false,
+            },
+            [x.node(), gamma.node()],
+        )
+        .compute_bound()
+        .stateful();
         match prep {
             OpsKind::Tracked(mut op) => {
                 let x_id = op.checkpoint(&x);
@@ -3090,11 +3134,38 @@ impl<B: KoraRmsNormRawExt, C: CheckpointStrategy> KoraRmsNormExt for Autodiff<B,
             }
         }
     }
+
+    fn rms_norm_fwd_zc(x: FloatTensor<Self>, delta: FloatTensor<Self>) -> FloatTensor<Self> {
+        let prep = <RmsNormGrad as Backward<B, 2>>::prepare::<C>(
+            RmsNormGrad {
+                zero_centered: true,
+            },
+            [x.node(), delta.node()],
+        )
+        .compute_bound()
+        .stateful();
+        match prep {
+            OpsKind::Tracked(mut op) => {
+                let x_id = op.checkpoint(&x);
+                let g_id = op.checkpoint(&delta);
+                let (y, inv) = B::rms_norm_raw_zc(x.into_primitive(), delta.into_primitive());
+                op.finish((x_id, g_id, inv), y)
+            }
+            OpsKind::UnTracked(op) => {
+                let (y, _inv) = B::rms_norm_raw_zc(x.into_primitive(), delta.into_primitive());
+                op.finish(y)
+            }
+        }
+    }
 }
 
 impl KoraRmsNormExt for CubeBackend {
     fn rms_norm_fwd(x: CubeTensor, gamma: CubeTensor) -> CubeTensor {
         <Self as KoraRmsNormRawExt>::rms_norm_raw(x, gamma).0
+    }
+
+    fn rms_norm_fwd_zc(x: CubeTensor, delta: CubeTensor) -> CubeTensor {
+        <Self as KoraRmsNormRawExt>::rms_norm_raw_zc(x, delta).0
     }
 }
 
@@ -3109,30 +3180,101 @@ fn rms_block_width(d: usize) -> usize {
     }
 }
 
+fn launch_rms_norm_raw(
+    x: CubeTensor,
+    gamma: CubeTensor,
+    zero_centered: bool,
+) -> (CubeTensor, CubeTensor) {
+    let x = into_contiguous(x);
+    let gamma = into_contiguous(gamma);
+    let [n_rows, d] = x.meta.shape.dims::<2>();
+    debug_assert_eq!(gamma.meta.shape.dims::<1>(), [d]);
+    let y = alloc_f32(&x, Shape::new([n_rows, d]));
+    let inv = alloc_f32(&x, Shape::new([n_rows]));
+    let bx = rms_block_width(d);
+    // SAFETY: contiguous F32 buffers with exact shapes; bx is a power of 2 in {64, 128, 256}.
+    unsafe {
+        rms_norm_fwd_kernel::launch_unchecked(
+            &x.client,
+            grid_1d(n_rows),
+            CubeDim::new_1d(bx as u32),
+            x.clone().into_tensor_arg(),
+            gamma.clone().into_tensor_arg(),
+            y.clone().into_tensor_arg(),
+            inv.clone().into_tensor_arg(),
+            n_rows,
+            d,
+            zero_centered,
+        );
+    }
+    (y, inv)
+}
+
+fn launch_rms_norm_bwd(
+    dy: CubeTensor,
+    x: CubeTensor,
+    gamma: CubeTensor,
+    inv: CubeTensor,
+    zero_centered: bool,
+) -> (CubeTensor, CubeTensor) {
+    let dy = into_contiguous(dy);
+    let x = into_contiguous(x);
+    let gamma = into_contiguous(gamma);
+    let inv = into_contiguous(inv);
+    let [n_rows, d] = x.meta.shape.dims::<2>();
+    let dx = alloc_f32(&x, Shape::new([n_rows, d]));
+    let dg = alloc_f32(&gamma, Shape::new([d]));
+    let bx = rms_block_width(d);
+    let blocks = BWD_W_BLOCKS.min(n_rows.max(1));
+    let chunk = n_rows.div_ceil(blocks);
+    let partial = alloc_f32(&gamma, Shape::new([blocks, d]));
+    // SAFETY: contiguous F32 buffers with exact shapes; ordered launches on same stream.
+    unsafe {
+        rms_norm_bwd_x_kernel::launch_unchecked(
+            &dy.client,
+            grid_1d(n_rows),
+            CubeDim::new_1d(bx as u32),
+            dy.clone().into_tensor_arg(),
+            x.clone().into_tensor_arg(),
+            gamma.clone().into_tensor_arg(),
+            inv.clone().into_tensor_arg(),
+            dx.clone().into_tensor_arg(),
+            n_rows,
+            d,
+            zero_centered,
+        );
+        rms_norm_bwd_g_stage1_kernel::launch_unchecked(
+            &dy.client,
+            CubeCount::Static(d.div_ceil(32) as u32, blocks as u32, 1),
+            CubeDim::new_2d(32, 8),
+            dy.clone().into_tensor_arg(),
+            x.clone().into_tensor_arg(),
+            inv.clone().into_tensor_arg(),
+            partial.clone().into_tensor_arg(),
+            n_rows,
+            d,
+            chunk,
+        );
+        sum_partials_kernel::launch_unchecked(
+            &dy.client,
+            grid_1d(d.div_ceil(THREADS as usize)),
+            CubeDim::new_1d(THREADS),
+            partial.clone().into_tensor_arg(),
+            dg.clone().into_tensor_arg(),
+            blocks,
+            d,
+        );
+    }
+    (dx, dg)
+}
+
 impl KoraRmsNormRawExt for CubeBackend {
     fn rms_norm_raw(x: CubeTensor, gamma: CubeTensor) -> (CubeTensor, CubeTensor) {
-        let x = into_contiguous(x);
-        let gamma = into_contiguous(gamma);
-        let [n_rows, d] = x.meta.shape.dims::<2>();
-        debug_assert_eq!(gamma.meta.shape.dims::<1>(), [d]);
-        let y = alloc_f32(&x, Shape::new([n_rows, d]));
-        let inv = alloc_f32(&x, Shape::new([n_rows]));
-        let bx = rms_block_width(d);
-        // SAFETY: contiguous F32 buffers with exact shapes; bx is a power of 2 in {64, 128, 256}.
-        unsafe {
-            rms_norm_fwd_kernel::launch_unchecked(
-                &x.client,
-                grid_1d(n_rows),
-                CubeDim::new_1d(bx as u32),
-                x.clone().into_tensor_arg(),
-                gamma.clone().into_tensor_arg(),
-                y.clone().into_tensor_arg(),
-                inv.clone().into_tensor_arg(),
-                n_rows,
-                d,
-            );
-        }
-        (y, inv)
+        launch_rms_norm_raw(x, gamma, false)
+    }
+
+    fn rms_norm_raw_zc(x: CubeTensor, delta: CubeTensor) -> (CubeTensor, CubeTensor) {
+        launch_rms_norm_raw(x, delta, true)
     }
 
     fn rms_norm_bwd(
@@ -3141,60 +3283,29 @@ impl KoraRmsNormRawExt for CubeBackend {
         gamma: CubeTensor,
         inv: CubeTensor,
     ) -> (CubeTensor, CubeTensor) {
-        let dy = into_contiguous(dy);
-        let x = into_contiguous(x);
-        let gamma = into_contiguous(gamma);
-        let inv = into_contiguous(inv);
-        let [n_rows, d] = x.meta.shape.dims::<2>();
-        let dx = alloc_f32(&x, Shape::new([n_rows, d]));
-        let dg = alloc_f32(&gamma, Shape::new([d]));
-        let bx = rms_block_width(d);
-        let blocks = BWD_W_BLOCKS.min(n_rows.max(1));
-        let chunk = n_rows.div_ceil(blocks);
-        let partial = alloc_f32(&gamma, Shape::new([blocks, d]));
-        // SAFETY: contiguous F32 buffers with exact shapes; ordered launches on same stream.
-        unsafe {
-            rms_norm_bwd_x_kernel::launch_unchecked(
-                &dy.client,
-                grid_1d(n_rows),
-                CubeDim::new_1d(bx as u32),
-                dy.clone().into_tensor_arg(),
-                x.clone().into_tensor_arg(),
-                gamma.clone().into_tensor_arg(),
-                inv.clone().into_tensor_arg(),
-                dx.clone().into_tensor_arg(),
-                n_rows,
-                d,
-            );
-            rms_norm_bwd_g_stage1_kernel::launch_unchecked(
-                &dy.client,
-                CubeCount::Static(d.div_ceil(32) as u32, blocks as u32, 1),
-                CubeDim::new_2d(32, 8),
-                dy.clone().into_tensor_arg(),
-                x.clone().into_tensor_arg(),
-                inv.clone().into_tensor_arg(),
-                partial.clone().into_tensor_arg(),
-                n_rows,
-                d,
-                chunk,
-            );
-            sum_partials_kernel::launch_unchecked(
-                &dy.client,
-                grid_1d(d.div_ceil(THREADS as usize)),
-                CubeDim::new_1d(THREADS),
-                partial.clone().into_tensor_arg(),
-                dg.clone().into_tensor_arg(),
-                blocks,
-                d,
-            );
-        }
-        (dx, dg)
+        launch_rms_norm_bwd(dy, x, gamma, inv, false)
+    }
+
+    fn rms_norm_bwd_zc(
+        dy: CubeTensor,
+        x: CubeTensor,
+        delta: CubeTensor,
+        inv: CubeTensor,
+    ) -> (CubeTensor, CubeTensor) {
+        launch_rms_norm_bwd(dy, x, delta, inv, true)
     }
 }
 
 /// Fused 1-pass `RmsNorm` on CubeCL GPU backends for 2D `[N, D]` inputs.
 pub fn rms_norm_2d_cube(x: BT<2>, gamma: BT<1>) -> BT<2> {
     let out = <Dispatch as KoraRmsNormExt>::rms_norm_fwd(x.into_dispatch(), gamma.into_dispatch());
+    BT::from_dispatch(out)
+}
+
+/// Fused 1-pass zero-centered `RmsNorm` `(1 + delta) * x / rms(x)` on CubeCL GPU backends.
+pub fn rms_norm_2d_zc_cube(x: BT<2>, delta: BT<1>) -> BT<2> {
+    let out =
+        <Dispatch as KoraRmsNormExt>::rms_norm_fwd_zc(x.into_dispatch(), delta.into_dispatch());
     BT::from_dispatch(out)
 }
 
@@ -5520,7 +5631,7 @@ pub fn verify_cube_kernels_parity(gpu: &Device) -> Result<(), String> {
     use crate::config::{ArchMode, EPS, KoraConfig};
     use crate::layers::{
         CanonConv, DepthRoute, DocumentLayout, Mhc2, RopeTable, apply_split_half_prope,
-        apply_split_half_prope_bshd, rms_norm_3d, rms_norm_4d,
+        apply_split_half_prope_bshd, rms_norm_3d, rms_norm_3d_zc, rms_norm_4d, rms_norm_4d_zc,
     };
     use burn::nn::RmsNormConfig;
     use burn::tensor::{Tensor, TensorData};
@@ -6108,21 +6219,21 @@ pub fn verify_cube_kernels_parity(gpu: &Device) -> Result<(), String> {
         "[PASS] depth_route rel: y={rdry:.2e} dh={rdh:.2e} d_st={rdst:.2e} dq={rdq:.2e} d_id={rdid:.2e}"
     );
 
-    // 4. RmsNorm (3D D=256 AND 4D head_dim=64)
+    // 4. RmsNorm (3D D=256 AND 4D head_dim=64, standard + zero-centered)
     let rx_vals = make(b * t * d, 15);
     let rg_vals = make(d, 16);
     let rdy_vals = make(b * t * d, 17);
     let rx_cpu =
         Tensor::<3>::from_data(TensorData::new(rx_vals.clone(), [b, t, d]), &cpu).require_grad();
     let rx_gpu =
-        Tensor::<3>::from_data(TensorData::new(rx_vals, [b, t, d]), &gpu_ad).require_grad();
+        Tensor::<3>::from_data(TensorData::new(rx_vals.clone(), [b, t, d]), &gpu_ad).require_grad();
     let mut rn_cpu = RmsNormConfig::new(d).with_epsilon(EPS).init(&cpu);
     let mut rn_gpu = RmsNormConfig::new(d).with_epsilon(EPS).init(&gpu_ad);
     rn_cpu.gamma = burn::module::Param::from_tensor(
         Tensor::<1>::from_data(TensorData::new(rg_vals.clone(), [d]), &cpu).require_grad(),
     );
     rn_gpu.gamma = burn::module::Param::from_tensor(
-        Tensor::<1>::from_data(TensorData::new(rg_vals, [d]), &gpu_ad).require_grad(),
+        Tensor::<1>::from_data(TensorData::new(rg_vals.clone(), [d]), &gpu_ad).require_grad(),
     );
     let ry_cpu = rms_norm_3d(&rn_cpu, rx_cpu.clone());
     let ry_gpu = rms_norm_3d(&rn_gpu, rx_gpu.clone());
@@ -6137,9 +6248,10 @@ pub fn verify_cube_kernels_parity(gpu: &Device) -> Result<(), String> {
         * Tensor::<3>::from_data(TensorData::new(rdy_vals.clone(), [b, t, d]), &cpu))
     .sum()
     .backward();
-    let g_gpu = (ry_gpu * Tensor::<3>::from_data(TensorData::new(rdy_vals, [b, t, d]), &gpu_ad))
-        .sum()
-        .backward();
+    let g_gpu = (ry_gpu
+        * Tensor::<3>::from_data(TensorData::new(rdy_vals.clone(), [b, t, d]), &gpu_ad))
+    .sum()
+    .backward();
     let (_, rndx) = check_vec(
         "rms_norm3d.dx",
         rx_gpu
@@ -6178,14 +6290,82 @@ pub fn verify_cube_kernels_parity(gpu: &Device) -> Result<(), String> {
         5e-5,
         2e-5,
     )?;
-    // Also test 4D head_dim=64 path (`block_x=64`)
+    // Zero-centered 3D RmsNorm `(1 + delta) * x / rms(x)`
+    let rzx_cpu =
+        Tensor::<3>::from_data(TensorData::new(rx_vals.clone(), [b, t, d]), &cpu).require_grad();
+    let rzx_gpu =
+        Tensor::<3>::from_data(TensorData::new(rx_vals, [b, t, d]), &gpu_ad).require_grad();
+    let mut rzn_cpu = RmsNormConfig::new(d).with_epsilon(EPS).init(&cpu);
+    let mut rzn_gpu = RmsNormConfig::new(d).with_epsilon(EPS).init(&gpu_ad);
+    rzn_cpu.gamma = burn::module::Param::from_tensor(
+        Tensor::<1>::from_data(TensorData::new(rg_vals.clone(), [d]), &cpu).require_grad(),
+    );
+    rzn_gpu.gamma = burn::module::Param::from_tensor(
+        Tensor::<1>::from_data(TensorData::new(rg_vals, [d]), &gpu_ad).require_grad(),
+    );
+    let rzy_cpu = rms_norm_3d_zc(&rzn_cpu, rzx_cpu.clone(), true);
+    let rzy_gpu = rms_norm_3d_zc(&rzn_gpu, rzx_gpu.clone(), true);
+    let (_, rzny) = check_vec(
+        "rms_norm3d_zc.y",
+        rzy_gpu.clone().into_data().try_into_vec::<f32>().unwrap(),
+        rzy_cpu.clone().into_data().try_into_vec::<f32>().unwrap(),
+        2e-5,
+        2e-5,
+    )?;
+    let gz_cpu = (rzy_cpu
+        * Tensor::<3>::from_data(TensorData::new(rdy_vals.clone(), [b, t, d]), &cpu))
+    .sum()
+    .backward();
+    let gz_gpu = (rzy_gpu * Tensor::<3>::from_data(TensorData::new(rdy_vals, [b, t, d]), &gpu_ad))
+        .sum()
+        .backward();
+    let (_, rzndx) = check_vec(
+        "rms_norm3d_zc.dx",
+        rzx_gpu
+            .grad(&gz_gpu)
+            .unwrap()
+            .into_data()
+            .try_into_vec::<f32>()
+            .unwrap(),
+        rzx_cpu
+            .grad(&gz_cpu)
+            .unwrap()
+            .into_data()
+            .try_into_vec::<f32>()
+            .unwrap(),
+        2e-5,
+        2e-5,
+    )?;
+    let (_, rzndg) = check_vec(
+        "rms_norm3d_zc.dg",
+        rzn_gpu
+            .gamma
+            .val()
+            .grad(&gz_gpu)
+            .unwrap()
+            .into_data()
+            .try_into_vec::<f32>()
+            .unwrap(),
+        rzn_cpu
+            .gamma
+            .val()
+            .grad(&gz_cpu)
+            .unwrap()
+            .into_data()
+            .try_into_vec::<f32>()
+            .unwrap(),
+        5e-5,
+        2e-5,
+    )?;
+    // Also test 4D head_dim=64 path (`block_x=64`), both standard and zero-centered
     let q4_vals = make(b * t * 4 * 64, 18);
+    let q4g_vals = make(64, 28);
     let q4_cpu = Tensor::<4>::from_data(TensorData::new(q4_vals.clone(), [b, t, 4, 64]), &cpu)
         .require_grad();
     let q4_gpu =
         Tensor::<4>::from_data(TensorData::new(q4_vals, [b, t, 4, 64]), &gpu_ad).require_grad();
-    let qn_cpu = RmsNormConfig::new(64).with_epsilon(EPS).init(&cpu);
-    let qn_gpu = RmsNormConfig::new(64).with_epsilon(EPS).init(&gpu_ad);
+    let mut qn_cpu = RmsNormConfig::new(64).with_epsilon(EPS).init(&cpu);
+    let mut qn_gpu = RmsNormConfig::new(64).with_epsilon(EPS).init(&gpu_ad);
     let qy_cpu = rms_norm_4d(&qn_cpu, q4_cpu.clone());
     let qy_gpu = rms_norm_4d(&qn_gpu, q4_gpu.clone());
     let (_, rqy) = check_vec(
@@ -6195,7 +6375,24 @@ pub fn verify_cube_kernels_parity(gpu: &Device) -> Result<(), String> {
         2e-5,
         2e-5,
     )?;
-    println!("[PASS] rms_norm   rel: y3d={rny:.2e} dx3d={rndx:.2e} dg3d={rndg:.2e} y4d={rqy:.2e}");
+    qn_cpu.gamma = burn::module::Param::from_tensor(
+        Tensor::<1>::from_data(TensorData::new(q4g_vals.clone(), [64]), &cpu).require_grad(),
+    );
+    qn_gpu.gamma = burn::module::Param::from_tensor(
+        Tensor::<1>::from_data(TensorData::new(q4g_vals, [64]), &gpu_ad).require_grad(),
+    );
+    let qzy_cpu = rms_norm_4d_zc(&qn_cpu, q4_cpu, true);
+    let qzy_gpu = rms_norm_4d_zc(&qn_gpu, q4_gpu, true);
+    let (_, rqzy) = check_vec(
+        "rms_norm4d_zc.y",
+        qzy_gpu.into_data().try_into_vec::<f32>().unwrap(),
+        qzy_cpu.into_data().try_into_vec::<f32>().unwrap(),
+        2e-5,
+        2e-5,
+    )?;
+    println!(
+        "[PASS] rms_norm   rel: y3d={rny:.2e} dx3d={rndx:.2e} dg3d={rndg:.2e} y4d={rqy:.2e} | zc: y3d={rzny:.2e} dx3d={rzndx:.2e} dg3d={rzndg:.2e} y4d={rqzy:.2e}"
+    );
 
     // 5. Split-half 50% pRoPE
     let p_vals = make(b * 4 * t * 64, 19);

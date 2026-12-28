@@ -132,24 +132,64 @@ pub fn rms_norm_unit_3d(x: Tensor<3>) -> Tensor<3> {
     x / (mean_sq + config::EPS_F32).sqrt()
 }
 
+/// Initialize an `RmsNorm` with either unit gains (`1.0`) or zero-centered offsets (`0.0`).
+pub(crate) fn init_rms_norm(d: usize, zero_centered: bool, device: &Device) -> RmsNorm {
+    let mut norm = burn::nn::RmsNormConfig::new(d)
+        .with_epsilon(config::EPS)
+        .init(device);
+    if zero_centered {
+        norm.gamma = Initializer::Zeros.init([d], device);
+    }
+    norm
+}
+
 /// Fused CubeCL 1-pass `RmsNorm` on GPU backends, falling back to `norm.forward` on Flex CPU.
 pub(crate) fn rms_norm_3d(norm: &RmsNorm, x: Tensor<3>) -> Tensor<3> {
+    rms_norm_3d_zc(norm, x, false)
+}
+
+/// Fused 1-pass `RmsNorm` supporting optional zero-centered `(1 + delta) * x / rms(x)` gains.
+pub(crate) fn rms_norm_3d_zc(norm: &RmsNorm, x: Tensor<3>, zero_centered: bool) -> Tensor<3> {
     if crate::kernels::is_cube_device(&x.device()) {
         let [b, t, d] = x.dims();
-        return crate::kernels::rms_norm_2d_cube(x.reshape([b * t, d]), norm.gamma.val())
-            .reshape([b, t, d]);
+        let y = if zero_centered {
+            crate::kernels::rms_norm_2d_zc_cube(x.reshape([b * t, d]), norm.gamma.val())
+        } else {
+            crate::kernels::rms_norm_2d_cube(x.reshape([b * t, d]), norm.gamma.val())
+        };
+        return y.reshape([b, t, d]);
     }
-    norm.forward(x)
+    if zero_centered {
+        let d = x.dims()[2];
+        rms_norm_unit_3d(x) * (norm.gamma.val() + 1.0).reshape([1, 1, d])
+    } else {
+        norm.forward(x)
+    }
 }
 
 /// Fused CubeCL 1-pass `RmsNorm` for 4D `[B, T, H, head_dim]` tensors (`qn`, `kn`).
 pub(crate) fn rms_norm_4d(norm: &RmsNorm, x: Tensor<4>) -> Tensor<4> {
+    rms_norm_4d_zc(norm, x, false)
+}
+
+/// Fused 1-pass 4D `RmsNorm` supporting optional zero-centered `(1 + delta) * x / rms(x)` gains.
+pub(crate) fn rms_norm_4d_zc(norm: &RmsNorm, x: Tensor<4>, zero_centered: bool) -> Tensor<4> {
     if crate::kernels::is_cube_device(&x.device()) {
         let [b, t, h, d] = x.dims();
-        return crate::kernels::rms_norm_2d_cube(x.reshape([b * t * h, d]), norm.gamma.val())
-            .reshape([b, t, h, d]);
+        let y = if zero_centered {
+            crate::kernels::rms_norm_2d_zc_cube(x.reshape([b * t * h, d]), norm.gamma.val())
+        } else {
+            crate::kernels::rms_norm_2d_cube(x.reshape([b * t * h, d]), norm.gamma.val())
+        };
+        return y.reshape([b, t, h, d]);
     }
-    norm.forward(x)
+    if zero_centered {
+        let d = x.dims()[3];
+        let mean_sq = x.clone().powf_scalar(2.0).mean_dim(3);
+        (x / (mean_sq + config::EPS_F32).sqrt()) * (norm.gamma.val() + 1.0).reshape([1, 1, 1, d])
+    } else {
+        norm.forward(x)
+    }
 }
 
 /// Precomputed document-relative split-half pRoPE table `[context, head/4]`.

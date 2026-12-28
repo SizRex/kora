@@ -16,7 +16,8 @@ use burn::tensor::{Device, FloatDType, Int, Tensor, TensorData};
 use crate::bench::PoolStats;
 use crate::config::{AmpPrecision, ArchMode, KoraConfig};
 use crate::copy;
-use crate::data::{BatchData, TokenDataset, default_cache_dir};
+use crate::corpus_v2::{CorpusV2Cursor, HeldoutEval32K, ShardedCorpusV2};
+use crate::data::{BatchData, TokenDataset, default_cache_dir, project_path};
 use crate::dynamics::{AdaSemReg, E2_KNOTS, GradBucket, KoraLoadStates, ZClip4, e2_lambda};
 use crate::eval::{
     Curriculum1K2K4K, DatasetCursorState, EvalPackingMode, EvalReport, HeldoutEval4Domain,
@@ -52,6 +53,7 @@ pub enum Preset {
     Mini,
     Arena25M,
     Arena25MV4,
+    Kora150M,
     Flagship510M,
     Flagship510MV4,
 }
@@ -59,6 +61,14 @@ pub enum Preset {
 impl Preset {
     pub fn is_arena(self) -> bool {
         matches!(self, Self::Arena25M | Self::Arena25MV4)
+    }
+
+    pub fn is_flagship(self) -> bool {
+        matches!(self, Self::Flagship510M | Self::Flagship510MV4)
+    }
+
+    pub fn is_32k(self) -> bool {
+        self.is_flagship() || self == Self::Kora150M
     }
 
     pub fn is_v4(self) -> bool {
@@ -71,6 +81,7 @@ pub enum DataSource {
     Cache256M,
     Unique512M,
     Unique1GiB,
+    CorpusV2,
     Synthetic,
 }
 
@@ -82,6 +93,8 @@ pub struct TrainArgs {
     pub optim: OptimMode,
     pub schedule: ScheduleKind,
     pub data: DataSource,
+    pub data_manifest: Option<PathBuf>,
+    pub val_dir: Option<PathBuf>,
     pub normalized_1gib: bool,
     pub curriculum: bool,
     pub amp_f16: bool,
@@ -121,6 +134,16 @@ pub struct TrainArgs {
     pub loop_passes: usize,
     pub mtp_weight: f32,
     pub sem_2d_balance: bool,
+    pub deltanet_kda: bool,
+    pub shared_global_kv: bool,
+    pub zero_centered_rms: bool,
+    pub no_e2: bool,
+    pub no_sembank: bool,
+    pub lean_isoparam: bool,
+    pub adaptive_loop: bool,
+    pub adaptive_prior_beta: f32,
+    pub adaptive_prior_tau: f32,
+    pub adaptive_exit_threshold: f32,
     pub save_ckpt: Option<PathBuf>,
     pub resume_ckpt: Option<PathBuf>,
     pub save_state: Option<PathBuf>,
@@ -141,6 +164,8 @@ impl Default for TrainArgs {
             optim: OptimMode::Kora,
             schedule: ScheduleKind::Wsd510M,
             data: DataSource::Cache256M,
+            data_manifest: None,
+            val_dir: None,
             normalized_1gib: false,
             curriculum: false,
             amp_f16: true,
@@ -177,6 +202,16 @@ impl Default for TrainArgs {
             loop_passes: 1,
             mtp_weight: 0.0,
             sem_2d_balance: false,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_e2: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
             save_ckpt: None,
             resume_ckpt: None,
             save_state: None,
@@ -195,6 +230,7 @@ impl TrainArgs {
     fn cursor_file(&self) -> &'static str {
         match self.data {
             DataSource::Unique512M | DataSource::Unique1GiB => "cursor.json",
+            DataSource::CorpusV2 => "corpus_v2_cursor.json",
             DataSource::Cache256M | DataSource::Synthetic => "legacy_cursor.json",
         }
     }
@@ -217,6 +253,26 @@ impl TrainArgs {
         self.effective_loop_passes() > 1
     }
 
+    fn effective_hybrid_deltanet(&self) -> bool {
+        self.hybrid_deltanet || self.deltanet_kda || self.shared_global_kv
+    }
+
+    fn effective_no_sembank(&self) -> bool {
+        self.no_sembank || self.lean_isoparam
+    }
+
+    fn has_v5_settings(&self) -> bool {
+        self.lean_isoparam
+            || self.adaptive_loop
+            || self.adaptive_prior_beta != 0.05
+            || self.adaptive_prior_tau != 1.0
+            || self.adaptive_exit_threshold != 0.5
+    }
+
+    fn effective_no_e2(&self) -> bool {
+        self.no_e2 || self.effective_no_sembank()
+    }
+
     fn effective_lr(&self) -> f64 {
         self.lr.unwrap_or(match self.optim {
             OptimMode::Kora => ADAM_PEAK,
@@ -229,6 +285,7 @@ impl TrainArgs {
             Preset::Mini => "Kora Mini",
             Preset::Arena25M => "Kora Arena 25M",
             Preset::Arena25MV4 => "Kora Arena 25M v4",
+            Preset::Kora150M => "Kora 150M",
             Preset::Flagship510M => "Kora 510M",
             Preset::Flagship510MV4 => "Kora 510M v4",
         })
@@ -245,7 +302,8 @@ impl TrainArgs {
                 r#"{{"preset":"{:?}","arch":"{:?}","vstack":{},"optim":"{:?}","schedule":"{:?}","data":"{:?}","#,
                 r#""precision":"{}","batch":{},"accum":{},"seq_len":{},"steps":{},"warmup_steps":{},"#,
                 r#""ce_chunk":{},"lr":{},"loss_scale":{},"zclip4":{},"tri_swa":{},"polar_express":{},"#,
-                r#""power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{},"grad_ckpt":{},"#,
+                r#""power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{},"deltanet_kda":{},"shared_global_kv":{},"zero_centered_rms":{},"no_e2":{},"no_sembank":{},"grad_ckpt":{},"#,
+                r#""lean_isoparam":{},"adaptive_loop":{},"adaptive_prior_beta":{},"adaptive_prior_tau":{},"adaptive_exit_threshold":{},"#,
                 r#""curriculum":{},"normalized_1gib":{},"profile":{},"val_batches":{},"eval_4domain":{},"#,
                 r#""eval_mode":"{:?}","eval_windows":{},"eval_batch":{},"seed":{},"schedule_steps":{},"save_every":{}}}"#,
             ),
@@ -271,12 +329,22 @@ impl TrainArgs {
             self.mhc_ortho || self.preset.is_v4(),
             self.bounded_relu2 || self.preset.is_v4(),
             self.fine_moe_top4,
-            self.hybrid_deltanet,
+            self.effective_hybrid_deltanet(),
             self.effective_loop_core(),
             self.effective_loop_passes(),
             self.mtp_weight,
             self.sem_2d_balance,
+            self.deltanet_kda,
+            self.shared_global_kv,
+            self.zero_centered_rms,
+            self.effective_no_e2(),
+            self.effective_no_sembank(),
             self.grad_ckpt,
+            self.lean_isoparam,
+            self.adaptive_loop,
+            self.adaptive_prior_beta,
+            self.adaptive_prior_tau,
+            self.adaptive_exit_threshold,
             self.curriculum,
             self.normalized_1gib,
             self.profile,
@@ -389,9 +457,25 @@ fn eval_metric(
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum SavedCursor {
+    Legacy(DatasetCursorState),
+    CorpusV2(CorpusV2Cursor),
+}
+
+impl SavedCursor {
+    fn tokens_seen(&self) -> u64 {
+        match self {
+            Self::Legacy(c) => c.tokens_seen,
+            Self::CorpusV2(c) => c.total_tokens_emitted,
+        }
+    }
+}
+
 enum TrainDataset {
     Legacy(TokenDataset),
     Unique(Unique1GiBDataset),
+    CorpusV2(Box<ShardedCorpusV2>),
 }
 
 impl TrainDataset {
@@ -399,11 +483,16 @@ impl TrainDataset {
         &mut self,
         batch: usize,
         seq_len: usize,
+        progress: f64,
         device: &Device,
     ) -> Option<BatchData> {
         match self {
             Self::Legacy(ds) => Some(ds.next_batch(batch, seq_len, device)),
             Self::Unique(ds) => ds.try_next_batch(batch, seq_len, device),
+            Self::CorpusV2(ds) => Some(
+                ds.next_batch(batch, seq_len, progress, device)
+                    .unwrap_or_else(|e| panic!("corpus_v2 next_batch failed: {e}")),
+            ),
         }
     }
 
@@ -412,12 +501,13 @@ impl TrainDataset {
         micro: usize,
         accum: usize,
         seq_len: usize,
+        progress: f64,
         cfg: &KoraConfig,
         device: &Device,
     ) -> Vec<(BatchData, usize)> {
         loop {
             let batches: Vec<_> = (0..accum)
-                .map_while(|_| self.try_next_batch(micro, seq_len, device))
+                .map_while(|_| self.try_next_batch(micro, seq_len, progress, device))
                 .filter_map(|batch| {
                     let valid = valid_targets(&batch.y_cpu, cfg);
                     (valid > 0).then_some((batch, valid))
@@ -431,7 +521,9 @@ impl TrainDataset {
             match self {
                 Self::Unique(ds) if ds.epoch_complete() => return batches,
                 Self::Unique(_) => continue,
-                Self::Legacy(_) => panic!("repeating dataset contains no valid targets"),
+                Self::Legacy(_) | Self::CorpusV2(_) => {
+                    panic!("repeating dataset contains no valid targets")
+                }
             }
         }
     }
@@ -440,6 +532,7 @@ impl TrainDataset {
         match self {
             Self::Legacy(ds) => ds.bytes_per_token,
             Self::Unique(ds) => ds.bytes_per_token(),
+            Self::CorpusV2(ds) => ds.bytes_per_token(),
         }
     }
 
@@ -447,22 +540,43 @@ impl TrainDataset {
         match self {
             Self::Legacy(ds) => &ds.name,
             Self::Unique(ds) => ds.name(),
+            Self::CorpusV2(ds) => ds.name(),
         }
     }
 
-    fn state(&self) -> DatasetCursorState {
+    fn state(&self) -> SavedCursor {
         match self {
-            Self::Unique(ds) => ds.state(),
-            Self::Legacy(ds) => ds.state(),
+            Self::Unique(ds) => SavedCursor::Legacy(ds.state()),
+            Self::Legacy(ds) => SavedCursor::Legacy(ds.state()),
+            Self::CorpusV2(ds) => SavedCursor::CorpusV2(ds.cursor()),
         }
     }
 
-    fn restore_cursor(&mut self, cursor: &DatasetCursorState) -> Result<(), String> {
+    fn save_cursor(&self, path: &Path) -> Result<(), String> {
         match self {
-            Self::Unique(ds) => ds.restore(cursor),
-            Self::Legacy(ds) => ds.restore(cursor),
+            Self::Unique(ds) => ds.state().save(path),
+            Self::Legacy(ds) => ds.state().save(path),
+            Self::CorpusV2(ds) => ds.save_cursor(path),
         }
     }
+
+    fn restore_cursor(&mut self, cursor: &SavedCursor) -> Result<(), String> {
+        match (self, cursor) {
+            (Self::Unique(ds), SavedCursor::Legacy(c)) => ds.restore(c),
+            (Self::Legacy(ds), SavedCursor::Legacy(c)) => ds.restore(c),
+            (Self::CorpusV2(ds), SavedCursor::CorpusV2(c)) => ds.restore_cursor(c),
+            _ => Err("dataset cursor format does not match --data mode".into()),
+        }
+    }
+}
+
+enum HeldoutEvaluator {
+    Arena16K(HeldoutEval4Domain),
+    Flagship32K(HeldoutEval32K),
+}
+
+fn default_val_510m_dir() -> PathBuf {
+    project_path("kora_data_pipeline/val_510m")
 }
 
 fn derive_micro_seed(seed: u64, step: usize, micro: usize) -> u64 {
@@ -479,12 +593,13 @@ const STATE_MANIFEST: &str = "state_manifest.json";
 const PENDING_MANIFEST: &str = "state_manifest.json.tmp";
 const STATE_STAGE: &str = ".state-staging";
 const CURRENT_STATE: &str = "current_state.json";
-const STATE_FILES: [&str; 9] = [
+const STATE_FILES: [&str; 10] = [
     CURRENT_STATE,
     "current_state.json.tmp",
     "weights.kbin",
     "optim.kbin",
     "cursor.json",
+    "corpus_v2_cursor.json",
     "legacy_cursor.json",
     STATE_MANIFEST,
     PENDING_MANIFEST,
@@ -600,7 +715,7 @@ fn validate_paths(args: &TrainArgs) -> Result<(), String> {
 struct ResumeState {
     dir: PathBuf,
     completed: Option<usize>,
-    cursor: DatasetCursorState,
+    cursor: SavedCursor,
 }
 
 impl ResumeState {
@@ -622,8 +737,8 @@ impl ResumeState {
         }
         // Older training archives left meta:cursor empty. New checkpoints
         // also bind the separately readable JSON cursor to these moments.
-        if (!saved_cursor.is_empty() && saved_cursor != cursor_words(&self.cursor))
-            || (completed > 0 && self.cursor.tokens_seen == 0)
+        if (!saved_cursor.is_empty() && saved_cursor != saved_cursor_words(&self.cursor))
+            || (completed > 0 && self.cursor.tokens_seen() == 0)
         {
             return Err("dataset cursor is inconsistent with optim.kbin".into());
         }
@@ -642,6 +757,29 @@ fn cursor_words(cursor: &DatasetCursorState) -> Vec<i32> {
         .copied()
         .map(i32::from_le_bytes)
         .collect()
+}
+
+fn saved_cursor_words(cursor: &SavedCursor) -> Vec<i32> {
+    fn push_u64(words: &mut Vec<i32>, v: u64) {
+        let b = v.to_le_bytes();
+        words.push(i32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        words.push(i32::from_le_bytes([b[4], b[5], b[6], b[7]]));
+    }
+    match cursor {
+        SavedCursor::Legacy(c) => cursor_words(c),
+        SavedCursor::CorpusV2(c) => {
+            let mut words = Vec::with_capacity(5 + c.domains.len() * 6);
+            push_u64(&mut words, c.manifest_id);
+            push_u64(&mut words, c.total_tokens_emitted);
+            words.push(c.domains.len() as i32);
+            for d in &c.domains {
+                push_u64(&mut words, d.shard_idx as u64);
+                push_u64(&mut words, d.doc_idx as u64);
+                push_u64(&mut words, d.token_offset as u64);
+            }
+            words
+        }
+    }
 }
 
 // The pointer is the sole commit record. A missing pointer allows legacy flat
@@ -698,14 +836,14 @@ fn sync_directory(path: &Path) -> Result<(), String> {
 
 impl TrainArgs {
     fn manifest(&self, completed: usize) -> String {
-        format!(
+        let base = format!(
             concat!(
                 r#"{{"completed_step":{},"schedule_steps":{},"optim_mode":"{:?}","#,
                 r#""has_optim":{},"cursor_file":"{}","seed":{},"preset":"{:?}","arch":"{:?}","#,
                 r#""vstack":{},"curriculum":{},"batch":{},"accum":{},"seq_len":{},"precision":"{}","#,
                 r#""lr":{},"zclip4":{},"tri_swa":{},"schedule":"{:?}","data":"{:?}","normalized_1gib":{},"#,
                 r#""polar_express":{},"power_ema":{},"mhc_ortho":{},"bounded_relu2":{},"fine_moe_top4":{},"#,
-                r#""hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{}}}"#,
+                r#""hybrid_deltanet":{},"loop_core":{},"loop_passes":{},"mtp_weight":{},"sem_2d_balance":{}"#,
             ),
             completed,
             self.horizon(),
@@ -732,12 +870,41 @@ impl TrainArgs {
             self.mhc_ortho,
             self.bounded_relu2,
             self.fine_moe_top4,
-            self.hybrid_deltanet,
+            self.effective_hybrid_deltanet(),
             self.effective_loop_core(),
             self.effective_loop_passes(),
             self.mtp_weight,
             self.sem_2d_balance,
-        )
+        );
+        let base = if self.has_v5_settings() {
+            format!(
+                r#"{base},"lean_isoparam":{},"adaptive_loop":{},"adaptive_prior_beta":{},"adaptive_prior_tau":{},"adaptive_exit_threshold":{}"#,
+                self.lean_isoparam,
+                self.adaptive_loop,
+                self.adaptive_prior_beta,
+                self.adaptive_prior_tau,
+                self.adaptive_exit_threshold
+            )
+        } else {
+            base
+        };
+        let has_v45 = self.deltanet_kda
+            || self.shared_global_kv
+            || self.zero_centered_rms
+            || self.effective_no_e2()
+            || self.effective_no_sembank();
+        if has_v45 {
+            format!(
+                r#"{base},"deltanet_kda":{},"shared_global_kv":{},"zero_centered_rms":{},"no_sembank":{},"no_e2":{}}}"#,
+                self.deltanet_kda,
+                self.shared_global_kv,
+                self.zero_centered_rms,
+                self.effective_no_sembank(),
+                self.effective_no_e2(),
+            )
+        } else {
+            format!("{base}}}")
+        }
     }
 
     fn validate_manifest(&self, json: &str, flat: bool) -> Result<usize, String> {
@@ -780,11 +947,23 @@ impl TrainArgs {
                 "mhc_ortho" => cur.parse_bool()? == self.mhc_ortho,
                 "bounded_relu2" => cur.parse_bool()? == self.bounded_relu2,
                 "fine_moe_top4" => cur.parse_bool()? == self.fine_moe_top4,
-                "hybrid_deltanet" => cur.parse_bool()? == self.hybrid_deltanet,
+                "hybrid_deltanet" => cur.parse_bool()? == self.effective_hybrid_deltanet(),
                 "loop_core" => cur.parse_bool()? == self.effective_loop_core(),
                 "loop_passes" => cur.parse_u64()? == self.effective_loop_passes() as u64,
                 "mtp_weight" => cur.parse_f64()? == f64::from(self.mtp_weight),
                 "sem_2d_balance" => cur.parse_bool()? == self.sem_2d_balance,
+                "deltanet_kda" => cur.parse_bool()? == self.deltanet_kda,
+                "shared_global_kv" => cur.parse_bool()? == self.shared_global_kv,
+                "zero_centered_rms" => cur.parse_bool()? == self.zero_centered_rms,
+                "no_e2" => cur.parse_bool()? == self.effective_no_e2(),
+                "lean_isoparam" => cur.parse_bool()? == self.lean_isoparam,
+                "adaptive_loop" => cur.parse_bool()? == self.adaptive_loop,
+                "adaptive_prior_beta" => cur.parse_f64()? as f32 == self.adaptive_prior_beta,
+                "adaptive_prior_tau" => cur.parse_f64()? as f32 == self.adaptive_prior_tau,
+                "adaptive_exit_threshold" => {
+                    cur.parse_f64()? as f32 == self.adaptive_exit_threshold
+                }
+                "no_sembank" => cur.parse_bool()? == self.effective_no_sembank(),
                 _ => return Err(format!("unknown field {key}")),
             };
             if !matches {
@@ -792,6 +971,21 @@ impl TrainArgs {
             }
             Ok(())
         })?;
+        // Validate the optional extension as a unit before the legacy shape checks.
+        let v5 = [
+            "lean_isoparam",
+            "adaptive_loop",
+            "adaptive_prior_beta",
+            "adaptive_prior_tau",
+            "adaptive_exit_threshold",
+        ];
+        if self.has_v5_settings() || v5.iter().any(|k| seen.contains(*k)) {
+            for key in v5 {
+                if !seen.remove(key) {
+                    return Err(format!("missing {key}"));
+                }
+            }
+        }
         let legacy = [
             "completed_step",
             "schedule_steps",
@@ -814,16 +1008,30 @@ impl TrainArgs {
             "mtp_weight",
             "sem_2d_balance",
         ];
-        let v40_defaults = !self.hybrid_deltanet
+        let v45_fields = [
+            "deltanet_kda",
+            "shared_global_kv",
+            "zero_centered_rms",
+            "no_e2",
+            "no_sembank",
+        ];
+        let v45_defaults = !self.deltanet_kda
+            && !self.shared_global_kv
+            && !self.zero_centered_rms
+            && !self.effective_no_e2()
+            && !self.effective_no_sembank();
+        let v40_defaults = !self.effective_hybrid_deltanet()
             && !self.effective_loop_core()
             && self.effective_loop_passes() == 1
             && self.mtp_weight == 0.0
-            && !self.sem_2d_balance;
+            && !self.sem_2d_balance
+            && v45_defaults;
         let legacy_flat =
             flat && seen.len() == legacy.len() && legacy.iter().all(|k| seen.contains(*k));
         let legacy_v30 = seen.len() == 20
             && !v31_fields.iter().any(|k| seen.contains(*k))
             && !v40_fields.iter().any(|k| seen.contains(*k))
+            && !v45_fields.iter().any(|k| seen.contains(*k))
             && !self.polar_express
             && !self.power_ema
             && !self.mhc_ortho
@@ -833,12 +1041,22 @@ impl TrainArgs {
         let legacy_v31_24 = seen.len() == 24
             && !seen.contains("fine_moe_top4")
             && !v40_fields.iter().any(|k| seen.contains(*k))
+            && !v45_fields.iter().any(|k| seen.contains(*k))
             && !self.fine_moe_top4
             && v40_defaults;
-        let legacy_v31_25 =
-            seen.len() == 25 && !v40_fields.iter().any(|k| seen.contains(*k)) && v40_defaults;
+        let legacy_v31_25 = seen.len() == 25
+            && !v40_fields.iter().any(|k| seen.contains(*k))
+            && !v45_fields.iter().any(|k| seen.contains(*k))
+            && v40_defaults;
+        let legacy_v40_30 =
+            seen.len() == 30 && !v45_fields.iter().any(|k| seen.contains(*k)) && v45_defaults;
         if parser.peek().is_some()
-            || (seen.len() != 30 && !legacy_v31_25 && !legacy_v31_24 && !legacy_v30 && !legacy_flat)
+            || (seen.len() != 35
+                && !legacy_v40_30
+                && !legacy_v31_25
+                && !legacy_v31_24
+                && !legacy_v30
+                && !legacy_flat)
         {
             return Err("incomplete manifest or trailing data".into());
         }
@@ -852,6 +1070,9 @@ impl TrainArgs {
 
     fn preflight(&self) -> Result<Option<ResumeState>, String> {
         validate_paths(self)?;
+        if self.data == DataSource::CorpusV2 && self.data_manifest.is_none() {
+            return Err("--data corpus-v2 requires --data-manifest PATH".into());
+        }
         if self.save_every > 0 && self.save_state.is_none() {
             return Err("--save-every requires --save-state DIR".into());
         }
@@ -899,6 +1120,9 @@ impl TrainArgs {
                     .map_err(|e| format!("{STATE_MANIFEST}: {e}"))?,
             ),
             Err(e) if published.is_none() && e.kind() == std::io::ErrorKind::NotFound => {
+                if self.has_v5_settings() {
+                    return Err("v5 settings require a matching state manifest".into());
+                }
                 eprintln!(
                     "Legacy flat checkpoint without a manifest: training configuration cannot be verified."
                 );
@@ -909,7 +1133,12 @@ impl TrainArgs {
         if published.is_some() && published != completed {
             return Err(format!("{CURRENT_STATE} disagrees with {STATE_MANIFEST}"));
         }
-        let cursor = DatasetCursorState::load(&dir.join(self.cursor_file()))?;
+        let cursor = match self.data {
+            DataSource::CorpusV2 => {
+                SavedCursor::CorpusV2(ShardedCorpusV2::load_cursor(&dir.join(self.cursor_file()))?)
+            }
+            _ => SavedCursor::Legacy(DatasetCursorState::load(&dir.join(self.cursor_file()))?),
+        };
         Ok(Some(ResumeState {
             dir,
             completed,
@@ -988,9 +1217,13 @@ impl TrainArgs {
         self.publish_state(dir, completed, |stage| {
             save_pytorch_weights(model, loads, &stage.join("weights.kbin"))?;
             if let Some(opt) = optimizer {
-                opt.save_state_full(&stage.join("optim.kbin"), &cursor_words(&cursor), scaler)?;
+                opt.save_state_full(
+                    &stage.join("optim.kbin"),
+                    &saved_cursor_words(&cursor),
+                    scaler,
+                )?;
             }
-            cursor.save(&stage.join(self.cursor_file()))
+            dataset.save_cursor(&stage.join(self.cursor_file()))
         })?;
         println!("saved state at step {completed} -> {}", dir.display());
         Ok(())
@@ -1044,6 +1277,7 @@ fn build_config(
         Preset::Mini => KoraConfig::mini(arch),
         Preset::Arena25M => KoraConfig::arena_25m(arch, max_seq),
         Preset::Arena25MV4 => KoraConfig::arena_25m_v4(arch, max_seq),
+        Preset::Kora150M => KoraConfig::kora_150m(arch, max_seq),
         Preset::Flagship510M => KoraConfig::flagship_510m(arch, max_seq),
         Preset::Flagship510MV4 => KoraConfig::flagship_510m_v4(arch, max_seq),
     };
@@ -1324,8 +1558,8 @@ pub fn run_eval_4domain_with_flags(
     ckpt_path: Option<PathBuf>,
 ) {
     assert!(
-        preset.is_arena(),
-        "local_cache_v7 heldout requires --preset arena25m or arena25m-v4"
+        preset.is_arena() || preset.is_32k(),
+        "heldout requires an arena or native 32K preset"
     );
     let cfg = build_config(
         preset,
@@ -1362,11 +1596,39 @@ pub fn run_eval_4domain_with_config(
     amp: impl Into<AmpPrecision>,
     ckpt_path: Option<PathBuf>,
 ) {
-    assert_eq!(
-        cfg.vocab,
-        crate::data::VOCAB_SIZE,
-        "local_cache_v7 heldout requires an Arena25M vocabulary"
+    run_eval_4domain_with_val_dir(
+        device,
+        cfg,
+        windows_per_domain,
+        mode,
+        eval_batch,
+        ce_chunk,
+        amp,
+        ckpt_path,
+        None,
     );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_eval_4domain_with_val_dir(
+    device: Device,
+    cfg: KoraConfig,
+    windows_per_domain: usize,
+    mode: EvalPackingMode,
+    eval_batch: usize,
+    ce_chunk: usize,
+    amp: impl Into<AmpPrecision>,
+    ckpt_path: Option<PathBuf>,
+    val_dir: Option<PathBuf>,
+) {
+    let use_32k = val_dir.is_some() || cfg.vocab == 32_768;
+    if !use_32k {
+        assert_eq!(
+            cfg.vocab,
+            crate::data::VOCAB_SIZE,
+            "local_cache_v7 heldout requires an Arena25M vocabulary (or pass --val-dir for 32K val_510m)"
+        );
+    }
     let device = device.without_autodiff();
     let amp = amp.into();
     assert!(
@@ -1382,24 +1644,33 @@ pub fn run_eval_4domain_with_config(
         load_pytorch_weights(&arch_bin, &mut model, &mut loads, &device);
         println!("loaded checkpoint -> {}", p.display());
     }
-    let cache_dir = default_cache_dir();
-    let evaluator = HeldoutEval4Domain::load_local_cache_v7(&cache_dir)
-        .expect("failed loading 4-domain heldout set from local_cache_v7");
     let t0 = Instant::now();
     let (snapshot, eval_f16) = model.for_heldout(amp);
-    let report = evaluator.evaluate_with_mode(
-        &snapshot,
-        &loads,
-        &cfg,
-        &rope,
-        cfg.context,
-        windows_per_domain,
-        mode,
-        eval_batch,
-        ce_chunk,
-        eval_f16,
-        &device,
-    );
+    let report = if use_32k {
+        let dir = val_dir.unwrap_or_else(default_val_510m_dir);
+        let evaluator =
+            HeldoutEval32K::load(&dir, cfg.context, windows_per_domain).unwrap_or_else(|e| {
+                panic!("failed loading 32K heldout set from {}: {e}", dir.display())
+            });
+        evaluator.evaluate(&snapshot, &loads, &rope, amp, &device)
+    } else {
+        let cache_dir = default_cache_dir();
+        let evaluator = HeldoutEval4Domain::load_local_cache_v7(&cache_dir)
+            .expect("failed loading 4-domain heldout set from local_cache_v7");
+        evaluator.evaluate_with_mode(
+            &snapshot,
+            &loads,
+            &cfg,
+            &rope,
+            cfg.context,
+            windows_per_domain,
+            mode,
+            eval_batch,
+            ce_chunk,
+            eval_f16,
+            &device,
+        )
+    };
     let dt = t0.elapsed().as_secs_f64();
     println!("=== Kora v3.0 Burn 4-Domain Heldout Eval ({dt:.2}s) ===");
     println!("{report}");
@@ -1411,13 +1682,16 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         .unwrap_or_else(|e| panic!("training preflight failed: {e}"));
     let horizon = args.horizon();
     assert!(
-        args.preset.is_arena() || args.data == DataSource::Synthetic,
-        "local_cache_v7 data requires --preset arena25m or arena25m-v4. For {:?} explicitly pass --data synthetic",
+        args.preset.is_arena() || matches!(args.data, DataSource::Synthetic | DataSource::CorpusV2),
+        "local_cache_v7 data requires --preset arena25m or arena25m-v4. For {:?} pass --data corpus-v2 --data-manifest PATH or --data synthetic",
         args.preset
     );
     assert!(
-        !args.eval_4domain || args.preset.is_arena(),
-        "local_cache_v7 heldout requires --preset arena25m or arena25m-v4"
+        !args.eval_4domain
+            || args.preset.is_arena()
+            || args.preset.is_32k()
+            || args.val_dir.is_some(),
+        "4-domain heldout requires an arena or native 32K preset or --val-dir PATH"
     );
     assert!(
         args.batch > 0 && args.accum > 0 && args.seq_len > 0,
@@ -1466,7 +1740,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         args.seq_len
     };
 
-    let cfg = build_config(
+    let mut cfg = build_config(
         args.preset,
         args.arch,
         max_seq,
@@ -1474,10 +1748,34 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         args.mhc_ortho,
         args.bounded_relu2,
         args.fine_moe_top4,
-        args.hybrid_deltanet,
+        args.effective_hybrid_deltanet(),
         args.loop_core,
         args.loop_passes,
     );
+    if args.deltanet_kda {
+        cfg = cfg.with_deltanet_kda(true);
+    }
+    if args.shared_global_kv {
+        cfg = cfg.with_shared_global_kv(true);
+    }
+    if args.zero_centered_rms {
+        cfg = cfg.with_zero_centered_rms(true);
+    }
+    cfg = cfg
+        .with_lean_isoparam(args.lean_isoparam)
+        .with_adaptive_loop(args.adaptive_loop);
+    cfg.adaptive_prior_beta = args.adaptive_prior_beta;
+    cfg.adaptive_prior_tau = args.adaptive_prior_tau;
+    cfg.adaptive_exit_threshold = args.adaptive_exit_threshold;
+    if args.effective_no_sembank() {
+        assert!(
+            !args.sem_2d_balance,
+            "--sem-2d-balance cannot be used with --no-sembank / --lean-v5"
+        );
+        cfg = cfg.with_no_sembank(true);
+    } else if args.no_e2 {
+        cfg = cfg.with_no_e2();
+    }
     assert!(
         max_seq <= cfg.context,
         "requested sequence length {max_seq} exceeds preset context {}",
@@ -1534,6 +1832,21 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
             )
             .unwrap_or_else(|e| panic!("failed to open 1 GiB unique dataset: {e}")),
         ),
+        DataSource::CorpusV2 => {
+            let manifest_path = args
+                .data_manifest
+                .as_deref()
+                .expect("--data corpus-v2 requires --data-manifest PATH");
+            let bos = u16::try_from(cfg.bos_id).expect("bos_id fits u16");
+            TrainDataset::CorpusV2(Box::new(
+                ShardedCorpusV2::open(manifest_path, cfg.vocab, bos).unwrap_or_else(|e| {
+                    panic!(
+                        "failed to open CorpusV2 manifest {}: {e}",
+                        manifest_path.display()
+                    )
+                }),
+            ))
+        }
     };
 
     if args.curriculum
@@ -1547,7 +1860,9 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         }
     }
 
-    let mut val_ds = if args.data == DataSource::Synthetic {
+    let mut val_ds = if args.data == DataSource::Synthetic
+        || (args.data == DataSource::CorpusV2 && !args.preset.is_arena())
+    {
         TokenDataset::synthetic(args.batch * max_seq * 4, cfg.vocab, cfg.bos_id)
     } else {
         TokenDataset::load_val_en(&cache_dir)
@@ -1555,10 +1870,22 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
     };
 
     let eval_4d = if args.eval_4domain {
-        Some(
-            HeldoutEval4Domain::load_local_cache_v7(&cache_dir)
-                .expect("failed loading 4-domain heldout evaluator"),
-        )
+        if args.val_dir.is_some() || cfg.vocab == 32_768 {
+            let dir = args.val_dir.clone().unwrap_or_else(default_val_510m_dir);
+            Some(HeldoutEvaluator::Flagship32K(
+                HeldoutEval32K::load(&dir, args.seq_len, args.eval_windows).unwrap_or_else(|e| {
+                    panic!(
+                        "failed loading 32K 4-domain heldout evaluator from {}: {e}",
+                        dir.display()
+                    )
+                }),
+            ))
+        } else {
+            Some(HeldoutEvaluator::Arena16K(
+                HeldoutEval4Domain::load_local_cache_v7(&cache_dir)
+                    .expect("failed loading 4-domain heldout evaluator"),
+            ))
+        }
     } else {
         None
     };
@@ -1570,14 +1897,14 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         println!("resumed weights + load states from {}", ckpt_path.display());
     }
 
-    // Build selected optimizer
+    // Build selected optimizer. Decouple E2 loss toggle from v3.0 optimizer dynamics
+    // (E4/E5/ZClip-4/Tri-SWA) so --no-e2 and --no-sembank remain isolated ablations.
     let mut kora_opt = if args.optim == OptimMode::Kora {
+        let v30_dynamics = cfg.arch == ArchMode::Full;
         let mut sched = match args.schedule {
-            ScheduleKind::Wsd510M => {
-                KoraSchedule::new(horizon, global_batch_tokens, cfg.enable_e2_sigreg)
-            }
+            ScheduleKind::Wsd510M => KoraSchedule::new(horizon, global_batch_tokens, v30_dynamics),
             ScheduleKind::CosineArena => {
-                KoraSchedule::new_arena_cosine(horizon, global_batch_tokens, cfg.enable_e2_sigreg)
+                KoraSchedule::new_arena_cosine(horizon, global_batch_tokens, v30_dynamics)
             }
         };
         if let Some(custom_lr) = args.lr {
@@ -1633,7 +1960,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
 
     println!("=== Kora Burn Trainer (Burn 0.22.1) ===");
     println!(
-        "preset={:?} arch={:?} vstack={} mhc_ortho={} bounded_relu2={} moe={}x{}k{} deltanet={} loop={}x mtp_w={:.2} sem2d={} optim={:?} polar_express={} power_ema={} precision={} grad_ckpt={} accum={} zclip4={} d={} L={} H={}/{} V={}",
+        "preset={:?} arch={:?} vstack={} mhc_ortho={} bounded_relu2={} moe={}x{}k{} deltanet={} kda={} shared_kv={} zc_rms={} e2={} sembank={} loop={}x mtp_w={:.2} sem2d={} optim={:?} polar_express={} power_ema={} precision={} grad_ckpt={} accum={} zclip4={} d={} L={} H={}/{} V={}",
         args.preset,
         args.arch,
         cfg.vstack,
@@ -1643,6 +1970,11 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         cfg.expert_width,
         cfg.top_k,
         cfg.hybrid_deltanet,
+        cfg.deltanet_kda,
+        cfg.shared_global_kv,
+        cfg.zero_centered_rms,
+        cfg.enable_e2_sigreg,
+        !cfg.no_sembank,
         cfg.loop_passes,
         args.mtp_weight,
         args.sem_2d_balance,
@@ -1690,8 +2022,8 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         pool.sample(&device);
         pool.report("Memory pool after initialization");
     }
-    let mut tokens_seen = train_ds.state().tokens_seen;
-    let mut evaluate_heldout = |ev: &HeldoutEval4Domain,
+    let mut tokens_seen = train_ds.state().tokens_seen();
+    let mut evaluate_heldout = |ev: &HeldoutEvaluator,
                                 m: &KoraModel,
                                 l: &KoraLoadStates,
                                 logger: &mut Option<RunLogger>,
@@ -1699,19 +2031,24 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                                 tokens_seen: u64,
                                 candidate: &str| {
         let (snapshot, eval_f16) = m.for_heldout(precision);
-        let report = ev.evaluate_with_mode(
-            &snapshot,
-            l,
-            &cfg,
-            &rope,
-            args.seq_len,
-            args.eval_windows,
-            args.eval_mode,
-            args.eval_batch,
-            args.ce_chunk,
-            eval_f16,
-            &eval_device,
-        );
+        let report = match ev {
+            HeldoutEvaluator::Arena16K(ev16) => ev16.evaluate_with_mode(
+                &snapshot,
+                l,
+                &cfg,
+                &rope,
+                args.seq_len,
+                args.eval_windows,
+                args.eval_mode,
+                args.eval_batch,
+                args.ce_chunk,
+                eval_f16,
+                &eval_device,
+            ),
+            HeldoutEvaluator::Flagship32K(ev32) => {
+                ev32.evaluate(&snapshot, l, &rope, precision, &eval_device)
+            }
+        };
         if let Some(log) = logger
             && (step != resumed_step || logged_candidates.insert(candidate.to_owned()))
         {
@@ -1789,7 +2126,9 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         );
         // Fetch each token once. Retain the small ID tensors for AMP retries,
         // never the quadratic layouts or activation graphs.
-        let batches = train_ds.step_batches(step_micro, step_accum, step_seq, &cfg, &device);
+        let progress = (step.saturating_sub(1) as f64) / (horizon.max(1) as f64);
+        let batches =
+            train_ds.step_batches(step_micro, step_accum, step_seq, progress, &cfg, &device);
         let should_log =
             should_log || matches!(&train_ds, TrainDataset::Unique(ds) if ds.epoch_complete());
         let valid_global: usize = batches.iter().map(|(_, n)| *n).sum();
@@ -1805,12 +2144,12 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
         if let Some(r) = kora_rates {
             r.apply_regularizers(&mut model, &cfg);
         }
-        let e2_lam = if let Some(r) = kora_rates {
-            r.e2_lambda
-        } else if cfg.enable_e2_sigreg {
-            e2_lambda(step, horizon.max(20))
-        } else {
+        let e2_lam = if !cfg.enable_e2_sigreg {
             0.0
+        } else if let Some(r) = kora_rates {
+            r.e2_lambda
+        } else {
+            e2_lambda(step, horizon.max(20))
         };
 
         let mut dt_data = fetch_ms;
@@ -1832,6 +2171,8 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
             let mut mix_acc = Tensor::<1>::zeros([1], &device);
             let mut base_acc = Tensor::<1>::zeros([1], &device);
             let mut reg_acc = Tensor::<1>::zeros([1], &device);
+            let mut exit_metrics =
+                (cfg.adaptive_loop && should_log).then(|| Tensor::<1>::zeros([2], &device));
 
             for (micro, (batch, valid)) in batches.iter().enumerate() {
                 let tm0 = Instant::now();
@@ -1893,6 +2234,11 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                         mix_nll: out.info.mix_nll.autodiff(),
                         base_nll: out.info.base_nll.autodiff(),
                         sigreg_loss: out.info.sigreg_loss.autodiff(),
+                        adaptive_expected_depth: out
+                            .info
+                            .adaptive_expected_depth
+                            .map(Tensor::autodiff),
+                        adaptive_kl_loss: out.info.adaptive_kl_loss.map(Tensor::autodiff),
                         moe_counts: out
                             .info
                             .moe_counts
@@ -1915,8 +2261,8 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                     (out.loss.autodiff(), info, out.grads, None)
                 } else {
                     device.seed(micro_seed);
-                    let (h, moe_counts, sem_counts, sem_gate_sums, reg_loss) = model
-                        .forward_features(
+                    let (h, moe_counts, sem_counts, sem_gate_sums, reg_loss, _, exits) = model
+                        .forward_inner(
                             batch.x.clone(),
                             &layout,
                             &loads,
@@ -1975,7 +2321,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                     };
                     let mut proxy = (h * ce.dh).sum()
                         + (emb_lm * total_demb_lm).sum()
-                        + reg_loss.clone() * scale;
+                        + exits.add_penalty(reg_loss.clone(), model.adaptive_prior_beta) * scale;
                     if let Some((h_mtp, mtp_out)) = mtp_res {
                         proxy = proxy + (h_mtp * mtp_out.dh_mtp).sum();
                     }
@@ -1988,11 +2334,18 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                                 .sum();
                     }
                     let sigreg_detached = reg_loss.detach().set_require_grad(false);
-                    let loss = ce.metrics.total_loss.autodiff() + sigreg_detached.clone();
+                    let loss = exits
+                        .add_penalty(
+                            ce.metrics.total_loss.autodiff() + sigreg_detached.clone(),
+                            model.adaptive_prior_beta,
+                        )
+                        .detach();
                     let info = ForwardInfo {
                         mix_nll: ce.metrics.mix_nll.autodiff(),
                         base_nll: ce.metrics.base_nll.autodiff(),
                         sigreg_loss: sigreg_detached,
+                        adaptive_expected_depth: exits.depth.map(Tensor::detach),
+                        adaptive_kl_loss: exits.kl.map(Tensor::detach),
                         moe_counts,
                         sem_counts,
                         sem_gate_valid_sums: sem_gate_sums,
@@ -2035,6 +2388,11 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                 mix_acc = mix_acc + info.mix_nll.mul_scalar(weight);
                 base_acc = base_acc + info.base_nll.mul_scalar(weight);
                 reg_acc = reg_acc + info.sigreg_loss.mul_scalar(weight);
+                if let Some(acc) = exit_metrics.take() {
+                    let depth = info.adaptive_expected_depth.expect("Ouro depth");
+                    let kl = info.adaptive_kl_loss.expect("Ouro KL");
+                    exit_metrics = Some(acc + Tensor::cat(vec![depth, kl], 0) * weight);
+                }
 
                 if args.profile {
                     device.sync().expect("sync bwd");
@@ -2132,7 +2490,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
 
             completed = step;
             window_valid_tokens += valid_global as u64;
-            tokens_seen = train_ds.state().tokens_seen;
+            tokens_seen = train_ds.state().tokens_seen();
             if let Some(ref mut ema) = power_ema {
                 pema_pending_tokens = pema_pending_tokens.saturating_add(valid_global as u64);
                 if step == args.steps || step.is_multiple_of(pema_stride) {
@@ -2156,6 +2514,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                 if let Some(norms) = norms {
                     values.extend(norms);
                 }
+                values.extend(exit_metrics);
                 let metrics: Vec<f32> = Tensor::cat(values, 0)
                     .into_data()
                     .try_to_vec()
@@ -2180,6 +2539,15 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                     "{tag} {:>3}/{} [{phase:>6}] | mix={:.4} base={:.4} reg={:.5} | bpb={bpb:.4} | {:>7.1} ms | {:>7.0} tok/s",
                     step, args.steps, mix_v, base_v, reg_v, dt_ms, step_tps
                 );
+                if cfg.adaptive_loop {
+                    let [depth, kl] = metrics[metrics.len() - 2..] else {
+                        unreachable!()
+                    };
+                    println!(
+                        "Ouro mean depth={depth:.4} KL={kl:.6} penalty={:.6}",
+                        kl * cfg.adaptive_prior_beta
+                    );
+                }
                 if let Some(log) = &mut logger {
                     log.log_step(&StepMetric {
                         step,
@@ -2194,7 +2562,7 @@ pub fn run_train(base_device: Device, args: TrainArgs) {
                         lr,
                         amp_scale,
                         zclip_norms: if log_norms {
-                            metrics[3..].try_into().expect("four ZClip norms")
+                            metrics[3..7].try_into().expect("four ZClip norms")
                         } else {
                             [0.0; 4]
                         },
@@ -3247,7 +3615,7 @@ mod tests {
             b"partial"
         );
         assert_eq!(resume.completed, Some(2000));
-        assert_eq!(resume.cursor, cursor);
+        assert_eq!(resume.cursor, SavedCursor::Legacy(cursor.clone()));
         assert_eq!(
             resume.next_step(2000, &cursor_words(&cursor), 4000),
             Ok(2001)
@@ -3437,6 +3805,184 @@ mod tests {
     }
 
     #[test]
+    fn v5_150m_manifest_and_adaptive_lean_resume() {
+        let mut args = TrainArgs {
+            preset: Preset::Kora150M,
+            arch: ArchMode::Full,
+            optim: OptimMode::Kora,
+            data: DataSource::Synthetic,
+            precision: Some(AmpPrecision::F32),
+            batch: 1,
+            accum: 1,
+            seq_len: 4096,
+            steps: 2,
+            schedule_steps: Some(3),
+            warmup_steps: 1,
+            val_batches: 0,
+            seed: 4829,
+            vstack: true,
+            loop_passes: 3,
+            adaptive_loop: true,
+            lean_isoparam: true,
+            adaptive_prior_tau: 0.7,
+            adaptive_exit_threshold: 0.8,
+            adaptive_prior_beta: 0.125,
+            ..Default::default()
+        };
+        let manifest = args.manifest(1);
+        assert!(args.preset.is_32k() && manifest.contains("Kora150M"));
+        assert_eq!(args.validate_manifest(&manifest, false).unwrap(), 1);
+        for change in [
+            |a: &mut TrainArgs| a.adaptive_loop = false,
+            |a: &mut TrainArgs| a.lean_isoparam = false,
+            |a: &mut TrainArgs| a.adaptive_prior_tau = 1.0,
+            |a: &mut TrainArgs| a.adaptive_prior_beta = 0.0,
+            |a: &mut TrainArgs| a.adaptive_exit_threshold = 1.0,
+            |a: &mut TrainArgs| a.preset = Preset::Flagship510M,
+        ] {
+            let mut other = args.clone();
+            change(&mut other);
+            assert!(other.validate_manifest(&manifest, false).is_err());
+        }
+        // Exercise the same optimizer, head and serialized tensors at CPU fixture scale.
+        args.preset = Preset::Mini;
+        args.seq_len = 8;
+        let dir = Scratch::new();
+        let state = dir.0.join("state");
+        let continuous = dir.0.join("continuous.kbin");
+        let resumed = dir.0.join("resumed.kbin");
+        run_train(
+            Device::flex(),
+            TrainArgs {
+                save_ckpt: Some(continuous.clone()),
+                ..args.clone()
+            },
+        );
+        run_train(
+            Device::flex(),
+            TrainArgs {
+                steps: 1,
+                save_state: Some(state.clone()),
+                ..args.clone()
+            },
+        );
+        run_train(
+            Device::flex(),
+            TrainArgs {
+                resume_state: Some(state),
+                save_ckpt: Some(resumed.clone()),
+                ..args
+            },
+        );
+        assert_eq!(fs::read(&continuous).unwrap(), fs::read(&resumed).unwrap());
+        let arch = KbinArchive::load(&resumed).unwrap();
+        for key in [
+            "meta:adaptive_loop",
+            "weight:ouro_halt.norm.gamma",
+            "weight:ouro_halt.gate.weight",
+            "weight:ouro_halt.gate.bias",
+        ] {
+            assert!(arch.tensors.contains_key(key), "{key}");
+        }
+    }
+
+    #[test]
+    fn v45_kda_shared_kv_zero_centered_and_lean_resume_bit_exact_and_guard_drift() {
+        let dir = Scratch::new();
+        let state_dir = dir.0.join("v45_state");
+        let cont_ckpt = dir.0.join("v45_cont.kbin");
+        let res_ckpt = dir.0.join("v45_res.kbin");
+        let base = TrainArgs {
+            preset: Preset::Mini,
+            arch: ArchMode::Full,
+            optim: OptimMode::Kora,
+            data: DataSource::Synthetic,
+            precision: Some(AmpPrecision::F32),
+            batch: 1,
+            accum: 1,
+            seq_len: 16,
+            steps: 2,
+            schedule_steps: Some(3),
+            warmup_steps: 1,
+            val_batches: 0,
+            seed: 4829,
+            vstack: true,
+            hybrid_deltanet: true,
+            deltanet_kda: true,
+            shared_global_kv: true,
+            zero_centered_rms: true,
+            loop_core: true,
+            loop_passes: 2,
+            ..TrainArgs::default()
+        };
+
+        let mut cont = base.clone();
+        cont.save_ckpt = Some(cont_ckpt.clone());
+        run_train(Device::flex(), cont);
+
+        let mut step1 = base.clone();
+        step1.steps = 1;
+        step1.save_state = Some(state_dir.clone());
+        run_train(Device::flex(), step1);
+
+        for (label, mutate) in [
+            (
+                "deltanet_kda",
+                Box::new(|a: &mut TrainArgs| a.deltanet_kda = false) as Box<dyn Fn(&mut TrainArgs)>,
+            ),
+            (
+                "shared_global_kv",
+                Box::new(|a: &mut TrainArgs| a.shared_global_kv = false),
+            ),
+            (
+                "zero_centered_rms",
+                Box::new(|a: &mut TrainArgs| a.zero_centered_rms = false),
+            ),
+            (
+                "no_sembank",
+                Box::new(|a: &mut TrainArgs| a.no_sembank = true),
+            ),
+            ("no_e2", Box::new(|a: &mut TrainArgs| a.no_e2 = true)),
+        ] {
+            let mut bad = base.clone();
+            mutate(&mut bad);
+            bad.resume_state = Some(state_dir.clone());
+            let err = bad
+                .preflight()
+                .err()
+                .unwrap_or_else(|| panic!("v4.5 manifest must reject {label} drift"));
+            assert!(err.contains(label), "expected {label} error, got: {err}");
+        }
+
+        let mut resume = base.clone();
+        resume.resume_state = Some(state_dir);
+        resume.save_ckpt = Some(res_ckpt.clone());
+        run_train(Device::flex(), resume);
+        assert_eq!(
+            fs::read(&cont_ckpt).unwrap(),
+            fs::read(&res_ckpt).unwrap(),
+            "v4.5 KDA+SharedKV+ZC+Loop2 resumed weights must match continuous run byte-for-byte"
+        );
+
+        // Verify Lean (--no-sembank) trains cleanly with v30_dynamics intact.
+        let lean_ckpt = dir.0.join("lean.kbin");
+        let lean = TrainArgs {
+            no_sembank: true,
+            no_e2: true,
+            save_ckpt: Some(lean_ckpt.clone()),
+            ..base
+        };
+        run_train(Device::flex(), lean);
+        let archive = KbinArchive::load(&lean_ckpt).unwrap();
+        assert!(!archive.tensors.contains_key("weight:bank.k1"));
+        assert!(
+            archive
+                .tensors
+                .contains_key("weight:layers.0.delta_kda_down.weight")
+        );
+    }
+
+    #[test]
     fn unscaled_loss_and_all_gradient_ranks_are_checked_before_update() {
         let dev = Device::flex();
         let cfg = KoraConfig::mini(ArchMode::Full);
@@ -3581,11 +4127,11 @@ mod tests {
         .with_schedule(4, 1, 4829)
         .unwrap();
         let mut train = TrainDataset::Unique(ds);
-        let batches = train.step_batches(1, 8, 1, &cfg, &dev);
+        let batches = train.step_batches(1, 8, 1, 0.0, &cfg, &dev);
         assert_eq!(batches.len(), 3);
-        assert_eq!(train.state().tokens_seen, 3);
-        assert!(train.step_batches(1, 8, 1, &cfg, &dev).is_empty());
-        assert_eq!(train.state().tokens_seen, 3);
+        assert_eq!(train.state().tokens_seen(), 3);
+        assert!(train.step_batches(1, 8, 1, 0.0, &cfg, &dev).is_empty());
+        assert_eq!(train.state().tokens_seen(), 3);
     }
 
     #[test]
@@ -3705,5 +4251,107 @@ mod tests {
                 "vstack={vstack}: grad_ckpt vs plain diverged by {max_diff:.3e}"
             );
         }
+    }
+
+    #[test]
+    fn train_corpus_v2_wsd_and_bit_exact_resume() {
+        let dir = Scratch::new();
+        let write_shard = |stem: &str, docs: &[Vec<u16>]| -> (u64, u64) {
+            let mut u16_bytes = Vec::new();
+            let mut u64_bytes = Vec::new();
+            let mut off = 0u64;
+            u64_bytes.extend_from_slice(&off.to_le_bytes());
+            for doc in docs {
+                for &id in doc {
+                    u16_bytes.extend_from_slice(&id.to_le_bytes());
+                }
+                off += doc.len() as u64;
+                u64_bytes.extend_from_slice(&off.to_le_bytes());
+            }
+            fs::write(dir.0.join(format!("{stem}.u16")), &u16_bytes).unwrap();
+            fs::write(dir.0.join(format!("{stem}.u64")), &u64_bytes).unwrap();
+            (off, off * 4)
+        };
+        let web_docs: Vec<Vec<u16>> = (0..12)
+            .map(|i| (0..18).map(|j| 8 + ((i * 7 + j) % 90) as u16).collect())
+            .collect();
+        let math_docs: Vec<Vec<u16>> = (0..12)
+            .map(|i| (0..18).map(|j| 20 + ((i * 5 + j) % 90) as u16).collect())
+            .collect();
+        let (wt, wb) = write_shard("web_0000", &web_docs);
+        let (mt, mb) = write_shard("math_0000", &math_docs);
+        let manifest_path = dir.0.join("corpus_v2_manifest.json");
+        fs::write(
+            &manifest_path,
+            format!(
+                r#"{{
+  "schema": "kora-corpus-v2",
+  "profile": "mini_test",
+  "vocab_size": 128,
+  "bos_id": 0,
+  "eos_id": 1,
+  "tokenizer_sha256": "deadbeef",
+  "decay_start_frac": 0.5,
+  "domains": [
+    {{
+      "name": "web",
+      "base_weight": 0.7,
+      "anneal_weight": 0.2,
+      "shards": [{{"stem": "web_0000", "documents": 12, "tokens": {wt}, "bytes": {wb}, "sha256_u16": "a", "sha256_u64": "b"}}]
+    }},
+    {{
+      "name": "math",
+      "base_weight": 0.3,
+      "anneal_weight": 0.8,
+      "shards": [{{"stem": "math_0000", "documents": 12, "tokens": {mt}, "bytes": {mb}, "sha256_u16": "c", "sha256_u64": "d"}}]
+    }}
+  ]
+}}"#
+            ),
+        )
+        .unwrap();
+
+        let cont_ckpt = dir.0.join("cont.kbin");
+        let res_ckpt = dir.0.join("res.kbin");
+        let state_dir = dir.0.join("state");
+        let base = TrainArgs {
+            preset: Preset::Mini,
+            arch: ArchMode::Full,
+            vstack: true,
+            deltanet_kda: true,
+            loop_passes: 2,
+            optim: OptimMode::Kora,
+            data: DataSource::CorpusV2,
+            data_manifest: Some(manifest_path),
+            amp_f16: false,
+            batch: 1,
+            accum: 1,
+            seq_len: 16,
+            steps: 2,
+            schedule_steps: Some(4),
+            warmup_steps: 1,
+            val_batches: 0,
+            seed: 4829,
+            ..Default::default()
+        };
+        let mut cont = base.clone();
+        cont.save_ckpt = Some(cont_ckpt.clone());
+        run_train(Device::flex(), cont);
+
+        let mut s1 = base.clone();
+        s1.steps = 1;
+        s1.save_state = Some(state_dir.clone());
+        run_train(Device::flex(), s1);
+
+        let mut res = base;
+        res.resume_state = Some(state_dir);
+        res.save_ckpt = Some(res_ckpt.clone());
+        run_train(Device::flex(), res);
+
+        assert_eq!(
+            fs::read(&cont_ckpt).unwrap(),
+            fs::read(&res_ckpt).unwrap(),
+            "CorpusV2 resumed run must match continuous run byte-for-byte"
+        );
     }
 }

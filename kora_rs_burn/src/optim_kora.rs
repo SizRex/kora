@@ -993,9 +993,10 @@ pub struct TriSwa {
 }
 
 fn is_swa_weight(name: &str) -> bool {
-    ![".ema", ".ema1", ".ema2", "_ema"]
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
+    name.starts_with("weight:")
+        && ![".ema", ".ema1", ".ema2", "_ema"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
 }
 
 impl TriSwa {
@@ -1637,6 +1638,29 @@ impl Optim510M {
                 false,
             );
         }
+        if let Some(head) = &model.ouro_halt {
+            for (id, name) in [
+                (head.norm.gamma.id, "ouro_halt.norm.gamma"),
+                (head.gate.weight.id, "ouro_halt.gate.weight"),
+                (
+                    head.gate.bias.as_ref().expect("Ouro bias").id,
+                    "ouro_halt.gate.bias",
+                ),
+            ] {
+                reg(
+                    id,
+                    name.into(),
+                    ParamRole::AdamW {
+                        group: "control",
+                        mult: 1.0,
+                        wd: 0.0,
+                    },
+                    false,
+                    false,
+                    false,
+                );
+            }
+        }
         if let Some(le) = &model.loop_embed {
             reg(
                 le.id,
@@ -1780,6 +1804,48 @@ impl Optim510M {
                 reg(
                     dab.id,
                     format!("{p}.delta_alpha_bias"),
+                    ParamRole::AdamW {
+                        group: "control",
+                        mult: 4.0,
+                        wd: 0.0,
+                    },
+                    false,
+                    false,
+                    false,
+                );
+            }
+            if let Some(kd) = &blk.attn.delta_kda_down {
+                reg(
+                    kd.weight.id,
+                    format!("{p}.delta_kda_down.weight"),
+                    ParamRole::AdamW {
+                        group: "matrix",
+                        mult: 1.0,
+                        wd: 0.03,
+                    },
+                    false,
+                    false,
+                    false,
+                );
+            }
+            if let Some(ku) = &blk.attn.delta_kda_up {
+                reg(
+                    ku.weight.id,
+                    format!("{p}.delta_kda_up.weight"),
+                    ParamRole::AdamW {
+                        group: "matrix",
+                        mult: 1.0,
+                        wd: 0.03,
+                    },
+                    false,
+                    false,
+                    false,
+                );
+            }
+            if let Some(kb) = &blk.attn.delta_kda_bias {
+                reg(
+                    kb.id,
+                    format!("{p}.delta_kda_bias"),
                     ParamRole::AdamW {
                         group: "control",
                         mult: 4.0,
@@ -2460,6 +2526,27 @@ impl Optim510M {
             }
         }
         opt
+    }
+
+    /// Paper 16 (MiniMax-M2 RLVR protection): scale LR multiplier on all DeltaNet / KDA
+    /// decay and write gate parameters (`delta_alpha*`, `delta_beta*`, `delta_kda*`).
+    /// Returns the number of matched parameters.
+    pub fn scale_deltanet_gate_lr(&mut self, scale: f64) -> usize {
+        assert!(
+            scale.is_finite() && (0.0..=1.0).contains(&scale),
+            "deltanet gate LR scale must be in [0, 1], got {scale}"
+        );
+        let mut matched = 0usize;
+        for meta in self.meta.values_mut() {
+            let is_delta_gate = meta.name.contains(".delta_alpha")
+                || meta.name.contains(".delta_beta")
+                || meta.name.contains(".delta_kda_");
+            if is_delta_gate && let ParamRole::AdamW { mult, .. } = &mut meta.role {
+                *mult *= scale;
+                matched += 1;
+            }
+        }
+        matched
     }
 
     pub fn with_polar_express(mut self, enabled: bool) -> Self {

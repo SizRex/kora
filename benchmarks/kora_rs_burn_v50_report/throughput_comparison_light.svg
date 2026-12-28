@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="668" viewBox="0 0 1000 668" role="img" aria-labelledby="chart-title chart-desc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+<title id="chart-title">Training throughput</title>
+<desc id="chart-desc">Throughput (tok/s) / Higher is better</desc>
+<rect width="1000" height="668" fill="#FFFFFF"/>
+<rect x="20" y="88" width="960" height="560" rx="12" fill="#F6F8FA" stroke="#D0D7DE"/>
+<text x="32.00" y="39.00" text-anchor="start" font-size="23" font-weight="600" fill="#1F2328">Training throughput</text>
+<text x="32.00" y="65.00" text-anchor="start" font-size="14" font-weight="400" fill="#656D76">Throughput (tok/s) / Higher is better</text>
+<path d="M226.00 112.00 L226.00 592.00" fill="none" stroke="#D0D7DE"/>
+<text x="226.00" y="616.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">0</text>
+<path d="M380.00 112.00 L380.00 592.00" fill="none" stroke="#D0D7DE"/>
+<text x="380.00" y="616.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">50000</text>
+<path d="M534.00 112.00 L534.00 592.00" fill="none" stroke="#D0D7DE"/>
+<text x="534.00" y="616.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">100000</text>
+<path d="M688.00 112.00 L688.00 592.00" fill="none" stroke="#D0D7DE"/>
+<text x="688.00" y="616.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">150000</text>
+<path d="M842.00 112.00 L842.00 592.00" fill="none" stroke="#D0D7DE"/>
+<text x="842.00" y="616.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">200000</text>
+<text x="208.00" y="141.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">Dense Transformer (...</text>
+<rect x="226" y="125.50" width="464.94" height="21" rx="3" fill="#006BA6"><title>Dense Transformer (s4829)  150956.10</title></rect>
+<text x="700.94" y="140.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">150956.10</text>
+<text x="208.00" y="189.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v3.0 Control (s4829)</text>
+<rect x="226" y="173.50" width="180.84" height="21" rx="3" fill="#006BA6"><title>v3.0 Control (s4829)  58715.11</title></rect>
+<text x="416.84" y="188.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">58715.11</text>
+<text x="208.00" y="237.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v3.0 Control (s9059)</text>
+<rect x="226" y="221.50" width="209.72" height="21" rx="3" fill="#006BA6"><title>v3.0 Control (s9059)  68091.57</title></rect>
+<text x="445.72" y="236.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">68091.57</text>
+<text x="208.00" y="285.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v4.0 Hybrid-Loop2 1...</text>
+<rect x="226" y="269.50" width="140.18" height="21" rx="3" fill="#006BA6"><title>v4.0 Hybrid-Loop2 18L (s4829)  45513.36</title></rect>
+<text x="376.18" y="284.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">45513.36</text>
+<text x="208.00" y="333.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v4.0 Hybrid-Loop2 1...</text>
+<rect x="226" y="317.50" width="138.06" height="21" rx="3" fill="#006BA6"><title>v4.0 Hybrid-Loop2 18L (s9059)  44823.84</title></rect>
+<text x="374.06" y="332.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">44823.84</text>
+<text x="208.00" y="381.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v4.5 Full KDA+Share...</text>
+<rect x="226" y="365.50" width="122.83" height="21" rx="3" fill="#006BA6"><title>v4.5 Full KDA+SharedKV (s4829)  39881.19</title></rect>
+<text x="358.83" y="380.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">39881.19</text>
+<text x="208.00" y="429.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v4.5 Full KDA+Share...</text>
+<rect x="226" y="413.50" width="122.42" height="21" rx="3" fill="#006BA6"><title>v4.5 Full KDA+SharedKV (s9059)  39745.89</title></rect>
+<text x="358.42" y="428.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">39745.89</text>
+<text x="208.00" y="477.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v5.0 Iso-Lean-A (s4...</text>
+<rect x="226" y="461.50" width="138.37" height="21" rx="3" fill="#006BA6"><title>v5.0 Iso-Lean-A (s4829)  44925.05</title></rect>
+<text x="374.37" y="476.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">44925.05</text>
+<text x="208.00" y="525.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v5.0 Iso-Lean-A (s9...</text>
+<rect x="226" y="509.50" width="137.56" height="21" rx="3" fill="#006BA6"><title>v5.0 Iso-Lean-A (s9059)  44663.68</title></rect>
+<text x="373.56" y="524.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">44663.68</text>
+<text x="208.00" y="573.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">v5.0 Ouro Adaptive ...</text>
+<rect x="226" y="557.50" width="126.67" height="21" rx="3" fill="#006BA6"><title>v5.0 Ouro Adaptive (s4829)  41126.44</title></rect>
+<text x="362.67" y="572.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">41126.44</text>
+</svg>

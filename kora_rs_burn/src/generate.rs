@@ -1189,6 +1189,11 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
     let mut hybrid_deltanet = false;
     let mut loop_core = false;
     let mut loop_passes = 1usize;
+    let mut deltanet_kda = false;
+    let mut shared_global_kv = false;
+    let mut zero_centered_rms = false;
+    let mut no_e2 = false;
+    let mut no_sembank = false;
     let mut amp = AmpPrecision::F32;
     let mut use_kv_cache = true;
     let mut it = flags.iter();
@@ -1246,6 +1251,20 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
                 loop_passes = value!();
                 loop_core = loop_passes > 1;
             }
+            "--deltanet-kda" => {
+                deltanet_kda = true;
+                hybrid_deltanet = true;
+            }
+            "--shared-global-kv" => {
+                shared_global_kv = true;
+                hybrid_deltanet = true;
+            }
+            "--zero-centered-rms" => zero_centered_rms = true,
+            "--no-e2" => no_e2 = true,
+            "--no-sembank" | "--lean-v5" => {
+                no_sembank = true;
+                no_e2 = true;
+            }
             "--chat" => chat = true,
             "--show-specials" => show_specials = true,
             "--kv-cache" => use_kv_cache = true,
@@ -1292,6 +1311,20 @@ pub fn run_generate_cli(device: Device, flags: &[String]) -> Result<GenerateOutp
         cfg = cfg.with_loop_passes(loop_passes);
     } else if loop_core {
         cfg = cfg.with_loop_core(true);
+    }
+    if deltanet_kda {
+        cfg = cfg.with_deltanet_kda(true);
+    }
+    if shared_global_kv {
+        cfg = cfg.with_shared_global_kv(true);
+    }
+    if zero_centered_rms {
+        cfg = cfg.with_zero_centered_rms(true);
+    }
+    if no_sembank {
+        cfg = cfg.with_no_sembank(true);
+    } else if no_e2 {
+        cfg = cfg.with_no_e2();
     }
     cfg.context = context.unwrap_or(cfg.context);
     cfg.validate();

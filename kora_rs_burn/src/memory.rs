@@ -1,12 +1,12 @@
 //! Exact Kora v3.0 memory subsystems: SkipHashEngram (N2) and zero-host-sync SharedSemBank (LatinXOR).
 
 use burn::module::{Initializer, Module, Param};
-use burn::nn::{RmsNorm, RmsNormConfig};
+use burn::nn::RmsNorm;
 use burn::tensor::activation::{sigmoid, softmax};
 use burn::tensor::{Device, Distribution, IndexingUpdateOp, Int, Tensor, TensorData};
 
-use crate::config::{AmpPrecision, EPS, KoraConfig};
-use crate::layers::{AmpLinear, DocumentLayout, gather_embed_2d, rms_norm_3d};
+use crate::config::{AmpPrecision, KoraConfig};
+use crate::layers::{AmpLinear, DocumentLayout, gather_embed_2d, init_rms_norm, rms_norm_3d_zc};
 
 /// Exact salted n-gram hash constants from `model_510m.py`.
 const HASHES: [[(i64, i64, i64); 4]; 2] = [
@@ -583,6 +583,7 @@ pub struct SemanticReader {
     pub sem_key: usize,
     pub sem_value: usize,
     pub sem_lambda: f32,
+    pub zero_centered_rms: bool,
 }
 
 // Keep the standard KORA2 exporter's read-only field access for non-V2 models.
@@ -653,11 +654,11 @@ impl SemanticReader {
             }
         });
         Self {
-            pre: RmsNormConfig::new(cfg.d).with_epsilon(EPS).init(device),
+            pre: init_rms_norm(cfg.d, cfg.zero_centered_rms, device),
             query: AmpLinear::new_uniform(cfg.d, 2 * h * k, false, device),
             log_tau: Initializer::Constant { value: 8.0f64.ln() }.init([h], device),
             base: (!cfg.vstack).then(|| BaseSemantic {
-                read: RmsNormConfig::new(h * v).with_epsilon(EPS).init(device),
+                read: init_rms_norm(h * v, cfg.zero_centered_rms, device),
                 gate: AmpLinear::new_with_bias_val(cfg.d + h * v, 1, 0.01, -0.3, device),
             }),
             out: AmpLinear::new(h * v, cfg.d, std_out, false, device),
@@ -667,6 +668,7 @@ impl SemanticReader {
             sem_key: k,
             sem_value: v,
             sem_lambda: cfg.sem_lambda,
+            zero_centered_rms: cfg.zero_centered_rms,
         }
     }
 
@@ -717,7 +719,7 @@ impl SemanticReader {
             }
         });
 
-        let z = rms_norm_3d(&self.pre, h_in.clone()); // [B, T, d]
+        let z = rms_norm_3d_zc(&self.pre, h_in.clone(), self.zero_centered_rms); // [B, T, d]
         let z_flat = z.clone().reshape([m, d]);
 
         // Query spheres (a, b): [H, M, K]
@@ -862,7 +864,11 @@ impl SemanticReader {
             let scaled_y = y / rho_out.reshape([1, 1, 1]);
             (h_in, Some(scaled_y), g_sum)
         } else {
-            let read = rms_norm_3d(&self.read, r_raw_hmv.reshape([b, t, sh * sv]));
+            let read = rms_norm_3d_zc(
+                &self.read,
+                r_raw_hmv.reshape([b, t, sh * sv]),
+                self.zero_centered_rms,
+            );
             let gate = sigmoid(
                 self.gate
                     .forward_3d(Tensor::cat(vec![z, read.clone()], 2), AmpPrecision::F32),

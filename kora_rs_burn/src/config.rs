@@ -6,6 +6,8 @@ use crate::data::{BOS_ID, VOCAB_SIZE};
 
 pub const EPS: f64 = 1e-5;
 pub const EPS_F32: f32 = 1e-5;
+/// Paper 13 low-rank channel-wise KDA forget projection bottleneck width.
+pub const KDA_RANK: usize = 32;
 
 /// Matmul operand precision. Master parameters and sensitive reductions stay FP32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +137,20 @@ pub struct KoraConfig {
     pub loop_core: bool,
     /// Number of middle-core passes when `loop_core` is enabled (`2` = 18L, `3` = 24L on Arena).
     pub loop_passes: usize,
+    /// Paper 13 (v4.5): Channel-wise Kimi Delta Attention (KDA) rank-32 forget gate in DeltaNet layers.
+    pub deltanet_kda: bool,
+    /// Paper 15 Option A2 (v4.5): Two shared global KV banks (`L3/L7` + `Loop2/3` reuse) on Hybrid global GQA layers.
+    pub shared_global_kv: bool,
+    /// Qwen3.5 / Gemma 4 (v4.5): Zero-centered RMSNorm `(1 + delta) * x / rms(x)` with zero-initialized gains.
+    pub zero_centered_rms: bool,
+    /// Paper 16 (v5.0 Lean): Omit `SharedSemBank` + semantic readers (and E2) while preserving Full trunk, Engram, MoE and DualCopyDoc.
+    pub no_sembank: bool,
+    /// Reinvest the semantic budget in dense and shared FFNs.
+    pub lean_isoparam: bool,
+    pub adaptive_loop: bool,
+    pub adaptive_prior_beta: f32,
+    pub adaptive_prior_tau: f32,
+    pub adaptive_exit_threshold: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,6 +206,15 @@ impl KoraConfig {
             hybrid_deltanet: false,
             loop_core: false,
             loop_passes: 1,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
         }
     }
 
@@ -237,6 +262,37 @@ impl KoraConfig {
             hybrid_deltanet: false,
             loop_core: false,
             loop_passes: 1,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
+        }
+    }
+
+    /// Native 32K vocabulary, 64-wide heads and aligned FFN/expert projections.
+    pub fn kora_150m(arch: ArchMode, context: usize) -> Self {
+        Self {
+            vocab: 32_768,
+            output_vocab: 32_768,
+            bos_id: 0,
+            theta: 500_000.0,
+            d: 512,
+            heads: 8,
+            routed_sites_list: (2..12).collect(),
+            ff: 1280,
+            shared: 512,
+            experts: 16,
+            expert_width: 640,
+            bi: 65_536,
+            tri: 65_536,
+            dropout: 0.0,
+            pointer_dropout: 0.0,
+            ..Self::arena_25m(arch, context)
         }
     }
 
@@ -288,6 +344,15 @@ impl KoraConfig {
             hybrid_deltanet: false,
             loop_core: false,
             loop_passes: 1,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
         }
     }
 
@@ -335,6 +400,15 @@ impl KoraConfig {
             hybrid_deltanet: false,
             loop_core: false,
             loop_passes: 1,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
         }
     }
 
@@ -386,6 +460,15 @@ impl KoraConfig {
             hybrid_deltanet: false,
             loop_core: false,
             loop_passes: 1,
+            deltanet_kda: false,
+            shared_global_kv: false,
+            zero_centered_rms: false,
+            no_sembank: false,
+            lean_isoparam: false,
+            adaptive_loop: false,
+            adaptive_prior_beta: 0.05,
+            adaptive_prior_tau: 1.0,
+            adaptive_exit_threshold: 0.5,
         }
     }
 
@@ -451,11 +534,101 @@ impl KoraConfig {
         self
     }
 
+    /// Paper 13 (v4.5): Enable channel-wise Kimi Delta Attention (rank-32 forget projection).
+    pub fn with_deltanet_kda(mut self, enabled: bool) -> Self {
+        self.deltanet_kda = enabled;
+        if enabled {
+            self.hybrid_deltanet = true;
+        }
+        self
+    }
+
+    /// Paper 15 Option A2 (v4.5): Enable two shared global KV banks (`L3/L7` + Loop reuse).
+    pub fn with_shared_global_kv(mut self, enabled: bool) -> Self {
+        self.shared_global_kv = enabled;
+        if enabled {
+            self.hybrid_deltanet = true;
+        }
+        self
+    }
+
+    /// Qwen3.5 / Gemma 4 (v4.5): Enable zero-centered RMSNorm `(1 + delta) * x / rms(x)`.
+    pub fn with_zero_centered_rms(mut self, enabled: bool) -> Self {
+        self.zero_centered_rms = enabled;
+        self
+    }
+
+    /// Paper 16 (v5.0 Lean): Disable E2 AdaSemReg loss while preserving optimizer v3.0 dynamics.
+    pub fn with_no_e2(mut self) -> Self {
+        self.enable_e2_sigreg = false;
+        self
+    }
+
+    /// Paper 16 (v5.0 Lean): Remove SharedSemBank + semantic readers (+ E2) from Full model.
+    pub fn with_no_sembank(mut self, enabled: bool) -> Self {
+        self.no_sembank = enabled;
+        if enabled {
+            self.readers.clear();
+            self.enable_e2_sigreg = false;
+        }
+        self
+    }
+
+    pub fn with_lean_isoparam(mut self, enabled: bool) -> Self {
+        self.lean_isoparam = enabled;
+        if enabled {
+            self = self.with_no_sembank(true);
+        }
+        self
+    }
+
+    // Keep the original pyramid intact regardless of builder order.
+    fn lean_width_delta(&self) -> usize {
+        if !self.lean_isoparam {
+            return 0;
+        }
+        match (self.d, self.layers) {
+            (64, 5) => 32,
+            (768, 14) => 448,
+            _ => 128,
+        }
+    }
+
+    pub fn with_adaptive_loop(mut self, enabled: bool) -> Self {
+        self.adaptive_loop = enabled;
+        self
+    }
+
     /// True for recurrent Grouped Gated DeltaNet layers in Paper 05 Kora-Hybrid (3:1 ratio).
     /// Arena (`L=12`): globals at `{3, 7, 11}`, DeltaNet at the other 9 layers.
     /// Flagship (`L=14`): globals at `{3, 7, 11, 13}`, DeltaNet at the other 10 layers.
     pub fn is_deltanet_layer(&self, layer_idx: usize) -> bool {
         self.hybrid_deltanet && !(layer_idx + 1).is_multiple_of(4) && layer_idx + 1 < self.layers
+    }
+
+    /// Paper 15 Option A2 global KV bank owner for a physical global GQA layer.
+    /// Returns `None` when `shared_global_kv` is disabled or on DeltaNet layers.
+    /// When enabled on Hybrid models: the first two global GQA layers (`L3` and `L7` on Arena/Flagship)
+    /// own their banks (`Some(layer_idx)`), and any higher global layer (`L11`, `L13`, ...) reads the
+    /// second bank (`Some(globals[1])`). Repeated `Kora-Loop` visits read the first-visit owner.
+    pub fn global_kv_owner(&self, layer_idx: usize) -> Option<usize> {
+        if !self.shared_global_kv || !self.hybrid_deltanet || self.is_deltanet_layer(layer_idx) {
+            return None;
+        }
+        let mut globals = (0..self.layers).filter(|&i| !self.is_deltanet_layer(i));
+        let first = globals.next()?;
+        let second = globals.next().unwrap_or(first);
+        if layer_idx <= second {
+            Some(layer_idx)
+        } else {
+            Some(second)
+        }
+    }
+
+    /// True when a physical global GQA layer never writes its own KV (reads an earlier donor bank).
+    pub fn is_shared_kv_reader(&self, layer_idx: usize) -> bool {
+        self.global_kv_owner(layer_idx)
+            .is_some_and(|owner| owner != layer_idx)
     }
 
     /// The remaining gains are fixed to one by the Arena FoldedNorm.
@@ -468,13 +641,18 @@ impl KoraConfig {
     }
 
     pub fn block_ff_width(&self, layer_idx: usize) -> usize {
-        if let Some(ref widths) = self.layer_ff_widths {
-            widths[layer_idx]
-        } else if self.is_routed(layer_idx) {
-            self.shared
-        } else {
-            self.ff
-        }
+        self.ff_width(layer_idx, self.is_routed(layer_idx))
+    }
+
+    fn ff_width(&self, layer_idx: usize, routed: bool) -> usize {
+        self.lean_width_delta()
+            + if let Some(ref widths) = self.layer_ff_widths {
+                widths[layer_idx]
+            } else if routed {
+                self.shared
+            } else {
+                self.ff
+            }
     }
 
     pub fn validate(&self) {
@@ -536,6 +714,53 @@ impl KoraConfig {
             self.dense_layers > 0 && self.dense_layers < self.layers,
             "need 0 < dense_layers < layers"
         );
+        if self.deltanet_kda {
+            assert!(
+                self.hybrid_deltanet,
+                "deltanet_kda requires hybrid_deltanet"
+            );
+        }
+        if self.shared_global_kv {
+            assert!(
+                self.hybrid_deltanet && self.arch != ArchMode::Dense,
+                "shared_global_kv requires hybrid_deltanet on Full/Trunk"
+            );
+        }
+        assert!(
+            !self.lean_isoparam || self.no_sembank,
+            "Lean-A requires no_sembank"
+        );
+        if self.adaptive_loop {
+            assert!(
+                self.loop_core && self.loop_passes >= 2 && self.arch != ArchMode::Dense,
+                "adaptive_loop requires a dual-stream loop core with at least two passes"
+            );
+        }
+        use crate::loop_adaptive::{AdaptiveLoopConfig, LoopExitMode};
+        AdaptiveLoopConfig {
+            mode: if self.adaptive_loop && self.loop_passes <= 3 {
+                LoopExitMode::Packed
+            } else {
+                LoopExitMode::Fixed
+            },
+            max_passes: if self.adaptive_loop {
+                self.loop_passes
+            } else {
+                1
+            },
+            prior_beta: self.adaptive_prior_beta,
+            prior_tau: self.adaptive_prior_tau,
+            exit_threshold: self.adaptive_exit_threshold,
+            ..Default::default()
+        }
+        .validate()
+        .expect("invalid adaptive loop settings");
+        if self.no_sembank {
+            assert!(
+                self.readers.is_empty() && !self.enable_e2_sigreg,
+                "no_sembank requires empty readers and disabled E2"
+            );
+        }
         if self.arch == ArchMode::Full {
             assert!(
                 (1..=crate::kernels_moe::MAX_MOE_TOP_K).contains(&self.top_k)
@@ -560,8 +785,10 @@ impl KoraConfig {
                     .iter()
                     .all(|&i| i >= self.dense_layers)
             );
-            // Arena uses independent dense and routed active widths.
-            if self.routed_sites_list.len() == self.layers - self.dense_layers {
+            // Arena and the 150M tier use independent dense and routed active widths.
+            if self.routed_sites_list.len() == self.layers - self.dense_layers
+                && (self.d, self.layers) != (512, 12)
+            {
                 assert_eq!(self.shared + self.top_k * self.expert_width, self.ff);
             }
         }
@@ -587,6 +814,53 @@ impl KoraConfig {
         (0..self.layers).step_by(self.depth_stride).collect()
     }
 
+    /// Exact count for the selected architecture. Non-Full models have no
+    /// sparse experts, semantic memory, static memory or pointer head.
+    pub fn param_census(&self) -> ParamCensus {
+        if self.arch == ArchMode::Full {
+            return self.expected_full_counts();
+        }
+        let (d, h) = (self.d, self.head());
+        let g = self.kv * h;
+        let dual = self.arch == ArchMode::Trunk;
+        let mut stored = self.vocab * d + d;
+        for i in 0..self.layers {
+            stored += 2 * d * (d + g + self.block_ff_width(i)) + d + self.post_width(i) + 2 * h;
+            if self.is_deltanet_layer(i) {
+                stored += self.delta_gate_params();
+            }
+            if dual {
+                stored += d * (24 + self.heads);
+                if i > 0 {
+                    stored += d + 1 + self.kv;
+                    let anchors = i.div_ceil(self.depth_stride).min(3);
+                    if self.vstack && anchors >= 2 {
+                        stored += anchors * self.kv;
+                    }
+                }
+            }
+        }
+        if dual {
+            stored += 1 + 3 * usize::from(self.anchors().len() >= 4);
+            stored +=
+                d * usize::from(self.loop_core) + (2 * d + 1) * usize::from(self.adaptive_loop);
+        }
+        ParamCensus {
+            stored,
+            active: stored,
+            inactive: 0,
+        }
+    }
+
+    fn delta_gate_params(&self) -> usize {
+        let g = self.kv * self.head();
+        if self.deltanet_kda {
+            self.d * KDA_RANK + KDA_RANK * g + g + self.d * self.kv
+        } else {
+            2 * self.d * self.kv + self.kv
+        }
+    }
+
     /// Closed-form exact parameter count matching `Config510M.expected_counts()` to the integer.
     pub fn expected_full_counts(&self) -> ParamCensus {
         let d = self.d;
@@ -607,11 +881,7 @@ impl KoraConfig {
         let ffn = 2
             * d
             * (0..l)
-                .map(|i| match &self.layer_ff_widths {
-                    Some(widths) => widths[i],
-                    None if self.routed_sites_list.contains(&i) => self.shared,
-                    None => self.ff,
-                })
+                .map(|i| self.ff_width(i, self.routed_sites_list.contains(&i)))
                 .sum::<usize>();
         let folded = (0..l).map(|i| d - self.post_width(i)).sum::<usize>();
         let routers = j * d * self.experts;
@@ -623,13 +893,21 @@ impl KoraConfig {
             d + 2 * self.mem + 1
         };
         let static_injection = self.static_layers.len() * (static_gate + 2 * self.mem * d);
-        let bank = a * (n * n * v + 2 * n * k + 16 * n);
+        let bank = if self.no_sembank {
+            0
+        } else {
+            a * (n * n * v + 2 * n * k + 16 * n)
+        };
         let read_and_gate = if self.vstack {
             2 * a * v + d * a + 2 * a + 2
         } else {
             a * v + d + a * v + 1
         };
-        let readers = self.readers.len() * (d + 2 * a * k * d + a + a * v * d + read_and_gate);
+        let readers = if self.no_sembank {
+            0
+        } else {
+            self.readers.len() * (d + 2 * a * k * d + a + a * v * d + read_and_gate)
+        };
         let anchor_logits = if self.vstack {
             (1..l)
                 .map(|i| i.div_ceil(self.depth_stride).min(3))
@@ -644,7 +922,7 @@ impl KoraConfig {
         let pointer = 3 * 64 * d + 2 * 64 + 6 + 4 + d + 65 + 1 + 1 + 4 * d + 4 + 2 + 3 + 1;
 
         let deltanet_layers = (0..l).filter(|&i| self.is_deltanet_layer(i)).count();
-        let deltanet_gates = deltanet_layers * (2 * d * self.kv + self.kv);
+        let deltanet_gates = deltanet_layers * self.delta_gate_params();
         let loop_embed = if self.loop_core { d } else { 0 };
 
         let stored = tied_vocab + gqa_norm_gate + mhc2 + canon + ffn - folded
@@ -659,6 +937,7 @@ impl KoraConfig {
             + pointer
             + deltanet_gates
             + loop_embed
+            + if self.adaptive_loop { 2 * d + 1 } else { 0 }
             + if self.vstack { 64 + 32 + 2 + 2 + 1 } else { 0 };
         let inactive = j * (self.experts - self.top_k) * 2 * d * self.expert_width;
         ParamCensus {
@@ -672,6 +951,84 @@ impl KoraConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn v5_census_matches_live_modules() {
+        for arch in [ArchMode::Full, ArchMode::Trunk, ArchMode::Dense] {
+            let mut cfg = KoraConfig::mini(arch)
+                .with_vstack(true)
+                .with_lean_isoparam(true)
+                .with_deltanet_kda(true);
+            if arch != ArchMode::Dense {
+                cfg = cfg.with_loop_passes(3).with_adaptive_loop(true);
+            }
+            let model = crate::model::KoraModel::new(&cfg, &Device::flex());
+            assert_eq!(cfg.param_census(), model.census());
+        }
+    }
+
+    #[test]
+    fn v5_150m_and_lean_census() {
+        let c = KoraConfig::kora_150m(ArchMode::Full, 4096);
+        c.validate();
+        assert_eq!(
+            (c.vocab, c.output_vocab, c.bos_id, c.head()),
+            (32768, 32768, 0, 64)
+        );
+        assert_eq!(c.routed_sites(), (2..12).collect::<Vec<_>>());
+        for width in [
+            c.d,
+            c.kv * c.head(),
+            c.ff,
+            c.shared,
+            c.expert_width,
+            c.output_vocab,
+        ] {
+            assert_eq!(width % 64, 0);
+        }
+        assert_eq!(
+            c.param_census(),
+            ParamCensus {
+                stored: 143_162_509,
+                active: 51_412_109,
+                inactive: 91_750_400
+            }
+        );
+        for (base, extra, freed, added) in [
+            (KoraConfig::mini(ArchMode::Full), 32, 34_840, 20_480),
+            (
+                KoraConfig::arena_25m(ArchMode::Full, 1024),
+                128,
+                844_330,
+                786_432,
+            ),
+            (c, 128, 1_143_082, 1_572_864),
+            (
+                KoraConfig::flagship_510m(ArchMode::Full, 4096),
+                448,
+                10_213_674,
+                9_633_792,
+            ),
+        ] {
+            let full = base.clone().with_vstack(true);
+            let lean = full.clone().with_lean_isoparam(true);
+            lean.validate();
+            assert!(lean.no_sembank && !lean.enable_e2_sigreg && lean.readers.is_empty());
+            let reverse = base.with_lean_isoparam(true).with_vstack(true);
+            for i in 0..full.layers {
+                assert_eq!(lean.block_ff_width(i), full.block_ff_width(i) + extra);
+                assert_eq!(lean.block_ff_width(i), reverse.block_ff_width(i));
+                assert_eq!(lean.post_width(i), full.post_width(i));
+            }
+            let a = full.param_census();
+            let b = lean.param_census();
+            assert_eq!(b.active, a.active - freed + added);
+            assert_eq!(b.stored, a.stored - freed + added);
+            let adaptive = lean.with_loop_passes(3).with_adaptive_loop(true);
+            adaptive.validate();
+            assert_eq!(adaptive.param_census().active, b.active + 3 * full.d + 1);
+        }
+    }
 
     #[test]
     fn all_presets_validate() {
@@ -746,6 +1103,10 @@ mod tests {
     #[test]
     fn rejects_invalid_shape_sites_and_dropout() {
         for invalidate in [
+            |c: &mut KoraConfig| c.adaptive_loop = true,
+            |c: &mut KoraConfig| c.adaptive_prior_tau = 0.0,
+            |c: &mut KoraConfig| c.adaptive_prior_beta = f32::NAN,
+            |c: &mut KoraConfig| c.adaptive_exit_threshold = 1.01,
             |c: &mut KoraConfig| c.d = 0,
             |c: &mut KoraConfig| c.layers = 0,
             |c: &mut KoraConfig| c.heads = 0,
@@ -846,5 +1207,53 @@ mod tests {
         assert_eq!(cf.inactive, cfb.inactive);
         assert_eq!(cf.stored - cfb.stored, 221_184);
         assert_eq!(cf.active - cfb.active, 221_184);
+    }
+
+    #[test]
+    fn v45_kda_shared_kv_zero_centered_and_lean_census_match_paper13_and_paper15() {
+        let arena_hybrid = KoraConfig::arena_25m(ArchMode::Full, 1024)
+            .with_vstack(true)
+            .with_hybrid_deltanet(true);
+        let arena_kda = arena_hybrid
+            .clone()
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2);
+        arena_kda.validate();
+        let ch = arena_hybrid.expected_full_counts();
+        let ck = arena_kda.expected_full_counts();
+        // Paper 13 exact Rank-32 KDA delta (+107,118) plus loop_embed (+256).
+        assert_eq!(ck.stored - ch.stored, 107_118 + 256);
+        assert_eq!(ck.active - ch.active, 107_118 + 256);
+        assert_eq!(arena_kda.global_kv_owner(3), Some(3));
+        assert_eq!(arena_kda.global_kv_owner(7), Some(7));
+        assert_eq!(arena_kda.global_kv_owner(11), Some(7));
+        assert!(arena_kda.is_shared_kv_reader(11));
+        assert!(!arena_kda.is_shared_kv_reader(7));
+        assert_eq!(arena_kda.global_kv_owner(0), None);
+
+        let flag_hybrid =
+            KoraConfig::flagship_510m(ArchMode::Full, 4096).with_hybrid_deltanet(true);
+        let flag_kda = flag_hybrid
+            .clone()
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true);
+        flag_kda.validate();
+        let fh = flag_hybrid.expected_full_counts();
+        let fk = flag_kda.expected_full_counts();
+        // Paper 13 exact Rank-32 KDA delta (+299,480).
+        assert_eq!(fk.stored - fh.stored, 299_480);
+        assert_eq!(fk.active - fh.active, 299_480);
+        assert_eq!(flag_kda.global_kv_owner(3), Some(3));
+        assert_eq!(flag_kda.global_kv_owner(7), Some(7));
+        assert_eq!(flag_kda.global_kv_owner(11), Some(7));
+        assert_eq!(flag_kda.global_kv_owner(13), Some(7));
+
+        let lean = arena_kda.clone().with_no_sembank(true);
+        lean.validate();
+        assert!(lean.readers.is_empty());
+        assert!(!lean.enable_e2_sigreg);
+        assert!(lean.expected_full_counts().stored < ck.stored);
     }
 }

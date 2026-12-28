@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1720" viewBox="0 0 1000 1720" role="img" aria-labelledby="chart-title chart-desc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif">
+<title id="chart-title">Best four-domain evaluation</title>
+<desc id="chart-desc">Bits per byte across held-out domains / Lower is better</desc>
+<rect width="1000" height="1720" fill="#FFFFFF"/>
+<rect x="20" y="88" width="960" height="1612" rx="12" fill="#F6F8FA" stroke="#D0D7DE"/>
+<text x="32.00" y="39.00" text-anchor="start" font-size="23" font-weight="600" fill="#1F2328">Best four-domain evaluation</text>
+<text x="32.00" y="65.00" text-anchor="start" font-size="14" font-weight="400" fill="#656D76">Bits per byte across held-out domains / Lower is better</text>
+<rect x="48" y="113" width="18" height="4" rx="2" fill="#006BA6"/>
+<text x="75.00" y="119.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">Dense Transformer (s4829)</text>
+<rect x="352" y="113" width="18" height="4" rx="2" fill="#A45100"/>
+<text x="379.00" y="119.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v3.0 Control (s4829)</text>
+<rect x="656" y="113" width="18" height="4" rx="2" fill="#007354"/>
+<text x="683.00" y="119.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v3.0 Control (s9059)</text>
+<rect x="48" y="141" width="18" height="4" rx="2" fill="#984A80"/>
+<text x="75.00" y="147.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v4.0 Hybrid-Loop2 18L (s4829)</text>
+<rect x="352" y="141" width="18" height="4" rx="2" fill="#B63F2F"/>
+<text x="379.00" y="147.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v4.0 Hybrid-Loop2 18L (s9059)</text>
+<rect x="656" y="141" width="18" height="4" rx="2" fill="#6F52AB"/>
+<text x="683.00" y="147.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v4.5 Full KDA+SharedKV (s4829)</text>
+<rect x="48" y="169" width="18" height="4" rx="2" fill="#006BA6"/>
+<text x="75.00" y="175.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v4.5 Full KDA+SharedKV (s9059)</text>
+<rect x="352" y="169" width="18" height="4" rx="2" fill="#A45100"/>
+<text x="379.00" y="175.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v5.0 Iso-Lean-A (s4829)</text>
+<rect x="656" y="169" width="18" height="4" rx="2" fill="#007354"/>
+<text x="683.00" y="175.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v5.0 Iso-Lean-A (s9059)</text>
+<rect x="48" y="197" width="18" height="4" rx="2" fill="#984A80"/>
+<text x="75.00" y="203.00" text-anchor="start" font-size="14" font-weight="600" fill="#1F2328">v5.0 Ouro Adaptive (s4829)</text>
+<path d="M44.00 224.00 L956.00 224.00" fill="none" stroke="#D0D7DE"/>
+<path d="M226.00 244.00 L226.00 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="226.00" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">0</text>
+<path d="M349.20 244.00 L349.20 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="349.20" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">0.5</text>
+<path d="M472.40 244.00 L472.40 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="472.40" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">1.0</text>
+<path d="M595.60 244.00 L595.60 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="595.60" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">1.5</text>
+<path d="M718.80 244.00 L718.80 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="718.80" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">2.0</text>
+<path d="M842.00 244.00 L842.00 1644.00" fill="none" stroke="#D0D7DE"/>
+<text x="842.00" y="1668.00" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#656D76">2.5</text>
+<text x="208.00" y="389.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">Mix BPB</text>
+<rect x="226" y="259.00" width="374.40" height="16" rx="3" fill="#006BA6"><title>Mix BPB Dense Transformer (s4829) 1.51950</title></rect>
+<text x="610.40" y="271.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.51950</text>
+<rect x="226" y="285.00" width="311.43" height="16" rx="3" fill="#A45100"><title>Mix BPB v3.0 Control (s4829) 1.26390</title></rect>
+<text x="547.43" y="297.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.26390</text>
+<rect x="226" y="311.00" width="311.33" height="16" rx="3" fill="#007354"><title>Mix BPB v3.0 Control (s9059) 1.26352</title></rect>
+<text x="547.33" y="323.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.26352</text>
+<rect x="226" y="337.00" width="310.39" height="16" rx="3" fill="#984A80"><title>Mix BPB v4.0 Hybrid-Loop2 18L (s4829) 1.25968</title></rect>
+<text x="546.39" y="349.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25968</text>
+<rect x="226" y="363.00" width="310.31" height="16" rx="3" fill="#B63F2F"><title>Mix BPB v4.0 Hybrid-Loop2 18L (s9059) 1.25937</title></rect>
+<text x="546.31" y="375.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25937</text>
+<rect x="226" y="389.00" width="309.93" height="16" rx="3" fill="#6F52AB"><title>Mix BPB v4.5 Full KDA+SharedKV (s4829) 1.25784</title></rect>
+<text x="545.93" y="401.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25784</text>
+<rect x="226" y="415.00" width="309.90" height="16" rx="3" fill="#006BA6"><title>Mix BPB v4.5 Full KDA+SharedKV (s9059) 1.25772</title></rect>
+<text x="545.90" y="427.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25772</text>
+<rect x="226" y="441.00" width="309.58" height="16" rx="3" fill="#A45100"><title>Mix BPB v5.0 Iso-Lean-A (s4829) 1.25642</title></rect>
+<text x="545.58" y="453.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25642</text>
+<rect x="226" y="467.00" width="309.94" height="16" rx="3" fill="#007354"><title>Mix BPB v5.0 Iso-Lean-A (s9059) 1.25789</title></rect>
+<text x="545.94" y="479.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25789</text>
+<rect x="226" y="493.00" width="309.81" height="16" rx="3" fill="#984A80"><title>Mix BPB v5.0 Ouro Adaptive (s4829) 1.25736</title></rect>
+<text x="545.81" y="505.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.25736</text>
+<text x="208.00" y="669.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">EN</text>
+<path d="M44.00 524.00 L956.00 524.00" fill="none" stroke="#D0D7DE"/>
+<rect x="226" y="539.00" width="416.66" height="16" rx="3" fill="#006BA6"><title>EN Dense Transformer (s4829) 1.69100</title></rect>
+<text x="652.66" y="551.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.69100</text>
+<rect x="226" y="565.00" width="363.44" height="16" rx="3" fill="#A45100"><title>EN v3.0 Control (s4829) 1.47499</title></rect>
+<text x="599.44" y="577.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.47499</text>
+<rect x="226" y="591.00" width="363.04" height="16" rx="3" fill="#007354"><title>EN v3.0 Control (s9059) 1.47338</title></rect>
+<text x="599.04" y="603.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.47338</text>
+<rect x="226" y="617.00" width="362.47" height="16" rx="3" fill="#984A80"><title>EN v4.0 Hybrid-Loop2 18L (s4829) 1.47106</title></rect>
+<text x="598.47" y="629.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.47106</text>
+<rect x="226" y="643.00" width="361.56" height="16" rx="3" fill="#B63F2F"><title>EN v4.0 Hybrid-Loop2 18L (s9059) 1.46738</title></rect>
+<text x="597.56" y="655.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.46738</text>
+<rect x="226" y="669.00" width="361.99" height="16" rx="3" fill="#6F52AB"><title>EN v4.5 Full KDA+SharedKV (s4829) 1.46913</title></rect>
+<text x="597.99" y="681.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.46913</text>
+<rect x="226" y="695.00" width="361.47" height="16" rx="3" fill="#006BA6"><title>EN v4.5 Full KDA+SharedKV (s9059) 1.46702</title></rect>
+<text x="597.47" y="707.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.46702</text>
+<rect x="226" y="721.00" width="361.82" height="16" rx="3" fill="#A45100"><title>EN v5.0 Iso-Lean-A (s4829) 1.46843</title></rect>
+<text x="597.82" y="733.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.46843</text>
+<rect x="226" y="747.00" width="361.47" height="16" rx="3" fill="#007354"><title>EN v5.0 Iso-Lean-A (s9059) 1.46699</title></rect>
+<text x="597.47" y="759.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.46699</text>
+<rect x="226" y="773.00" width="362.23" height="16" rx="3" fill="#984A80"><title>EN v5.0 Ouro Adaptive (s4829) 1.47010</title></rect>
+<text x="598.23" y="785.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.47010</text>
+<text x="208.00" y="949.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">Cosmo</text>
+<path d="M44.00 804.00 L956.00 804.00" fill="none" stroke="#D0D7DE"/>
+<rect x="226" y="819.00" width="332.31" height="16" rx="3" fill="#006BA6"><title>Cosmo Dense Transformer (s4829) 1.34867</title></rect>
+<text x="568.31" y="831.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.34867</text>
+<rect x="226" y="845.00" width="283.22" height="16" rx="3" fill="#A45100"><title>Cosmo v3.0 Control (s4829) 1.14944</title></rect>
+<text x="519.22" y="857.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14944</text>
+<rect x="226" y="871.00" width="283.20" height="16" rx="3" fill="#007354"><title>Cosmo v3.0 Control (s9059) 1.14935</title></rect>
+<text x="519.20" y="883.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14935</text>
+<rect x="226" y="897.00" width="282.12" height="16" rx="3" fill="#984A80"><title>Cosmo v4.0 Hybrid-Loop2 18L (s4829) 1.14495</title></rect>
+<text x="518.12" y="909.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14495</text>
+<rect x="226" y="923.00" width="282.15" height="16" rx="3" fill="#B63F2F"><title>Cosmo v4.0 Hybrid-Loop2 18L (s9059) 1.14510</title></rect>
+<text x="518.15" y="935.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14510</text>
+<rect x="226" y="949.00" width="281.71" height="16" rx="3" fill="#6F52AB"><title>Cosmo v4.5 Full KDA+SharedKV (s4829) 1.14331</title></rect>
+<text x="517.71" y="961.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14331</text>
+<rect x="226" y="975.00" width="281.71" height="16" rx="3" fill="#006BA6"><title>Cosmo v4.5 Full KDA+SharedKV (s9059) 1.14330</title></rect>
+<text x="517.71" y="987.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14330</text>
+<rect x="226" y="1001.00" width="281.28" height="16" rx="3" fill="#A45100"><title>Cosmo v5.0 Iso-Lean-A (s4829) 1.14156</title></rect>
+<text x="517.28" y="1013.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14156</text>
+<rect x="226" y="1027.00" width="282.18" height="16" rx="3" fill="#007354"><title>Cosmo v5.0 Iso-Lean-A (s9059) 1.14521</title></rect>
+<text x="518.18" y="1039.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14521</text>
+<rect x="226" y="1053.00" width="281.64" height="16" rx="3" fill="#984A80"><title>Cosmo v5.0 Ouro Adaptive (s4829) 1.14302</title></rect>
+<text x="517.64" y="1065.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.14302</text>
+<text x="208.00" y="1229.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">Code</text>
+<path d="M44.00 1084.00 L956.00 1084.00" fill="none" stroke="#D0D7DE"/>
+<rect x="226" y="1099.00" width="348.85" height="16" rx="3" fill="#006BA6"><title>Code Dense Transformer (s4829) 1.41578</title></rect>
+<text x="584.85" y="1111.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.41578</text>
+<rect x="226" y="1125.00" width="251.65" height="16" rx="3" fill="#A45100"><title>Code v3.0 Control (s4829) 1.02130</title></rect>
+<text x="487.65" y="1137.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.02130</text>
+<rect x="226" y="1151.00" width="252.01" height="16" rx="3" fill="#007354"><title>Code v3.0 Control (s9059) 1.02276</title></rect>
+<text x="488.01" y="1163.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.02276</text>
+<rect x="226" y="1177.00" width="250.55" height="16" rx="3" fill="#984A80"><title>Code v4.0 Hybrid-Loop2 18L (s4829) 1.01686</title></rect>
+<text x="486.55" y="1189.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01686</text>
+<rect x="226" y="1203.00" width="251.84" height="16" rx="3" fill="#B63F2F"><title>Code v4.0 Hybrid-Loop2 18L (s9059) 1.02208</title></rect>
+<text x="487.84" y="1215.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.02208</text>
+<rect x="226" y="1229.00" width="250.08" height="16" rx="3" fill="#6F52AB"><title>Code v4.5 Full KDA+SharedKV (s4829) 1.01494</title></rect>
+<text x="486.08" y="1241.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01494</text>
+<rect x="226" y="1255.00" width="250.90" height="16" rx="3" fill="#006BA6"><title>Code v4.5 Full KDA+SharedKV (s9059) 1.01828</title></rect>
+<text x="486.90" y="1267.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01828</text>
+<rect x="226" y="1281.00" width="249.51" height="16" rx="3" fill="#A45100"><title>Code v5.0 Iso-Lean-A (s4829) 1.01264</title></rect>
+<text x="485.51" y="1293.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01264</text>
+<rect x="226" y="1307.00" width="250.52" height="16" rx="3" fill="#007354"><title>Code v5.0 Iso-Lean-A (s9059) 1.01673</title></rect>
+<text x="486.52" y="1319.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01673</text>
+<rect x="226" y="1333.00" width="249.27" height="16" rx="3" fill="#984A80"><title>Code v5.0 Ouro Adaptive (s4829) 1.01163</title></rect>
+<text x="485.27" y="1345.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.01163</text>
+<text x="208.00" y="1509.00" text-anchor="end" font-size="14" font-weight="600" fill="#1F2328">OOD Wiki BPB</text>
+<path d="M44.00 1364.00 L956.00 1364.00" fill="none" stroke="#D0D7DE"/>
+<rect x="226" y="1379.00" width="514.14" height="16" rx="3" fill="#006BA6"><title>OOD Wiki BPB Dense Transformer (s4829) 2.08660</title></rect>
+<text x="750.14" y="1391.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">2.08660</text>
+<rect x="226" y="1405.00" width="406.27" height="16" rx="3" fill="#A45100"><title>OOD Wiki BPB v3.0 Control (s4829) 1.64883</title></rect>
+<text x="642.27" y="1417.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.64883</text>
+<rect x="226" y="1431.00" width="404.66" height="16" rx="3" fill="#007354"><title>OOD Wiki BPB v3.0 Control (s9059) 1.64231</title></rect>
+<text x="640.66" y="1443.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.64231</text>
+<rect x="226" y="1457.00" width="403.28" height="16" rx="3" fill="#984A80"><title>OOD Wiki BPB v4.0 Hybrid-Loop2 18L (s4829) 1.63668</title></rect>
+<text x="639.28" y="1469.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.63668</text>
+<rect x="226" y="1483.00" width="402.46" height="16" rx="3" fill="#B63F2F"><title>OOD Wiki BPB v4.0 Hybrid-Loop2 18L (s9059) 1.63338</title></rect>
+<text x="638.46" y="1495.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.63338</text>
+<rect x="226" y="1509.00" width="404.40" height="16" rx="3" fill="#6F52AB"><title>OOD Wiki BPB v4.5 Full KDA+SharedKV (s4829) 1.64123</title></rect>
+<text x="640.40" y="1521.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.64123</text>
+<rect x="226" y="1535.00" width="403.36" height="16" rx="3" fill="#006BA6"><title>OOD Wiki BPB v4.5 Full KDA+SharedKV (s9059) 1.63700</title></rect>
+<text x="639.36" y="1547.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.63700</text>
+<rect x="226" y="1561.00" width="403.18" height="16" rx="3" fill="#A45100"><title>OOD Wiki BPB v5.0 Iso-Lean-A (s4829) 1.63630</title></rect>
+<text x="639.18" y="1573.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.63630</text>
+<rect x="226" y="1587.00" width="400.27" height="16" rx="3" fill="#007354"><title>OOD Wiki BPB v5.0 Iso-Lean-A (s9059) 1.62446</title></rect>
+<text x="636.27" y="1599.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.62446</text>
+<rect x="226" y="1613.00" width="402.70" height="16" rx="3" fill="#984A80"><title>OOD Wiki BPB v5.0 Ouro Adaptive (s4829) 1.63435</title></rect>
+<text x="638.70" y="1625.50" text-anchor="start" font-family="ui-monospace, Consolas, monospace" font-size="13" fill="#1F2328">1.63435</text>
+</svg>

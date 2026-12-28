@@ -4,6 +4,8 @@
 //! stream boundaries, shared reads and small auxiliary outputs. Each backward
 //! consumes a fresh graph, including edges to earlier depth and value anchors.
 
+use std::collections::HashMap;
+
 use burn::module::Module;
 use burn::optim::GradientsParams;
 use burn::tensor::{Device, Distribution, Gradients, Int, Tensor};
@@ -11,9 +13,9 @@ use burn::tensor::{Device, Distribution, Gradients, Int, Tensor};
 use crate::config::{AmpPrecision, ArchMode, EPS_F32};
 use crate::copy::{ChunkedCeGrads, CopyCeMetrics, CopyDocOutput, chunked_copy_ce};
 use crate::dynamics::{AdaSemReg, E2_SLICES, KoraLoadStates};
-use crate::layers::{DocumentLayout, gather_embed_2d, rms_norm_3d, rms_norm_unit_3d};
+use crate::layers::{DocumentLayout, gather_embed_2d, rms_norm_3d_zc, rms_norm_unit_3d};
 use crate::memory::{NormalizedSemBank, SharedSemBank, SkipHashEngram};
-use crate::model::{ForwardInfo, KoraModel};
+use crate::model::{ExitStats, ForwardInfo, KoraModel, unpack_streams};
 use crate::moe::MoeLoadState;
 use crate::optim_kora::accumulate_grads;
 
@@ -55,13 +57,17 @@ fn add_grad<const D: usize>(acc: &mut Option<Tensor<D>>, input: &Tensor<D>, grad
 }
 
 #[derive(Clone)]
-struct Streams(Tensor<3>, Option<Tensor<3>>);
+#[allow(clippy::large_enum_variant)]
+enum Streams {
+    Split(Tensor<3>, Option<Tensor<3>>),
+    Packed(Tensor<4>),
+}
 
 impl Streams {
     fn embed(model: &KoraModel, ids: Tensor<2, Int>) -> Self {
         let h = gather_embed_2d(model.emb.val(), ids);
         if model.arch_mode() == ArchMode::Dense {
-            return Self(h, None);
+            return Self::Split(h, None);
         }
         let [b, t, d] = h.dims();
         let delta = Tensor::cat(
@@ -71,41 +77,78 @@ impl Streams {
             ],
             2,
         ) * 0.05;
-        Self(h.clone() + delta.clone(), Some(h - delta))
+        let packed =
+            crate::kernels::is_cube_device(&h.device()) && model.layers[0].attn.head_dim == 64;
+        let s0 = h.clone() + delta.clone();
+        let s1 = h - delta;
+        if packed {
+            Self::Packed(Tensor::stack(vec![s0, s1], 2))
+        } else {
+            Self::Split(s0, Some(s1))
+        }
     }
 
-    fn map(&self, mut f: impl FnMut(&Tensor<3>) -> Tensor<3>) -> Self {
-        Self(f(&self.0), self.1.as_ref().map(f))
+    fn packed(&self) -> Tensor<4> {
+        match self {
+            Self::Packed(x) => x.clone(),
+            Self::Split(a, Some(b)) => Tensor::stack(vec![a.clone(), b.clone()], 2),
+            _ => unreachable!("dual streams required"),
+        }
+    }
+
+    fn from_exit(x: Tensor<4>, packed: bool) -> Self {
+        if packed {
+            Self::Packed(x)
+        } else {
+            let (a, b) = unpack_streams(x);
+            Self::Split(a, Some(b))
+        }
+    }
+
+    fn leaves(&self, device: &Device) -> Self {
+        match self {
+            Self::Packed(x) => Self::Packed(leaf(x, device)),
+            Self::Split(a, b) => Self::Split(leaf(a, device), b.as_ref().map(|x| leaf(x, device))),
+        }
     }
 
     fn inner(self) -> Self {
-        debug_assert!(!self.0.is_tracked() && !self.1.as_ref().is_some_and(Tensor::is_tracked));
-        Self(
-            self.0.without_autodiff(),
-            self.1.map(Tensor::without_autodiff),
-        )
+        match self {
+            Self::Packed(x) => Self::Packed(x.without_autodiff()),
+            Self::Split(a, b) => Self::Split(a.without_autodiff(), b.map(Tensor::without_autodiff)),
+        }
     }
 
     fn gradients(&self, grads: &mut Gradients) -> Self {
-        self.map(|x| {
+        fn take<const D: usize>(x: &Tensor<D>, grads: &mut Gradients) -> Tensor<D> {
             x.grad_remove(grads)
                 .unwrap_or_else(|| Tensor::zeros(x.dims(), &x.device().without_autodiff()))
-        })
+        }
+        match self {
+            Self::Packed(x) => Self::Packed(take(x, grads)),
+            Self::Split(a, b) => Self::Split(take(a, grads), b.as_ref().map(|x| take(x, grads))),
+        }
     }
 
     fn proxy(self, upstream: Self) -> Tensor<1> {
-        let proxy = dot(self.0, upstream.0);
-        match (self.1, upstream.1) {
-            (None, None) => proxy,
-            (Some(b), Some(db)) => proxy + dot(b, db),
+        match (self, upstream) {
+            (Self::Packed(x), Self::Packed(dx)) => dot(x, dx),
+            (Self::Split(a, None), Self::Split(da, None)) => dot(a, da),
+            (Self::Split(a, Some(b)), Self::Split(da, Some(db))) => dot(a, da) + dot(b, db),
             _ => unreachable!("stream architecture changed during replay"),
         }
     }
 
     fn finish(self, model: &KoraModel, anchors: &[Tensor<3>]) -> Tensor<3> {
-        let Self(s0, second) = self;
+        let (s0, second) = match self {
+            Self::Packed(x) => {
+                let (a, b) = unpack_streams(x);
+                (a, Some(b))
+            }
+            Self::Split(a, b) => (a, b),
+        };
         let Some(s1) = second else {
-            return rms_norm_3d(&model.final_norm, s0);
+            return rms_norm_3d_zc(&model.final_norm, s0, model.zero_centered_rms);
         };
         let beta = model
             .backout_beta
@@ -120,7 +163,7 @@ impl Streams {
             let back = a1.clone() * weight(0) + a2.clone() * weight(1) + a3.clone() * weight(2);
             h = h - rho * back;
         }
-        rms_norm_3d(&model.final_norm, h)
+        rms_norm_3d_zc(&model.final_norm, h, model.zero_centered_rms)
     }
 }
 
@@ -171,6 +214,7 @@ struct Reads {
     values: Vec<Tensor<4>>,
     features: Option<Tensor<3>>,
     rho: Option<Tensor<1>>,
+    shared_kv: HashMap<usize, (Tensor<4>, Tensor<4>)>,
 }
 
 struct ReaderStats {
@@ -185,6 +229,7 @@ struct LayerOutput {
     value: Option<Tensor<4>>,
     counts: Option<Tensor<1>>,
     reader: Option<ReaderStats>,
+    produced_kv: Option<(Tensor<4>, Tensor<4>)>,
 }
 
 struct Sweep<'a> {
@@ -214,14 +259,66 @@ impl Sweep<'_> {
         let amp = self.amp;
         // Transformer blocks contain no RNG ops; avoid calling Device::seed per
         // layer because burn-fusion drains the command stream on every reseed.
-        let Streams(mut s0, second) = streams;
+        let Streams::Split(mut s0, second) = streams else {
+            let Streams::Packed(streams) = streams else {
+                unreachable!()
+            };
+            // Replay rebuilds the normalized keys locally so the bank receives gradients.
+            let local_keys = if keys.is_none() && model.readers.contains(&i) {
+                model.bank.as_ref().map(SharedSemBank::normalize_keys)
+            } else {
+                None
+            };
+            let (streams, anchor, stats) = model.prepare_packed(
+                i,
+                streams,
+                layout,
+                self.loads,
+                &mut reads.anchors.clone(),
+                stack,
+                reads.features.as_ref(),
+                reads.rho.as_ref(),
+                keys.or(local_keys.as_ref()),
+                self.collect_sig,
+                amp,
+            );
+            let owner = model.global_kv_owner(i);
+            let donor = owner
+                .filter(|&o| o != i)
+                .and_then(|o| reads.shared_kv.get(&o));
+            let route = i.checked_sub(1).map(|j| &model.depth[j]);
+            // Same BSHD attention, value anchors and donor banks as the full graph.
+            let (next, v, counts, kv) = block.forward_kora_packed_with_shared(
+                streams,
+                layout,
+                &reads.values,
+                route,
+                moe_load,
+                amp,
+                donor,
+            );
+            let save_v = i == 0 || (model.vstack && anchor.is_some() && reads.values.len() < 3);
+            return LayerOutput {
+                streams: Streams::Packed(next),
+                anchor,
+                value: save_v.then_some(v),
+                counts,
+                reader: stats.map(|(counts, gate, query)| ReaderStats {
+                    counts,
+                    gate,
+                    query,
+                }),
+                produced_kv: owner.filter(|&o| o == i).and(kv),
+            };
+        };
         let Some(mut s1) = second else {
             return LayerOutput {
-                streams: Streams(block.forward_dense(s0, layout, amp), None),
+                streams: Streams::Split(block.forward_dense(s0, layout, amp), None),
                 anchor: None,
                 value: None,
                 counts: None,
                 reader: None,
+                produced_kv: None,
             };
         };
 
@@ -265,7 +362,8 @@ impl Sweep<'_> {
         {
             if let Some(rho) = &reads.rho {
                 h = s0.clone() * 0.6 + s1.clone() * 0.4;
-                (s0, s1) = mem.inject_streams_v3_cached(s0, s1, &h, feat, site, rho.clone());
+                (s0, s1) =
+                    mem.inject_streams_v3_cached_amp(s0, s1, &h, feat, site, rho.clone(), amp);
             } else {
                 h = mem.inject(h, feat, site, amp);
                 touched = true;
@@ -309,25 +407,111 @@ impl Sweep<'_> {
             s0 = s0 + diff.clone();
             s1 = s1 + diff;
         }
-        let (s0, s1, v, counts) =
-            block.forward_kora(s0, s1, layout, &reads.values, route, moe_load, amp);
+        let kv_owner = model.global_kv_owner(i);
+        let donor_kv = kv_owner
+            .filter(|&owner| owner != i)
+            .and_then(|owner| reads.shared_kv.get(&owner));
+        let (s0, s1, v, counts, produced_kv) = block.forward_kora_with_shared(
+            s0,
+            s1,
+            layout,
+            &reads.values,
+            route,
+            moe_load,
+            amp,
+            donor_kv,
+        );
         let save_v = i == 0 || (model.vstack && anchor.is_some() && reads.values.len() < 3);
+        let produced_kv = kv_owner.filter(|&owner| owner == i).and(produced_kv);
         LayerOutput {
-            streams: Streams(s0, Some(s1)),
+            streams: Streams::Split(s0, Some(s1)),
             anchor,
             value: save_v.then_some(v),
             counts,
             reader,
+            produced_kv,
         }
+    }
+
+    fn loop_layer(
+        &self,
+        j: usize,
+        streams: Streams,
+        values: &[Tensor<4>],
+        moe_load: Option<&MoeLoadState>,
+        cue_pass: Option<usize>,
+        donor_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (Streams, Option<Tensor<1>>) {
+        let model = self.model;
+        let Streams::Split(mut s0, second) = streams else {
+            let Streams::Packed(mut streams) = streams else {
+                unreachable!()
+            };
+            if let Some(pass) = cue_pass {
+                let [b, t, _, d] = streams.dims();
+                let cue = (model.loop_embed.as_ref().expect("loop_embed").val() * pass as f32)
+                    .reshape([1, 1, d])
+                    .expand([b, t, d]);
+                streams = crate::kernels::streams_add_both_cube(streams, cue);
+            }
+            let route = j.checked_sub(1).map(|k| &model.depth[k]);
+            let (next, _, counts, _) = model.layers[j].forward_kora_packed_with_shared(
+                streams,
+                self.layout,
+                values,
+                route,
+                moe_load,
+                self.amp,
+                donor_kv,
+            );
+            return (Streams::Packed(next), counts);
+        };
+        let mut s1 = second.expect("loop core requires dual-stream Kora model");
+        if let Some(pass) = cue_pass {
+            let le = model.loop_embed.as_ref().expect("loop_embed");
+            let cue = (le.val() * (pass as f32)).reshape([1, 1, model.d_model]);
+            s0 = s0 + cue.clone();
+            s1 = s1 + cue;
+        }
+        let route = j.checked_sub(1).map(|k| &model.depth[k]);
+        let (ns0, ns1, _, counts, _) = model.layers[j].forward_kora_with_shared(
+            s0,
+            s1,
+            self.layout,
+            values,
+            route,
+            moe_load,
+            self.amp,
+            donor_kv,
+        );
+        (Streams::Split(ns0, Some(ns1)), counts)
     }
 }
 
+enum StepKind {
+    Mix {
+        earlier: Vec<Tensor<4>>,
+        halts: Vec<Tensor<2>>,
+    },
+    Primary {
+        layer: usize,
+        moe_site: Option<usize>,
+    },
+    Loop {
+        layer: usize,
+        moe_site: Option<usize>,
+        va_len: usize,
+        cue_pass: Option<usize>,
+    },
+}
+
 struct Tape {
-    inputs: Vec<(Streams, Option<usize>)>,
+    steps: Vec<(StepKind, Streams)>,
     reads: Reads,
 }
 
 struct Forward {
+    exits: ExitStats,
     tape: Tape,
     last: Streams,
     queries: Vec<Tensor<3>>,
@@ -371,9 +555,25 @@ impl Sweep<'_> {
                 .as_ref()
                 .and_then(SkipHashEngram::v3_table_rms)
                 .map(Tensor::without_autodiff),
+            shared_kv: HashMap::new(),
         };
         let keys = model.bank.as_ref().map(SharedSemBank::normalize_keys);
-        let mut inputs = Vec::with_capacity(model.layers.len());
+        let loop_start = model.layers.len() / 4;
+        let loop_end = model.layers.len().saturating_sub(loop_start);
+        let extra_passes = if model.loop_embed.is_some()
+            && model.arch_mode() != ArchMode::Dense
+            && loop_end > loop_start
+        {
+            model.loop_passes.saturating_sub(1).max(1)
+        } else {
+            0
+        };
+        let mut exits = ExitStats::default();
+        let mut steps = Vec::with_capacity(
+            model.layers.len() + extra_passes * loop_end.saturating_sub(loop_start),
+        );
+        let mut moe_layer_slot: Vec<Option<usize>> = vec![None; model.layers.len()];
+        let mut va_len_at_layer: Vec<usize> = vec![0; model.layers.len()];
         let mut queries = Vec::new();
         let mut moe_counts = Vec::new();
         let mut sem_counts = Vec::new();
@@ -381,6 +581,8 @@ impl Sweep<'_> {
         let mut stack = None;
         for (i, block) in model.layers.iter().enumerate() {
             let site = block.experts.as_ref().map(|_| moe_counts.len());
+            moe_layer_slot[i] = site;
+            va_len_at_layer[i] = reads.values.len();
             let out = plain.layer(
                 i,
                 streams.clone(),
@@ -389,13 +591,24 @@ impl Sweep<'_> {
                 keys.as_ref(),
                 &mut stack,
             );
-            inputs.push((streams, site));
+            steps.push((
+                StepKind::Primary {
+                    layer: i,
+                    moe_site: site,
+                },
+                streams,
+            ));
             streams = out.streams.inner();
             if let Some(a) = out.anchor {
                 reads.anchors.push(a.without_autodiff());
             }
             if let Some(v) = out.value {
                 reads.values.push(v.without_autodiff());
+            }
+            if let Some((pk, pv)) = out.produced_kv {
+                reads
+                    .shared_kv
+                    .insert(i, (pk.without_autodiff(), pv.without_autodiff()));
             }
             if let Some(counts) = out.counts {
                 moe_counts.push(counts.without_autodiff());
@@ -410,9 +623,65 @@ impl Sweep<'_> {
                     queries.push(q.without_autodiff());
                 }
             }
+            if extra_passes > 0 && i + 1 == loop_end {
+                let mut earlier = Vec::new();
+                for pass in 1..=extra_passes {
+                    if model.ouro_halt.is_some() {
+                        earlier.push(streams.packed());
+                    }
+                    for (j, &slot_opt) in moe_layer_slot
+                        .iter()
+                        .enumerate()
+                        .take(loop_end)
+                        .skip(loop_start)
+                    {
+                        let va_len = va_len_at_layer[j];
+                        let cue_pass = (j == loop_start).then_some(pass);
+                        let loop_donor = model
+                            .global_kv_owner(j)
+                            .and_then(|owner| reads.shared_kv.get(&owner));
+                        let (next_streams, mc2) = plain.loop_layer(
+                            j,
+                            streams.clone(),
+                            &reads.values[..va_len],
+                            slot_opt.map(|slot| &loads.moe[slot]),
+                            cue_pass,
+                            loop_donor,
+                        );
+                        steps.push((
+                            StepKind::Loop {
+                                layer: j,
+                                moe_site: slot_opt,
+                                va_len,
+                                cue_pass,
+                            },
+                            streams,
+                        ));
+                        streams = next_streams.inner();
+                        if let (Some(c2), Some(slot)) = (mc2, slot_opt) {
+                            moe_counts[slot] = moe_counts[slot].clone() + c2.without_autodiff();
+                        }
+                    }
+                }
+                if model.ouro_halt.is_some() {
+                    let mut candidates = earlier.clone();
+                    candidates.push(streams.packed());
+                    let halts = model.exit_hazards(&candidates);
+                    let (mixed, stats) = model.mix_with_hazards(candidates, &halts, &layout);
+                    let halts = halts.into_iter().map(Tensor::without_autodiff).collect();
+                    exits = ExitStats {
+                        depth: stats.depth.map(Tensor::without_autodiff),
+                        kl: stats.kl.map(Tensor::without_autodiff),
+                    };
+                    let packed = matches!(streams, Streams::Packed(_));
+                    steps.push((StepKind::Mix { earlier, halts }, streams));
+                    streams = Streams::from_exit(mixed, packed).inner();
+                }
+            }
         }
         Forward {
-            tape: Tape { inputs, reads },
+            exits,
+            tape: Tape { steps, reads },
             last: streams,
             queries,
             moe_counts,
@@ -521,13 +790,16 @@ struct ReadGrads {
     values: Vec<Option<Tensor<4>>>,
     features: Option<Tensor<3>>,
     queries: Vec<Tensor<3>>,
+    shared_kv: HashMap<usize, (Option<Tensor<4>>, Option<Tensor<4>>)>,
 }
 
 impl Sweep<'_> {
+    #[allow(clippy::too_many_arguments)]
     fn replay(
         &self,
         tape: Tape,
         mut upstream: Streams,
+        loss_scale: f32,
         mut edges: ReadGrads,
         head: GradientsParams,
         x: Tensor<2, Int>,
@@ -537,75 +809,195 @@ impl Sweep<'_> {
         let ordered = *device == Device::flex();
         let mut acc = Some(head);
         let mut reads = tape.reads;
-        for (i, (input, moe_site)) in tape.inputs.into_iter().enumerate().rev() {
-            // Remove this layer's outputs first. Only earlier reads are leaves.
-            // A base self-route differentiates through its freshly made anchor.
-            let creates_anchor =
-                model.arch_mode() != ArchMode::Dense && i.is_multiple_of(model.depth_stride);
-            let creates_value =
-                creates_anchor && (i == 0 || (model.vstack && i / model.depth_stride < 3));
-            if creates_anchor {
-                reads.anchors.pop();
-            }
-            if creates_value {
-                reads.values.pop();
-            }
-            let local = Reads {
-                anchors: reads.anchors.iter().map(|a| leaf(a, device)).collect(),
-                values: reads.values.iter().map(|v| leaf(v, device)).collect(),
-                features: reads
-                    .features
-                    .as_ref()
-                    .filter(|_| model.static_layers.contains(&i))
-                    .map(|f| leaf(f, device)),
-                rho: reads.rho.clone(),
-            };
-            let leaves = input.map(|v| leaf(v, device));
-            let out = self.layer(
-                i,
-                leaves.clone(),
-                &local,
-                moe_site.map(|j| &self.loads.moe[j]),
-                None,
-                &mut None,
-            );
-            let mut proxy = out.streams.proxy(upstream);
-            if let Some(a) = out.anchor {
-                proxy = edges
-                    .anchors
-                    .pop()
-                    .expect("anchor gradient slot")
-                    .apply(a, proxy);
-            }
-            if let Some(v) = out.value
-                && let Some(dv) = edges.values.pop().expect("value gradient slot")
-            {
-                proxy = proxy + dot(v, dv);
-            }
-            if let Some(q) = out.reader.and_then(|r| r.query) {
-                proxy = proxy + dot(q, edges.queries.pop().expect("reader gradient"));
-            }
+        let mut exit_grads = Vec::new();
+        let mut halt_grads = Vec::new();
+        for (kind, input) in tape.steps.into_iter().rev() {
+            match kind {
+                StepKind::Mix { mut earlier, halts } => {
+                    // Differentiate the distribution once, using the exact saved hazards.
+                    // Replay the small head locally at each pre-cue boundary below.
+                    let packed = matches!(input, Streams::Packed(_));
+                    earlier.push(input.packed());
+                    let leaves: Vec<_> = earlier.iter().map(|x| leaf(x, device)).collect();
+                    let halts: Vec<_> = halts.iter().map(|h| leaf(h, device)).collect();
+                    let (mixed, stats) =
+                        model.mix_with_hazards(leaves.clone(), &halts, self.layout);
+                    let proxy = dot(mixed, upstream.packed())
+                        + stats.kl.expect("adaptive KL") * model.adaptive_prior_beta * loss_scale;
+                    let mut grads = proxy.backward();
+                    exit_grads = leaves
+                        .iter()
+                        .map(|x| x.grad_remove(&mut grads).expect("exit edge"))
+                        .collect();
+                    upstream = Streams::from_exit(exit_grads.pop().unwrap(), packed);
+                    halt_grads = halts
+                        .iter()
+                        .map(|h| h.grad_remove(&mut grads).expect("halt edge"))
+                        .collect();
+                }
+                StepKind::Primary { layer: i, moe_site } => {
+                    // Remove this layer's outputs first. Only earlier reads are leaves.
+                    // A base self-route differentiates through its freshly made anchor.
+                    let creates_anchor = model.arch_mode() != ArchMode::Dense
+                        && i.is_multiple_of(model.depth_stride);
+                    let creates_value =
+                        creates_anchor && (i == 0 || (model.vstack && i / model.depth_stride < 3));
+                    if creates_anchor {
+                        reads.anchors.pop();
+                    }
+                    if creates_value {
+                        reads.values.pop();
+                    }
+                    let kv_owner = model.global_kv_owner(i);
+                    if kv_owner == Some(i) {
+                        reads.shared_kv.remove(&i);
+                    }
+                    let donor_owner = kv_owner.filter(|&owner| owner != i);
+                    let mut local_shared = HashMap::new();
+                    if let Some(owner) = donor_owner
+                        && let Some((sk, sv)) = reads.shared_kv.get(&owner)
+                    {
+                        local_shared.insert(owner, (leaf(sk, device), leaf(sv, device)));
+                    }
+                    let local = Reads {
+                        anchors: reads.anchors.iter().map(|a| leaf(a, device)).collect(),
+                        values: reads.values.iter().map(|v| leaf(v, device)).collect(),
+                        features: reads
+                            .features
+                            .as_ref()
+                            .filter(|_| model.static_layers.contains(&i))
+                            .map(|f| leaf(f, device)),
+                        rho: reads.rho.clone(),
+                        shared_kv: local_shared,
+                    };
+                    let leaves = input.leaves(device);
+                    let out = self.layer(
+                        i,
+                        leaves.clone(),
+                        &local,
+                        moe_site.map(|j| &self.loads.moe[j]),
+                        None,
+                        &mut None,
+                    );
+                    let mut proxy = out.streams.proxy(upstream);
+                    if let Some((pk, pv)) = out.produced_kv
+                        && let Some((dk, dv)) = edges.shared_kv.remove(&i)
+                    {
+                        if let Some(dk) = dk {
+                            proxy = proxy + dot(pk, dk);
+                        }
+                        if let Some(dv) = dv {
+                            proxy = proxy + dot(pv, dv);
+                        }
+                    }
+                    if let Some(a) = out.anchor {
+                        proxy = edges
+                            .anchors
+                            .pop()
+                            .expect("anchor gradient slot")
+                            .apply(a, proxy);
+                    }
+                    if let Some(v) = out.value
+                        && let Some(dv) = edges.values.pop().expect("value gradient slot")
+                    {
+                        proxy = proxy + dot(v, dv);
+                    }
+                    if let Some(q) = out.reader.and_then(|r| r.query) {
+                        proxy = proxy + dot(q, edges.queries.pop().expect("reader gradient"));
+                    }
 
-            let mut grads = proxy.backward();
-            upstream = leaves.gradients(&mut grads);
-            let pivot = creates_anchor && i / model.depth_stride == 3;
-            for (dst, a) in edges.anchors.iter_mut().zip(&local.anchors) {
-                dst.record(a, &mut grads, ordered, pivot);
+                    let mut grads = proxy.backward();
+                    upstream = leaves.gradients(&mut grads);
+                    let pivot = creates_anchor && i / model.depth_stride == 3;
+                    for (dst, a) in edges.anchors.iter_mut().zip(&local.anchors) {
+                        dst.record(a, &mut grads, ordered, pivot);
+                    }
+                    for (dst, v) in edges.values.iter_mut().zip(&local.values) {
+                        add_grad(dst, v, &mut grads);
+                    }
+                    if let Some(owner) = donor_owner
+                        && let Some((lk, lv)) = local.shared_kv.get(&owner)
+                    {
+                        let entry = edges.shared_kv.entry(owner).or_insert((None, None));
+                        add_grad(&mut entry.0, lk, &mut grads);
+                        add_grad(&mut entry.1, lv, &mut grads);
+                    }
+                    if let Some(f) = &local.features {
+                        add_grad(&mut edges.features, f, &mut grads);
+                    }
+                    accumulate_grads(
+                        model,
+                        &mut acc,
+                        GradientsParams::from_grads(grads, model),
+                        1.0,
+                    );
+                }
+                StepKind::Loop {
+                    layer: j,
+                    moe_site,
+                    va_len,
+                    cue_pass,
+                } => {
+                    let local_values: Vec<_> = reads.values[..va_len]
+                        .iter()
+                        .map(|v| leaf(v, device))
+                        .collect();
+                    let loop_owner = model.global_kv_owner(j);
+                    let loop_donor = loop_owner.and_then(|owner| {
+                        reads
+                            .shared_kv
+                            .get(&owner)
+                            .map(|(sk, sv)| (leaf(sk, device), leaf(sv, device)))
+                    });
+                    let leaves = input.leaves(device);
+                    let (out_streams, _) = self.loop_layer(
+                        j,
+                        leaves.clone(),
+                        &local_values,
+                        moe_site.map(|slot| &self.loads.moe[slot]),
+                        cue_pass,
+                        loop_donor.as_ref(),
+                    );
+                    let mut proxy = out_streams.proxy(upstream);
+                    if cue_pass.is_some()
+                        && let Some(head) = &model.ouro_halt
+                    {
+                        let (s0, s1) = unpack_streams(leaves.packed());
+                        proxy = proxy
+                            + dot(
+                                head.halt_prob(&s0, &s1),
+                                halt_grads.pop().expect("prior halt edge"),
+                            );
+                    }
+                    let mut grads = proxy.backward();
+                    upstream = leaves.gradients(&mut grads);
+                    // The cue input is the previous exit, shared with the direct mix edge.
+                    if cue_pass.is_some() && model.ouro_halt.is_some() {
+                        let packed = matches!(upstream, Streams::Packed(_));
+                        upstream = Streams::from_exit(
+                            upstream.packed() + exit_grads.pop().expect("prior exit edge"),
+                            packed,
+                        );
+                    }
+                    for (dst, v) in edges.values[..va_len].iter_mut().zip(&local_values) {
+                        add_grad(dst, v, &mut grads);
+                    }
+                    if let (Some(owner), Some((lk, lv))) = (loop_owner, loop_donor.as_ref()) {
+                        let entry = edges.shared_kv.entry(owner).or_insert((None, None));
+                        add_grad(&mut entry.0, lk, &mut grads);
+                        add_grad(&mut entry.1, lv, &mut grads);
+                    }
+                    accumulate_grads(
+                        model,
+                        &mut acc,
+                        GradientsParams::from_grads(grads, model),
+                        1.0,
+                    );
+                }
             }
-            for (dst, v) in edges.values.iter_mut().zip(&local.values) {
-                add_grad(dst, v, &mut grads);
-            }
-            if let Some(f) = &local.features {
-                add_grad(&mut edges.features, f, &mut grads);
-            }
-            accumulate_grads(
-                model,
-                &mut acc,
-                GradientsParams::from_grads(grads, model),
-                1.0,
-            );
         }
 
+        debug_assert!(exit_grads.is_empty() && halt_grads.is_empty());
         // Recreate the embedding split and exactly one shared table lookup.
         // Tied output-head and input gradients meet at the same parameter id.
         drop(reads);
@@ -741,6 +1133,7 @@ fn run(
         collect_sig: sigreg.is_some() && e2_lam > 0.0 && !model.semantic.is_empty(),
     };
     let Forward {
+        exits,
         tape,
         last,
         queries,
@@ -770,7 +1163,7 @@ fn run(
     let (sigreg_loss, queries) = sweep.regularizer(queries, sigreg, e2_lam, loss_scale, &device);
 
     let (loss, info, upstream, edges, params) = {
-        let streams = last.map(|x| leaf(x, &device));
+        let streams = last.leaves(&device);
         let anchors: Vec<_> = tape
             .reads
             .anchors
@@ -792,7 +1185,10 @@ fn run(
         };
         let (metrics, proxy) = head(h, emb, ptr);
         let loss = metrics.total_loss.without_autodiff() + sigreg_loss.clone();
+        let loss = exits.add_penalty(loss, model.adaptive_prior_beta);
         let info = ForwardInfo {
+            adaptive_expected_depth: exits.depth,
+            adaptive_kl_loss: exits.kl,
             mix_nll: metrics.mix_nll.without_autodiff(),
             base_nll: metrics.base_nll.without_autodiff(),
             sigreg_loss,
@@ -813,6 +1209,7 @@ fn run(
             values: vec![None; tape.reads.values.len()],
             features: None,
             queries,
+            shared_kv: HashMap::new(),
         };
         (
             loss,
@@ -823,7 +1220,7 @@ fn run(
         )
     };
     drop(last);
-    let grads = sweep.replay(tape, upstream, edges, params, x, &device);
+    let grads = sweep.replay(tape, upstream, loss_scale, edges, params, x, &device);
     RematBackwardOutput { loss, info, grads }
 }
 
@@ -907,7 +1304,18 @@ mod tests {
     }
 
     fn check(name: &str, cfg: KoraConfig, loss_scale: f32, balanced: bool, analytic: bool) {
-        let dev = Device::flex().autodiff();
+        check_on(Device::flex(), name, cfg, loss_scale, balanced, analytic);
+    }
+
+    fn check_on(
+        device: Device,
+        name: &str,
+        cfg: KoraConfig,
+        loss_scale: f32,
+        balanced: bool,
+        analytic: bool,
+    ) {
+        let dev = device.autodiff();
         let dev = if balanced {
             dev.gradient_checkpointing()
         } else {
@@ -915,6 +1323,12 @@ mod tests {
         };
         dev.seed(4829);
         let mut model = KoraModel::new(&cfg, &dev);
+        if let Some(head) = &mut model.ouro_halt {
+            let weights: Vec<f32> = (0..cfg.d).map(|i| (i as f32).sin() * 0.02).collect();
+            head.gate.weight = Param::from_tensor(
+                Tensor::from_data(TensorData::new(weights, [cfg.d, 1]), &dev).require_grad(),
+            );
+        }
         if let Some(lam) = &mut model.backout_lam {
             // Nonzero coefficients expose missing gradients to earlier anchors.
             *lam =
@@ -1014,6 +1428,16 @@ mod tests {
         same(&info.mix_nll, &got.info.mix_nll);
         same(&info.base_nll, &got.info.base_nll);
         same(&info.sigreg_loss, &got.info.sigreg_loss);
+        if cfg.adaptive_loop {
+            same(
+                info.adaptive_expected_depth.as_ref().unwrap(),
+                got.info.adaptive_expected_depth.as_ref().unwrap(),
+            );
+            same(
+                info.adaptive_kl_loss.as_ref().unwrap(),
+                got.info.adaptive_kl_loss.as_ref().unwrap(),
+            );
+        }
         assert_eq!(info.moe_counts.len(), got.info.moe_counts.len());
         assert_eq!(info.sem_counts.len(), got.info.sem_counts.len());
         assert_eq!(
@@ -1049,10 +1473,78 @@ mod tests {
         assert_eq!(diff.present, diff.total);
         assert_eq!(expected.len(), diff.total);
         assert_eq!(got.grads.len(), diff.total);
-        if cfg.arch == ArchMode::Full && !cfg.vstack {
+        if cfg.arch == ArchMode::Full && !cfg.vstack && !cfg.hybrid_deltanet && !cfg.loop_core {
             assert_eq!(diff.total, 148);
         }
         assert!(diff.worst < 1e-5, "{name}: {}", diff.worst);
+    }
+
+    #[test]
+    fn v5_adaptive_remat_matches_full_autograd() {
+        seeded_test(|| {
+            let mut cfg = KoraConfig::mini(ArchMode::Full)
+                .with_loop_passes(2)
+                .with_adaptive_loop(true);
+            cfg.adaptive_prior_tau = 0.61;
+            cfg.adaptive_prior_beta = 0.19;
+            check("Ouro + E2", cfg.clone(), 2.0, false, false);
+            let lean = cfg
+                .with_vstack(true)
+                .with_lean_isoparam(true)
+                .with_loop_passes(3)
+                .with_deltanet_kda(true)
+                .with_shared_global_kv(true)
+                .with_zero_centered_rms(true);
+            check("Ouro + Lean-A + KDA", lean, 4.0, true, true);
+        });
+    }
+
+    #[test]
+    #[ignore = "requires an explicitly scheduled Vulkan device"]
+    fn v5_packed_bshd_remat_matches_full_autograd() {
+        let device = Device::vulkan(burn::tensor::DeviceKind::DiscreteGpu(0));
+        let mut base = KoraConfig::mini(ArchMode::Full);
+        base.heads = 1;
+        assert_eq!(base.head(), 64);
+        let stack = base.clone().with_vstack(true);
+        let hybrid = stack
+            .clone()
+            .with_loop_passes(2)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true);
+        let lean = hybrid.clone().with_no_sembank(true);
+        let iso = hybrid.clone().with_lean_isoparam(true);
+        let adaptive = iso.clone().with_loop_passes(3).with_adaptive_loop(true);
+        for cfg in [base, stack, hybrid, lean, iso, adaptive] {
+            check_on(device.clone(), "packed BSHD", cfg, 1.0, false, true);
+        }
+    }
+
+    #[test]
+    fn mini_hybrid_loop2_and_loop3_remat_match_full_autograd() {
+        let mut loop2 = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_hybrid_deltanet(true)
+            .with_loop_passes(2);
+        loop2.layer_ff_widths = Some(vec![192, 144, 48, 64, 96]);
+        let loop3 = KoraConfig::mini(ArchMode::Full)
+            .with_hybrid_deltanet(true)
+            .with_loop_passes(3);
+        let v45_kda = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2);
+        let v50_lean = v45_kda.clone().with_no_sembank(true);
+        seeded_test(|| {
+            check("Hybrid-Loop2 V_Stack", loop2.clone(), 4.0, false, false);
+            check("Hybrid-Loop2 Analytical CE", loop2, 1.0, true, true);
+            check("Hybrid-Loop3", loop3, 1.0, false, false);
+            check("v4.5 KDA+SharedKV+ZC+Loop2", v45_kda, 2.0, false, true);
+            check("v5.0 Lean KDA+SharedKV+Loop2", v50_lean, 1.0, true, true);
+        });
     }
 
     #[test]

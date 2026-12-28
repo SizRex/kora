@@ -419,16 +419,65 @@ pub fn load_pytorch_weights_strict(
                 .into(),
         );
     }
-    let has_delta_in_ckpt = arch
-        .tensors
-        .keys()
-        .any(|k| k.starts_with("weight:layers.") && k.ends_with(".delta_alpha.weight"));
-    let has_delta_in_model = model.layers.iter().any(|b| b.attn.delta_alpha.is_some());
+    let has_delta_in_ckpt = arch.tensors.keys().any(|k| {
+        k.starts_with("weight:layers.")
+            && (k.ends_with(".delta_alpha.weight") || k.ends_with(".delta_kda_down.weight"))
+    });
+    let has_delta_in_model = model.layers.iter().any(|b| b.attn.is_deltanet());
     if has_delta_in_ckpt && !has_delta_in_model {
         return Err(
-            "checkpoint contains DeltaNet weights (delta_alpha) but hybrid_deltanet is false; pass --hybrid-deltanet"
+            "checkpoint contains DeltaNet weights but hybrid_deltanet is false; pass --hybrid-deltanet (or --deltanet-kda)"
                 .into(),
         );
+    }
+    let has_kda_in_ckpt = arch
+        .tensors
+        .keys()
+        .any(|k| k.starts_with("weight:layers.") && k.ends_with(".delta_kda_down.weight"));
+    let has_kda_in_model = model.layers.iter().any(|b| b.attn.is_kda());
+    if has_kda_in_ckpt && !has_kda_in_model {
+        return Err(
+            "checkpoint contains channel-wise KDA weights (delta_kda_down) but deltanet_kda is false; pass --deltanet-kda"
+                .into(),
+        );
+    }
+    if model.bank.is_none() && arch.tensors.contains_key("weight:bank.k1") {
+        return Err(
+            "checkpoint contains SharedSemBank weights (weight:bank.k1) but no_sembank is true"
+                .into(),
+        );
+    }
+    let adaptive = model.ouro_halt.is_some();
+    let marker = arch.tensors.get("meta:adaptive_loop");
+    if marker.is_some() != adaptive
+        || marker.is_some_and(|t| {
+            t.shape != [1] || !matches!(&t.payload, KbinPayload::F32(v) if v.as_slice() == [1.0])
+        })
+        || (!adaptive
+            && arch
+                .tensors
+                .keys()
+                .any(|k| k.starts_with("weight:ouro_halt.")))
+    {
+        return Err(
+            "invalid or incompatible meta:adaptive_loop / Ouro head; check --adaptive-loop".into(),
+        );
+    }
+    let has_zc_meta = arch.tensors.contains_key("meta:zero_centered_rms");
+    if has_zc_meta != model.zero_centered_rms {
+        return Err(if has_zc_meta {
+            "checkpoint uses zero-centered RMSNorm offsets (meta:zero_centered_rms) but zero_centered_rms is false; pass --zero-centered-rms".into()
+        } else {
+            "checkpoint uses standard RMSNorm gains (missing meta:zero_centered_rms) but zero_centered_rms is true; remove --zero-centered-rms".into()
+        });
+    }
+    let has_shared_kv_meta = arch.tensors.contains_key("meta:shared_global_kv");
+    if has_shared_kv_meta != model.shared_global_kv {
+        return Err(if has_shared_kv_meta {
+            "checkpoint uses shared global KV (meta:shared_global_kv) but shared_global_kv is false; pass --shared-global-kv".into()
+        } else {
+            "checkpoint does not use shared global KV (missing meta:shared_global_kv) but shared_global_kv is true; remove --shared-global-kv".into()
+        });
     }
     let ema_key = "weight:sigreg.reader_gate_ema";
     if loads.reader_gate_ema.is_some() && arch.tensors.contains_key(ema_key) {
@@ -459,6 +508,10 @@ pub fn load_pytorch_weights_strict(
     if let Some(bb) = &mut model.backout_beta {
         load_param_1d(arch, bb, "backout_beta", dev);
     }
+    if let Some(head) = &mut model.ouro_halt {
+        load_param_1d(arch, &mut head.norm.gamma, "ouro_halt.norm.gamma", dev);
+        load_linear(arch, &mut head.gate, "ouro_halt.gate", dev);
+    }
     if let Some(le) = &mut model.loop_embed {
         load_param_1d(arch, le, "loop_embed", dev);
     }
@@ -485,6 +538,15 @@ pub fn load_pytorch_weights_strict(
         }
         if let Some(dab) = &mut blk.attn.delta_alpha_bias {
             load_param_1d(arch, dab, &format!("{p}.delta_alpha_bias"), dev);
+        }
+        if let Some(kd) = &mut blk.attn.delta_kda_down {
+            load_linear(arch, kd, &format!("{p}.delta_kda_down"), dev);
+        }
+        if let Some(ku) = &mut blk.attn.delta_kda_up {
+            load_linear(arch, ku, &format!("{p}.delta_kda_up"), dev);
+        }
+        if let Some(kb) = &mut blk.attn.delta_kda_bias {
+            load_param_1d(arch, kb, &format!("{p}.delta_kda_bias"), dev);
         }
 
         load_linear(arch, &mut blk.ffn.up, &format!("{p}.up"), dev);
@@ -724,6 +786,10 @@ fn visit_pytorch_weights(
     if let Some(bb) = &model.backout_beta {
         push_scalar(items, "backout_beta", bb.val());
     }
+    if let Some(head) = &model.ouro_halt {
+        push_f32(items, "ouro_halt.norm.gamma", head.norm.gamma.val());
+        push_linear(items, &head.gate, "ouro_halt.gate");
+    }
     if let Some(le) = &model.loop_embed {
         push_f32(items, "loop_embed", le.val());
     }
@@ -749,6 +815,15 @@ fn visit_pytorch_weights(
         }
         if let Some(dab) = &blk.attn.delta_alpha_bias {
             push_f32(items, &format!("{p}.delta_alpha_bias"), dab.val());
+        }
+        if let Some(kd) = &blk.attn.delta_kda_down {
+            push_linear(items, kd, &format!("{p}.delta_kda_down"));
+        }
+        if let Some(ku) = &blk.attn.delta_kda_up {
+            push_linear(items, ku, &format!("{p}.delta_kda_up"));
+        }
+        if let Some(kb) = &blk.attn.delta_kda_bias {
+            push_f32(items, &format!("{p}.delta_kda_bias"), kb.val());
         }
         push_linear(items, &blk.ffn.up, &format!("{p}.up"));
         push_linear(items, &blk.ffn.down, &format!("{p}.down"));
@@ -932,6 +1007,27 @@ pub fn collect_pytorch_weights(
     visit_pytorch_weights(model, Some(loads), &mut |name, shape, read| {
         items.push((format!("weight:{name}"), shape, KbinPayload::F32(read())));
     });
+    if model.ouro_halt.is_some() {
+        items.push((
+            "meta:adaptive_loop".into(),
+            vec![1],
+            KbinPayload::F32(vec![1.0]),
+        ));
+    }
+    if model.zero_centered_rms {
+        items.push((
+            "meta:zero_centered_rms".to_string(),
+            vec![1],
+            KbinPayload::F32(vec![1.0]),
+        ));
+    }
+    if model.shared_global_kv {
+        items.push((
+            "meta:shared_global_kv".to_string(),
+            vec![1],
+            KbinPayload::F32(vec![1.0]),
+        ));
+    }
     items
 }
 
@@ -985,6 +1081,15 @@ pub fn save_pytorch_weights(
                 result = writer.f32(&format!("weight:{name}"), &shape, &read());
             }
         });
+        if result.is_ok() && model.ouro_halt.is_some() {
+            result = writer.f32("meta:adaptive_loop", &[1], &[1.0]);
+        }
+        if result.is_ok() && model.zero_centered_rms {
+            result = writer.f32("meta:zero_centered_rms", &[1], &[1.0]);
+        }
+        if result.is_ok() && model.shared_global_kv {
+            result = writer.f32("meta:shared_global_kv", &[1], &[1.0]);
+        }
         result
     })
 }
@@ -1665,6 +1770,107 @@ mod tests {
             ]),
         };
         check_snapshot(&reference, "after2:", actual, 2);
+    }
+
+    #[test]
+    fn v5_adaptive_marker_is_strict_before_loading_weights() {
+        let dev = Device::flex();
+        let base = KoraConfig::mini(ArchMode::Full).with_loop_passes(2);
+        let adaptive = base.clone().with_adaptive_loop(true);
+        let mut fixed = KoraModel::new(&base, &dev);
+        let mut model = KoraModel::new(&adaptive, &dev);
+        let mut loads = KoraLoadStates::new(&base, &dev);
+        let plain = snapshot_pytorch_weights(&fixed, &loads);
+        assert!(!plain.tensors.contains_key("meta:adaptive_loop"));
+        let mut arch = snapshot_pytorch_weights(&model, &loads);
+        assert!(
+            load_pytorch_weights_strict(&plain, &mut model, &mut loads, &dev)
+                .unwrap_err()
+                .contains("adaptive_loop")
+        );
+        assert!(
+            load_pytorch_weights_strict(&arch, &mut fixed, &mut loads, &dev)
+                .unwrap_err()
+                .contains("adaptive_loop")
+        );
+        arch.tensors.get_mut("meta:adaptive_loop").unwrap().payload = KbinPayload::F32(vec![0.0]);
+        assert!(load_pytorch_weights_strict(&arch, &mut model, &mut loads, &dev).is_err());
+        arch.tensors.remove("meta:adaptive_loop");
+        assert!(load_pytorch_weights_strict(&arch, &mut fixed, &mut loads, &dev).is_err());
+        assert!(load_pytorch_weights_strict(&arch, &mut model, &mut loads, &dev).is_err());
+    }
+
+    #[test]
+    fn v45_kbin_strict_guards_zero_centered_and_shared_kv_and_kda() {
+        let dev = Device::flex();
+        let cfg_v45 = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2);
+        let cfg_plain = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_loop_passes(2);
+        let cfg_zc_only = cfg_plain.clone().with_zero_centered_rms(true);
+        let cfg_skv_only = cfg_plain.clone().with_shared_global_kv(true);
+        let cfg_scalar_delta = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_hybrid_deltanet(true)
+            .with_loop_passes(2);
+
+        let m_v45 = KoraModel::new(&cfg_v45, &dev);
+        let l_v45 = KoraLoadStates::new(&cfg_v45, &dev);
+        let arch_v45 = snapshot_pytorch_weights(&m_v45, &l_v45);
+        assert!(arch_v45.tensors.contains_key("meta:zero_centered_rms"));
+        assert!(arch_v45.tensors.contains_key("meta:shared_global_kv"));
+
+        let m_plain = KoraModel::new(&cfg_plain, &dev);
+        let l_plain = KoraLoadStates::new(&cfg_plain, &dev);
+        let arch_plain = snapshot_pytorch_weights(&m_plain, &l_plain);
+        assert!(!arch_plain.tensors.contains_key("meta:zero_centered_rms"));
+        assert!(!arch_plain.tensors.contains_key("meta:shared_global_kv"));
+
+        // Matching round-trip succeeds.
+        let mut m_ok = KoraModel::new(&cfg_v45, &dev);
+        let mut l_ok = KoraLoadStates::new(&cfg_v45, &dev);
+        load_pytorch_weights_strict(&arch_v45, &mut m_ok, &mut l_ok, &dev).unwrap();
+
+        // Cross-loading zero_centered or shared_global_kv fails in BOTH directions.
+        let mut m_zc = KoraModel::new(&cfg_zc_only, &dev);
+        let mut l_zc = KoraLoadStates::new(&cfg_zc_only, &dev);
+        let err_missing_zc =
+            load_pytorch_weights_strict(&arch_plain, &mut m_zc, &mut l_zc, &dev).unwrap_err();
+        assert!(
+            err_missing_zc.contains("zero_centered_rms"),
+            "{err_missing_zc}"
+        );
+        let err_extra_skv =
+            load_pytorch_weights_strict(&arch_v45, &mut m_zc, &mut l_zc, &dev).unwrap_err();
+        assert!(
+            err_extra_skv.contains("shared_global_kv"),
+            "{err_extra_skv}"
+        );
+
+        let mut m_skv = KoraModel::new(&cfg_skv_only, &dev);
+        let mut l_skv = KoraLoadStates::new(&cfg_skv_only, &dev);
+        let err_missing_skv =
+            load_pytorch_weights_strict(&arch_plain, &mut m_skv, &mut l_skv, &dev).unwrap_err();
+        assert!(
+            err_missing_skv.contains("shared_global_kv"),
+            "{err_missing_skv}"
+        );
+        let err_extra_zc =
+            load_pytorch_weights_strict(&arch_v45, &mut m_skv, &mut l_skv, &dev).unwrap_err();
+        assert!(err_extra_zc.contains("zero_centered_rms"), "{err_extra_zc}");
+
+        // Loading KDA weights into scalar DeltaNet fails explicitly.
+        let mut m_scalar = KoraModel::new(&cfg_scalar_delta, &dev);
+        let mut l_scalar = KoraLoadStates::new(&cfg_scalar_delta, &dev);
+        let err_kda = load_pytorch_weights_strict(&arch_plain, &mut m_scalar, &mut l_scalar, &dev)
+            .unwrap_err();
+        assert!(err_kda.contains("deltanet_kda"), "{err_kda}");
     }
 }
 

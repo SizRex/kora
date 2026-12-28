@@ -57,6 +57,13 @@ use crate::posttrain::{
 };
 use crate::telemetry::load_step_metrics;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RlvrRewardKind {
+    Math,
+    ToolCall,
+    Auto,
+}
+
 #[derive(Clone, Debug)]
 pub struct PosttrainArgs {
     pub cfg: KoraConfig,
@@ -86,6 +93,10 @@ pub struct PosttrainArgs {
     pub resume: bool,
     /// Keep SFT router biases fixed.
     pub freeze_router: bool,
+    /// Paper 16 RLVR protection: scale LR multiplier on DeltaNet/KDA decay/write gates (`(0, 1]`).
+    pub rlvr_deltanet_lr_scale: f64,
+    /// Stage 4 RLVR verifier selection (`math` | `tool-call` | `auto`).
+    pub reward_kind: RlvrRewardKind,
     pub group_size: usize,
     pub grpo: DrGrpoConfig,
 }
@@ -118,6 +129,8 @@ impl PosttrainArgs {
             max_anchors: 128,
             resume: false,
             freeze_router: false,
+            rlvr_deltanet_lr_scale: 1.0,
+            reward_kind: RlvrRewardKind::Math,
             group_size: 4,
             grpo: DrGrpoConfig {
                 max_completion_tokens,
@@ -1528,9 +1541,74 @@ fn online_features(
     let mut anchors = Vec::new();
     let mut stacked = None;
     let mut values = Vec::new();
-    let mut routes = Vec::with_capacity(loads.moe.len());
+    let mut routes = Vec::new();
     let expert_ids =
         Tensor::<1, Int>::arange(0..model.experts as i64, &dev).reshape([1, model.experts]);
+    let loop_start = model.layers.len() / 4;
+    let loop_end = model.layers.len().saturating_sub(loop_start);
+    let mut moe_layer_slot: Vec<Option<usize>> = vec![None; model.layers.len()];
+    let mut va_len_at_layer: Vec<usize> = vec![0; model.layers.len()];
+    let mut shared_kv_banks: std::collections::HashMap<usize, (Tensor<4>, Tensor<4>)> =
+        std::collections::HashMap::new();
+    let mut moe_idx = 0usize;
+
+    let run_block_with_route = |block: &crate::model::KoraBlock,
+                                s0: Tensor<3>,
+                                s1: Tensor<3>,
+                                va_slice: &[Tensor<4>],
+                                route: Option<&crate::layers::DepthRoute>,
+                                moe_slot: Option<usize>,
+                                shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+                                routes: &mut Vec<Tensor<2, Int>>|
+     -> (
+        Tensor<3>,
+        Tensor<3>,
+        Tensor<4>,
+        Option<(Tensor<4>, Tensor<4>)>,
+    ) {
+        let hc = block.hc0.as_ref().unwrap();
+        let (read, ctrl) = hc.read(&s0, &s1);
+        let pre_h = crate::layers::rms_norm_3d_zc(&block.pre, read, block.zero_centered_rms);
+        let z = block.canon0.as_ref().unwrap().forward(pre_h, layout);
+        let (att, value, produced_kv) = block.attn.forward_with_shared(
+            z,
+            layout,
+            va_slice,
+            route,
+            crate::config::AmpPrecision::F32,
+            shared_kv,
+        );
+        let (s0, s1) = hc.write(s0, s1, ctrl, att);
+        let hc = block.hc1.as_ref().unwrap();
+        let (read, ctrl) = hc.read(&s0, &s1);
+        let post = block.post_norm(read);
+        let z = block.canon1.as_ref().unwrap().forward(post, layout);
+        let mut delta = block.ffn.forward(z.clone(), false);
+        if let (Some(experts), Some(slot)) = (&block.experts, moe_slot) {
+            let load = &loads.moe[slot];
+            let e = experts.n_experts;
+            let rows = z
+                .clone()
+                .detach()
+                .reshape([layout.batch * layout.seq_len, d]);
+            let mut ranked =
+                experts.router.forward_2d(rows, false).detach() + load.bias.clone().reshape([1, e]);
+            let mut picks = Vec::with_capacity(experts.top_k);
+            for r in 0..experts.top_k {
+                let pick = ranked.clone().argmax(1);
+                if r + 1 < experts.top_k {
+                    ranked =
+                        ranked.mask_fill(expert_ids.clone().equal(pick.clone()), f32::NEG_INFINITY);
+                }
+                picks.push(pick);
+            }
+            routes.push(Tensor::cat(picks, 1));
+            delta = delta + experts.forward(z, load, layout, false).0;
+        }
+        let (s0, s1) = hc.write(s0, s1, ctrl, delta);
+        (s0, s1, value, produced_kv)
+    };
+
     for (i, block) in model.layers.iter().enumerate() {
         let before = s0.clone() * 0.6 + s1.clone() * 0.4;
         let mut h = before.clone();
@@ -1596,49 +1674,66 @@ fn online_features(
             s1 = s1 + diff;
         }
 
-        let hc = block.hc0.as_ref().unwrap();
-        let (read, ctrl) = hc.read(&s0, &s1);
-        let z = block
-            .canon0
-            .as_ref()
-            .unwrap()
-            .forward(block.pre.forward(read), layout);
-        let (att, value) = block.attn.forward(z, layout, &values, route, false);
-        (s0, s1) = hc.write(s0, s1, ctrl, att);
+        let slot = if block.experts.is_some() {
+            let s = moe_idx;
+            moe_layer_slot[i] = Some(s);
+            moe_idx += 1;
+            Some(s)
+        } else {
+            None
+        };
+        va_len_at_layer[i] = values.len();
+        let kv_owner = model.global_kv_owner(i);
+        let donor_kv = kv_owner
+            .filter(|&owner| owner != i)
+            .and_then(|owner| shared_kv_banks.get(&owner));
+        let (ns0, ns1, value, produced_kv) =
+            run_block_with_route(block, s0, s1, &values, route, slot, donor_kv, &mut routes);
+        if let (Some(owner), Some(kv_pair)) = (kv_owner, produced_kv)
+            && owner == i
+        {
+            shared_kv_banks.insert(owner, kv_pair);
+        }
+        s0 = ns0;
+        s1 = ns1;
         if i == 0 || (model.vstack && anchor && values.len() < 3) {
             values.push(value);
         }
-        let hc = block.hc1.as_ref().unwrap();
-        let (read, ctrl) = hc.read(&s0, &s1);
-        let trained = block.post.gamma.dims()[0];
-        let post = if trained == d {
-            block.post.forward(read)
-        } else {
-            let gamma = Tensor::cat(
-                vec![block.post.gamma.val(), Tensor::ones([d - trained], &dev)],
-                0,
-            );
-            rms_norm_unit_3d(read) * gamma.reshape([1, 1, d])
-        };
-        let z = block.canon1.as_ref().unwrap().forward(post, layout);
-        let mut delta = block.ffn.forward(z.clone(), false);
-        if let Some(experts) = &block.experts {
-            let load = &loads.moe[routes.len()];
-            let e = experts.n_experts;
-            let rows = z
-                .clone()
-                .detach()
-                .reshape([layout.batch * layout.seq_len, d]);
-            let ranked =
-                experts.router.forward_2d(rows, false).detach() + load.bias.clone().reshape([1, e]);
-            let first = ranked.clone().argmax(1);
-            let second = ranked
-                .mask_fill(expert_ids.clone().equal(first.clone()), f32::NEG_INFINITY)
-                .argmax(1);
-            routes.push(Tensor::cat(vec![first, second], 1));
-            delta = delta + experts.forward(z, load, layout, false).0;
+        if let Some(le) = &model.loop_embed
+            && loop_end > loop_start
+            && i + 1 == loop_end
+        {
+            let extra_passes = model.loop_passes.saturating_sub(1).max(1);
+            for pass in 1..=extra_passes {
+                let cue = (le.val() * (pass as f32)).reshape([1, 1, d]);
+                s0 = s0 + cue.clone();
+                s1 = s1 + cue;
+                for (j, &slot_opt) in moe_layer_slot
+                    .iter()
+                    .enumerate()
+                    .take(loop_end)
+                    .skip(loop_start)
+                {
+                    let va_slice = &values[..va_len_at_layer[j]];
+                    let dr2 = j.checked_sub(1).map(|k| &model.depth[k]);
+                    let loop_donor = model
+                        .global_kv_owner(j)
+                        .and_then(|owner| shared_kv_banks.get(&owner));
+                    let (ns0, ns1, _, _) = run_block_with_route(
+                        &model.layers[j],
+                        s0,
+                        s1,
+                        va_slice,
+                        dr2,
+                        slot_opt,
+                        loop_donor,
+                        &mut routes,
+                    );
+                    s0 = ns0;
+                    s1 = ns1;
+                }
+            }
         }
-        (s0, s1) = hc.write(s0, s1, ctrl, delta);
     }
     let beta = model
         .backout_beta
@@ -1653,7 +1748,10 @@ fn online_features(
         let back = a.clone() * weight(0) + b.clone() * weight(1) + c.clone() * weight(2);
         h = h - rho * back;
     }
-    (model.final_norm.forward(h), Some(Tensor::cat(routes, 1)))
+    (
+        crate::layers::rms_norm_3d_zc(&model.final_norm, h, model.zero_centered_rms),
+        Some(Tensor::cat(routes, 1)),
+    )
 }
 
 /// Read scores and the number of changed expert IDs in a single synchronization.
@@ -2001,8 +2099,36 @@ impl Replay {
     }
 }
 
+struct AutoReward;
+
+impl RewardFn for AutoReward {
+    fn validate_gold(&self, gold: &str) -> Result<(), String> {
+        let trimmed = gold.trim();
+        if trimmed == "NO_TOOL" || trimmed.starts_with('[') || trimmed.starts_with('{') {
+            crate::tool_calling::ToolCallReward.validate_gold(gold)
+        } else {
+            MathReward.validate_gold(gold)
+        }
+    }
+
+    fn reward(&self, completion: &str, gold: &str) -> f32 {
+        let trimmed = gold.trim();
+        if trimmed == "NO_TOOL" || trimmed.starts_with('[') || trimmed.starts_with('{') {
+            crate::tool_calling::ToolCallReward.reward(completion, gold)
+        } else {
+            MathReward.reward(completion, gold)
+        }
+    }
+}
+
 pub fn run_train_rlvr(base: Device, args: PosttrainArgs) -> Result<PosttrainReport, String> {
-    run_train_rlvr_with_reward(base, args, &MathReward)
+    match args.reward_kind {
+        RlvrRewardKind::Math => run_train_rlvr_with_reward(base, args, &MathReward),
+        RlvrRewardKind::ToolCall => {
+            run_train_rlvr_with_reward(base, args, &crate::tool_calling::ToolCallReward)
+        }
+        RlvrRewardKind::Auto => run_train_rlvr_with_reward(base, args, &AutoReward),
+    }
 }
 
 pub fn run_train_rlvr_with_reward(
@@ -2018,6 +2144,8 @@ pub fn run_train_rlvr_with_reward(
         || !(0.0 < grpo.clip_high && grpo.clip_high < 1.0)
         || grpo.kl_beta < 0.0
         || !grpo.kl_beta.is_finite()
+        || !args.rlvr_deltanet_lr_scale.is_finite()
+        || !(0.0..=1.0).contains(&args.rlvr_deltanet_lr_scale)
     {
         return Err("invalid Dr.GRPO options (resume applies only to SFT)".into());
     }
@@ -2030,6 +2158,12 @@ pub fn run_train_rlvr_with_reward(
     let mut schedule = KoraSchedule::new(args.steps, args.cfg.context, false);
     schedule.adam_peak = peak;
     let mut optim = Optim510M::new_posttrain(&model, &args.cfg, schedule, 0.01, &dev);
+    if args.rlvr_deltanet_lr_scale < 1.0 {
+        let scaled = optim.scale_deltanet_gate_lr(args.rlvr_deltanet_lr_scale);
+        if scaled == 0 {
+            return Err("--rlvr-deltanet-lr-scale requires a Hybrid/KDA DeltaNet model".into());
+        }
+    }
     let mut rng = Sampler::new(args.seed);
     let mut report = PosttrainReport::default();
     let mut reward_sum = 0.0;
@@ -2208,6 +2342,12 @@ pub fn run_posttrain_cli(
     let mut max_tokens = None;
     let mut export_mode = None;
     let mut vstack = false;
+    let mut hybrid_deltanet = false;
+    let mut deltanet_kda = false;
+    let mut shared_global_kv = false;
+    let mut zero_centered_rms = false;
+    let mut no_sembank = false;
+    let mut loop_passes = 1usize;
     let mut it = flags.iter();
     while let Some(flag) = it.next() {
         let mut next = || it.next().ok_or_else(|| format!("missing value for {flag}"));
@@ -2227,6 +2367,34 @@ pub fn run_posttrain_cli(
                 }
             }
             "--vstack" => vstack = true,
+            "--hybrid-deltanet" => hybrid_deltanet = true,
+            "--deltanet-kda" => {
+                deltanet_kda = true;
+                hybrid_deltanet = true;
+            }
+            "--shared-global-kv" => {
+                shared_global_kv = true;
+                hybrid_deltanet = true;
+            }
+            "--zero-centered-rms" => zero_centered_rms = true,
+            "--no-sembank" | "--lean-v5" => no_sembank = true,
+            "--loop-core" => loop_passes = loop_passes.max(2),
+            "--loop-passes" => loop_passes = value!(),
+            "--rlvr-deltanet-lr-scale" if command == "train-rlvr" => {
+                args.rlvr_deltanet_lr_scale = value!()
+            }
+            "--reward" if command == "train-rlvr" => {
+                args.reward_kind = match next()?.as_str() {
+                    "math" => RlvrRewardKind::Math,
+                    "tool" | "tool-call" | "tool_call" => RlvrRewardKind::ToolCall,
+                    "auto" => RlvrRewardKind::Auto,
+                    other => {
+                        return Err(format!(
+                            "unknown --reward {other} (use math | tool-call | auto)"
+                        ));
+                    }
+                };
+            }
             "--context" | "--seq" => context = Some(value!()),
             "--checkpoint" | "--resume-ckpt" => args.checkpoint = next()?.into(),
             "--data" | "--jsonl" => args.data = next()?.into(),
@@ -2291,6 +2459,24 @@ pub fn run_posttrain_cli(
         args.export_kora2_mode = mode;
     }
     args.cfg = args.cfg.with_vstack(vstack);
+    if hybrid_deltanet {
+        args.cfg = args.cfg.with_hybrid_deltanet(true);
+    }
+    if deltanet_kda {
+        args.cfg = args.cfg.with_deltanet_kda(true);
+    }
+    if shared_global_kv {
+        args.cfg = args.cfg.with_shared_global_kv(true);
+    }
+    if zero_centered_rms {
+        args.cfg = args.cfg.with_zero_centered_rms(true);
+    }
+    if no_sembank {
+        args.cfg = args.cfg.with_no_sembank(true);
+    }
+    if loop_passes > 1 {
+        args.cfg = args.cfg.with_loop_passes(loop_passes);
+    }
     args.cfg.context = context.unwrap_or(args.cfg.context);
     args.grpo.max_completion_tokens = max_tokens.unwrap_or(256.min(args.cfg.context / 2));
     match command {
@@ -3419,6 +3605,175 @@ mod tests {
         group[0].behavior[1] += 0.01;
         let err = replay.checked_behavior(&group, &current).unwrap_err();
         assert!(err.contains("replay mismatch"));
+    }
+
+    #[test]
+    fn online_features_and_replay_match_hybrid_loop2_and_loop3() {
+        let dev = Device::flex();
+        for passes in [2usize, 3] {
+            dev.seed(4829);
+            let cfg = KoraConfig::mini(ArchMode::Full)
+                .with_vstack(true)
+                .with_hybrid_deltanet(true)
+                .with_loop_passes(passes);
+            let model = KoraModel::new(&cfg, &dev);
+            let loads = KoraLoadStates::new(&cfg, &dev);
+            let rope = RopeTable::new(&cfg);
+            let prompt = [
+                SPECIAL_BOS,
+                SPECIAL_USER,
+                12,
+                14,
+                12,
+                14,
+                SPECIAL_END,
+                SPECIAL_ASSISTANT,
+            ];
+            let mut group = [Rollout {
+                ids: vec![14, 12],
+                behavior: vec![0.0, 0.0],
+                routes: None,
+                reward: 1.0,
+            }];
+            let replay = Replay::new(&prompt, &group, &cfg, &rope, &dev);
+            let inputs = token_tensor(&replay.x, 1, &dev);
+            let reference = model
+                .forward_features(
+                    inputs.clone(),
+                    &replay.layout,
+                    &loads,
+                    None,
+                    0.0,
+                    false,
+                    false,
+                )
+                .0;
+            let (h, routes) = online_features(&model, inputs, &replay.layout, &loads);
+            assert_eq!(
+                h.into_data(),
+                reference.into_data(),
+                "online_features must match forward_features bit-for-bit at loop_passes={passes}"
+            );
+            let routes = routes.unwrap();
+            // Mini layers=5 -> loop_start=1, loop_end=4 -> layers 2,3 are MoE in loop core.
+            let loop_moe = (cfg.layers / 4..(cfg.layers - cfg.layers / 4))
+                .filter(|&i| model.layers[i].experts.is_some())
+                .count();
+            let expected_cols = cfg.top_k * (loads.moe.len() + (passes - 1) * loop_moe);
+            assert_eq!(routes.dims(), [prompt.len() + 1, expected_cols]);
+
+            let scores = replay.score(&model, None, &loads, 2, false);
+            group[0].behavior = scores
+                .current
+                .clone()
+                .into_data()
+                .try_to_vec::<f32>()
+                .unwrap();
+            group[0].routes = Some(routes.clone());
+            replay.checked_behavior(&group, &scores).unwrap();
+
+            // Mutate a route strictly inside the repeated pass columns and verify rejection.
+            let last_col = expected_cols - 1;
+            let orig = routes
+                .clone()
+                .slice([0..1, last_col..expected_cols])
+                .into_scalar::<i32>();
+            let flipped = (orig + 1) % (cfg.experts as i32);
+            group[0].routes = Some(routes.slice_assign(
+                [0..1, last_col..expected_cols],
+                Tensor::from_data([[flipped]], &dev),
+            ));
+            let err = replay.checked_behavior(&group, &scores).unwrap_err();
+            assert!(
+                err.contains("1 MoE expert IDs changed"),
+                "must detect pass-{passes} route flip, got: {err}"
+            );
+        }
+
+        // Verify v4.5 KDA + SharedGlobalKV + ZeroCenteredRMS + Loop2 online_features parity
+        // and Optim510M::scale_deltanet_gate_lr parameter coverage.
+        dev.seed(4829);
+        let v45_cfg = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2);
+        let v45_model = KoraModel::new(&v45_cfg, &dev);
+        let v45_loads = KoraLoadStates::new(&v45_cfg, &dev);
+        let rope = RopeTable::new(&v45_cfg);
+        let prompt = [
+            SPECIAL_BOS,
+            SPECIAL_USER,
+            12,
+            14,
+            12,
+            14,
+            SPECIAL_END,
+            SPECIAL_ASSISTANT,
+        ];
+        let group = [Rollout {
+            ids: vec![14, 12],
+            behavior: vec![0.0, 0.0],
+            routes: None,
+            reward: 1.0,
+        }];
+        let replay = Replay::new(&prompt, &group, &v45_cfg, &rope, &dev);
+        let inputs = token_tensor(&replay.x, 1, &dev);
+        let reference = v45_model
+            .forward_features(
+                inputs.clone(),
+                &replay.layout,
+                &v45_loads,
+                None,
+                0.0,
+                false,
+                false,
+            )
+            .0;
+        let (h, routes) = online_features(&v45_model, inputs, &replay.layout, &v45_loads);
+        assert_eq!(h.into_data(), reference.into_data());
+        assert!(routes.is_some());
+
+        let mut sched = KoraSchedule::new(4, v45_cfg.context, false);
+        sched.adam_peak = 3e-6;
+        let mut opt = Optim510M::new_posttrain(&v45_model, &v45_cfg, sched, 0.01, &dev);
+        // Mini L=5 has 3 DeltaNet layers (0, 1, 2); each KDA layer has 4 gate params (down, up, bias, beta) = 12.
+        assert_eq!(opt.scale_deltanet_gate_lr(0.25), 12);
+    }
+
+    #[test]
+    fn rlvr_tool_call_and_auto_reward_run_drgrpo_step() {
+        let dev = Device::flex();
+        let dir = scratch_dir();
+        let mut cfg = KoraConfig::mini(ArchMode::Full);
+        cfg.context = 192;
+        let model = KoraModel::new(&cfg, &dev);
+        let loads = KoraLoadStates::new(&cfg, &dev);
+        let base = dir.0.join("base.kbin");
+        let out = dir.0.join("rlvr_tools.kbin");
+        let data = dir.0.join("tools_rlvr.jsonl");
+        save_pytorch_weights(&model, &loads, &base).unwrap();
+        fs::write(
+            &data,
+            concat!(
+                r#"{"kind":"tool_call","prompt":"sum 2 3","answer":"[{\"name\":\"add\",\"arguments\":{\"a\":2,\"b\":3}}]","responses":["<tool_call>[{\"name\":\"add\",\"arguments\":{\"a\":2,\"b\":3}}]</tool_call>","wrong"]}"#,
+                "\n",
+                r#"{"kind":"tool_call","prompt":"hi","answer":"NO_TOOL","responses":["hello there","<tool_call>[{\"name\":\"add\",\"arguments\":{}}]</tool_call>"]}"#,
+                "\n",
+            ),
+        )
+        .unwrap();
+        let mut args = PosttrainArgs::new(cfg, &base, &data, &out);
+        args.steps = 2;
+        args.group_size = 2;
+        args.grpo.max_completion_tokens = 96;
+        args.reward_kind = RlvrRewardKind::Auto;
+        let rep = run_train_rlvr(dev, args).unwrap();
+        assert_eq!(rep.updates, 2);
+        let mean_r = rep.mean_reward.expect("expected mean_reward");
+        assert!(mean_r > 0.0 && mean_r <= 1.0);
+        assert!(out.is_file());
     }
 
     #[test]

@@ -3586,8 +3586,8 @@ def inspect_svg(name, theme, source):
         "kora_v40_hybrid_loop_architecture": ("×2 loop", "Canon -> 3:1 Gated DeltaNet",
                                               "BOS resets S_t = 0", "−57.5% Loop · −74.4% Hybrid",
                                               "12 CubeCL kernels", "Top-2 MoE"),
-        "kora_v40_burn_benchmarks": ("1.2595 BPB", "−0.0105 BPB", "97.6K tok/s",
-                                     "20.5K tok/s", "12/12 wins", "6.72×"),
+        "kora_v40_burn_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "97.6K tok/s",
+                                     "21.9K tok/s", "10/10 wins", "6.72×"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):

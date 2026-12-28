@@ -206,6 +206,16 @@ impl RoutedExperts {
                 routes.inverse.clone(),
                 op,
             );
+            // The unbounded F16 path squares a quarter-scale activation.
+            // Keep the batched down projection and concatenation in operand
+            // precision and undo the prescale only in the FP32 combine.
+            let (scale, clamp_max, out_scale) = if self.bounded_relu2 {
+                (1.0f32, 16.0f32, 1.0f32)
+            } else if amp == AmpPrecision::F16 {
+                (0.25f32, 0.0f32, 16.0f32)
+            } else {
+                (1.0f32, 0.0f32, 1.0f32)
+            };
             let mut chunks = Vec::with_capacity(tiles.div_ceil(batch));
             for start in (0..tiles).step_by(batch) {
                 let end = (start + batch).min(tiles);
@@ -225,21 +235,9 @@ impl RoutedExperts {
                 let down_sel =
                     crate::kernels_moe::moe_select_weight_cube(down.clone(), experts, op);
                 let values = if amp != AmpPrecision::F32 {
-                    let (scale, clamp_max, out_scale) = if self.bounded_relu2 {
-                        (1.0f32, 16.0f32, 1.0f32)
-                    } else if amp == AmpPrecision::F16 {
-                        (0.25f32, 0.0f32, 16.0f32)
-                    } else {
-                        (1.0f32, 0.0f32, 1.0f32)
-                    };
                     let h_amp = x.matmul(up_sel);
                     let act_amp = crate::kernels::relu2_amp_cube(h_amp, scale, clamp_max);
-                    let y = act_amp.matmul(down_sel).cast(FloatDType::F32);
-                    if out_scale != 1.0f32 {
-                        y * out_scale
-                    } else {
-                        y
-                    }
+                    act_amp.matmul(down_sel)
                 } else if self.bounded_relu2 {
                     let h = x.matmul(up_sel);
                     let u = relu(h).clamp_max(16.0);
@@ -255,11 +253,12 @@ impl RoutedExperts {
             } else {
                 Tensor::cat(chunks, 0)
             };
-            let routed = crate::kernels_moe_dispatch::moe_combine_cube(
+            let routed = crate::kernels_moe_dispatch::moe_combine_scaled_topk_cube(
                 packed_vals,
                 routes.inverse,
                 probs,
                 route_scale,
+                out_scale,
             );
             return (routed.reshape([b, t, d]), counts);
         }

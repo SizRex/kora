@@ -62,19 +62,17 @@ fn parse_preset(s: &str) -> Preset {
         "mini" => Preset::Mini,
         "arena25m" | "25m" => Preset::Arena25M,
         "arena25m-v4" | "25m-v4" => Preset::Arena25MV4,
+        "kora150m" | "150m" => Preset::Kora150M,
         "flagship510m" | "510m" => Preset::Flagship510M,
         "flagship510m-v4" | "510m-v4" => Preset::Flagship510MV4,
         other => panic!(
-            "unknown --preset {other} (use mini | arena25m | arena25m-v4 | flagship510m | flagship510m-v4)"
+            "unknown --preset {other} (use mini | arena25m | arena25m-v4 | kora150m | flagship510m | flagship510m-v4)"
         ),
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn preset_config(
-    preset: Preset,
-    arch: ArchMode,
-    seq_len: usize,
+#[derive(Default)]
+struct ArchFlags {
     vstack: bool,
     mhc_ortho: bool,
     bounded_relu2: bool,
@@ -82,35 +80,136 @@ fn preset_config(
     hybrid_deltanet: bool,
     loop_core: bool,
     loop_passes: usize,
-) -> KoraConfig {
-    let mut cfg = match preset {
-        Preset::Mini => KoraConfig::mini(arch),
-        Preset::Arena25M => KoraConfig::arena_25m(arch, seq_len),
-        Preset::Arena25MV4 => KoraConfig::arena_25m_v4(arch, seq_len),
-        Preset::Flagship510M => KoraConfig::flagship_510m(arch, seq_len),
-        Preset::Flagship510MV4 => KoraConfig::flagship_510m_v4(arch, seq_len),
-    };
-    if vstack {
-        cfg = cfg.with_vstack(true);
+    deltanet_kda: bool,
+    shared_global_kv: bool,
+    zero_centered_rms: bool,
+    no_e2: bool,
+    no_sembank: bool,
+    lean_isoparam: bool,
+    adaptive_loop: bool,
+    adaptive_prior_beta: Option<f32>,
+    adaptive_prior_tau: Option<f32>,
+    adaptive_exit_threshold: Option<f32>,
+}
+
+impl ArchFlags {
+    fn try_parse(&mut self, flag: &str, args: &[String], idx: &mut usize) -> bool {
+        match flag {
+            "--vstack" => self.vstack = true,
+            "--mhc-ortho" => self.mhc_ortho = true,
+            "--bounded-relu2" => self.bounded_relu2 = true,
+            "--fine-moe-top4" => self.fine_moe_top4 = true,
+            "--hybrid-deltanet" => self.hybrid_deltanet = true,
+            "--loop-core" => {
+                self.loop_core = true;
+                self.loop_passes = self.loop_passes.max(2);
+            }
+            "--loop-passes" => {
+                *idx += 1;
+                let p: usize = args
+                    .get(*idx)
+                    .expect("missing value for --loop-passes")
+                    .parse()
+                    .expect("--loop-passes usize");
+                self.loop_passes = p;
+                self.loop_core = p > 1;
+            }
+            "--deltanet-kda" => {
+                self.deltanet_kda = true;
+                self.hybrid_deltanet = true;
+            }
+            "--shared-global-kv" => {
+                self.shared_global_kv = true;
+                self.hybrid_deltanet = true;
+            }
+            "--zero-centered-rms" => self.zero_centered_rms = true,
+            "--no-e2" => self.no_e2 = true,
+            "--lean-v5-isoparam" => self.lean_isoparam = true,
+            "--adaptive-loop" => self.adaptive_loop = true,
+            "--adaptive-prior-beta" | "--adaptive-prior-tau" | "--adaptive-exit-threshold" => {
+                *idx += 1;
+                let value = args
+                    .get(*idx)
+                    .unwrap_or_else(|| panic!("missing {flag}"))
+                    .parse()
+                    .unwrap_or_else(|_| panic!("invalid {flag}"));
+                match flag {
+                    "--adaptive-prior-beta" => self.adaptive_prior_beta = Some(value),
+                    "--adaptive-prior-tau" => self.adaptive_prior_tau = Some(value),
+                    _ => self.adaptive_exit_threshold = Some(value),
+                }
+            }
+            "--no-sembank" | "--lean-v5" => {
+                self.no_sembank = true;
+                self.no_e2 = true;
+            }
+            _ => return false,
+        }
+        true
     }
-    if mhc_ortho {
-        cfg = cfg.with_mhc_ortho(true);
+
+    fn build(&self, preset: Preset, arch: ArchMode, seq_len: usize) -> KoraConfig {
+        let mut cfg = match preset {
+            Preset::Mini => KoraConfig::mini(arch),
+            Preset::Arena25M => KoraConfig::arena_25m(arch, seq_len),
+            Preset::Arena25MV4 => KoraConfig::arena_25m_v4(arch, seq_len),
+            Preset::Kora150M => KoraConfig::kora_150m(arch, seq_len),
+            Preset::Flagship510M => KoraConfig::flagship_510m(arch, seq_len),
+            Preset::Flagship510MV4 => KoraConfig::flagship_510m_v4(arch, seq_len),
+        };
+        if self.vstack {
+            cfg = cfg.with_vstack(true);
+        }
+        if self.mhc_ortho {
+            cfg = cfg.with_mhc_ortho(true);
+        }
+        if self.bounded_relu2 {
+            cfg = cfg.with_bounded_relu2(true);
+        }
+        if self.fine_moe_top4 {
+            cfg = cfg.with_fine_moe_top4();
+        }
+        if self.hybrid_deltanet {
+            cfg = cfg.with_hybrid_deltanet(true);
+        }
+        if self.loop_passes > 1 {
+            cfg = cfg.with_loop_passes(self.loop_passes);
+        } else if self.loop_core {
+            cfg = cfg.with_loop_core(true);
+        }
+        if self.deltanet_kda {
+            cfg = cfg.with_deltanet_kda(true);
+        }
+        if self.shared_global_kv {
+            cfg = cfg.with_shared_global_kv(true);
+        }
+        if self.zero_centered_rms {
+            cfg = cfg.with_zero_centered_rms(true);
+        }
+        if self.no_sembank {
+            cfg = cfg.with_no_sembank(true);
+        } else if self.no_e2 {
+            cfg = cfg.with_no_e2();
+        }
+        cfg = cfg
+            .with_lean_isoparam(self.lean_isoparam)
+            .with_adaptive_loop(self.adaptive_loop);
+        cfg.adaptive_prior_beta = self.adaptive_prior_beta.unwrap_or(cfg.adaptive_prior_beta);
+        cfg.adaptive_prior_tau = self.adaptive_prior_tau.unwrap_or(cfg.adaptive_prior_tau);
+        cfg.adaptive_exit_threshold = self
+            .adaptive_exit_threshold
+            .unwrap_or(cfg.adaptive_exit_threshold);
+        cfg.validate();
+        cfg
     }
-    if bounded_relu2 {
-        cfg = cfg.with_bounded_relu2(true);
+}
+
+fn default_seq(preset: Preset, legacy: usize) -> usize {
+    if preset == Preset::Kora150M {
+        4096
+    } else {
+        legacy
     }
-    if fine_moe_top4 {
-        cfg = cfg.with_fine_moe_top4();
-    }
-    if hybrid_deltanet {
-        cfg = cfg.with_hybrid_deltanet(true);
-    }
-    if loop_passes > 1 {
-        cfg = cfg.with_loop_passes(loop_passes);
-    } else if loop_core {
-        cfg = cfg.with_loop_core(true);
-    }
-    cfg
 }
 
 fn parse_arch(s: &str) -> ArchMode {
@@ -407,14 +506,8 @@ fn load_engine_from_flags(
     let mut dev_choice = DeviceChoice::Flex;
     let mut preset = Preset::Arena25M;
     let mut arch = ArchMode::Full;
-    let mut vstack = false;
-    let mut mhc_ortho = false;
-    let mut bounded_relu2 = false;
-    let mut fine_moe_top4 = false;
-    let mut hybrid_deltanet = false;
-    let mut loop_core = false;
-    let mut loop_passes = 1usize;
-    let mut seq_len = 1024usize;
+    let mut aflags = ArchFlags::default();
+    let mut seq_len = None;
     let mut amp_f16 = false;
     let mut precision: Option<AmpPrecision> = None;
     let mut precision_auto = false;
@@ -429,6 +522,10 @@ fn load_engine_from_flags(
     let mut i = 0usize;
     while i < flags.len() {
         let flag = flags[i].as_str();
+        if aflags.try_parse(flag, flags, &mut i) {
+            i += 1;
+            continue;
+        }
         let next = |idx: &mut usize, name: &str| -> String {
             *idx += 1;
             flags
@@ -440,22 +537,7 @@ fn load_engine_from_flags(
             "--device" => dev_choice = parse_device(&next(&mut i, "--device")),
             "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
             "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
-            "--vstack" => vstack = true,
-            "--mhc-ortho" => mhc_ortho = true,
-            "--bounded-relu2" => bounded_relu2 = true,
-            "--fine-moe-top4" => fine_moe_top4 = true,
-            "--hybrid-deltanet" => hybrid_deltanet = true,
-            "--loop-core" => {
-                loop_core = true;
-                loop_passes = loop_passes.max(2);
-            }
-            "--loop-passes" => {
-                loop_passes = next(&mut i, "--loop-passes")
-                    .parse()
-                    .expect("--loop-passes usize");
-                loop_core = loop_passes > 1;
-            }
-            "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq usize"),
+            "--seq" => seq_len = Some(next(&mut i, "--seq").parse::<usize>().expect("--seq usize")),
             "--amp" => {
                 amp_f16 = true;
                 precision = None;
@@ -498,18 +580,18 @@ fn load_engine_from_flags(
         }
         i += 1;
     }
-    let cfg = preset_config(
+    let mut cfg = aflags.build(
         preset,
         arch,
-        seq_len,
-        vstack,
-        mhc_ortho,
-        bounded_relu2,
-        fine_moe_top4,
-        hybrid_deltanet,
-        loop_core,
-        loop_passes,
+        seq_len.unwrap_or_else(|| default_seq(preset, 1024)),
     );
+    if preset == Preset::Mini
+        && (cfg.adaptive_loop || cfg.lean_isoparam)
+        && let Some(n) = seq_len
+    {
+        cfg.context = n;
+        cfg.validate();
+    }
     let tokenizer = if let Some(ref tp) = tok_path {
         BpeTokenizer::from_file(tp).expect("failed loading tokenizer")
     } else if preset == Preset::Mini {
@@ -518,7 +600,7 @@ fn load_engine_from_flags(
         BpeTokenizer::from_file(default_cache_dir().join("tokenizer.json"))
             .expect("failed loading default Arena tokenizer.json")
     } else {
-        panic!("flagship510m requires an explicit --tokenizer FILE.json");
+        panic!("native 32K presets require an explicit --tokenizer FILE.json");
     };
     let chat_capable = CHATML_CONTROLS
         .iter()
@@ -591,6 +673,131 @@ fn load_engine_from_flags(
     )
 }
 
+/// The legacy generator owns its own preset parser. New architectures share
+/// the chat/server loader so checkpoint geometry and exit settings agree.
+fn run_v5_generate(flags: &[String]) -> Result<(), String> {
+    let mut sampling = GenerateConfig::default();
+    let mut prompt = "";
+    let mut chat = false;
+    let mut show_specials = false;
+    let mut engine_args = Vec::new();
+    let mut preset_name = "mini";
+    let mut has_checkpoint = false;
+    let mut context = None;
+    let mut it = flags.iter();
+    while let Some(flag) = it.next() {
+        let mut next = || it.next().ok_or_else(|| format!("missing value for {flag}"));
+        macro_rules! value {
+            () => {
+                next()?.parse().map_err(|_| format!("invalid {flag}"))?
+            };
+        }
+        match flag.as_str() {
+            "--preset" => preset_name = next()?,
+            "--checkpoint" | "--ckpt" | "--resume-ckpt" => {
+                has_checkpoint = true;
+                engine_args.extend(["--ckpt".into(), next()?.clone()]);
+            }
+            "--context" | "--seq" => context = Some(value!()),
+            "--prompt" => prompt = next()?,
+            "--max-new-tokens" | "--max-tokens" => sampling.max_new_tokens = value!(),
+            "--temperature" => sampling.temperature = value!(),
+            "--top-k" => sampling.top_k = value!(),
+            "--top-p" => sampling.top_p = value!(),
+            "--seed" => sampling.seed = value!(),
+            "--stop-id" => sampling.stop_ids.push(value!()),
+            "--greedy" => sampling.temperature = 0.0,
+            "--chat" => chat = true,
+            "--show-specials" => show_specials = true,
+            "--device"
+            | "--tokenizer"
+            | "--precision"
+            | "--loop-passes"
+            | "--adaptive-prior-beta"
+            | "--adaptive-prior-tau"
+            | "--adaptive-exit-threshold" => {
+                engine_args.extend([flag.clone(), next()?.clone()]);
+            }
+            _ => engine_args.push(flag.clone()),
+        }
+    }
+    if !has_checkpoint {
+        return Err("generate requires --checkpoint FILE.kbin".into());
+    }
+    let preset = parse_preset(preset_name);
+    let seq: usize = context.unwrap_or(if preset.is_32k() {
+        4096
+    } else if preset.is_arena() {
+        1024
+    } else {
+        128
+    });
+    engine_args.extend([
+        "--preset".into(),
+        preset_name.into(),
+        "--seq".into(),
+        seq.to_string(),
+    ]);
+    let (engine, ..) = load_engine_from_flags(&engine_args, false);
+    let KoraBurnEngine {
+        cfg,
+        model,
+        loads,
+        rope,
+        tokenizer,
+        chat_capable,
+        device,
+        precision,
+        use_kv_cache,
+        ..
+    } = engine;
+    if !sampling.temperature.is_finite()
+        || sampling.temperature < 0.0
+        || !(0.0..=1.0).contains(&sampling.top_p)
+        || sampling.stop_ids.iter().any(|&id| id as usize >= cfg.vocab)
+    {
+        return Err("invalid generation temperature, top-p or stop ID".into());
+    }
+    let body = tokenizer.try_encode(prompt)?;
+    let mut ids = Vec::new();
+    if chat {
+        if !chat_capable || body.is_empty() || body.iter().any(|&i| i <= posttrain::SPECIAL_END) {
+            return Err("chat requires ChatML and nonempty content without boundary tokens".into());
+        }
+        ids.extend([cfg.bos_id, posttrain::SPECIAL_USER]);
+        ids.extend(body);
+        ids.extend([posttrain::SPECIAL_END, posttrain::SPECIAL_ASSISTANT]);
+    } else {
+        if body.first() != Some(&cfg.bos_id) {
+            ids.push(cfg.bos_id);
+        }
+        ids.extend(body);
+    }
+    if sampling.stop_ids.is_empty() {
+        if chat_capable {
+            sampling
+                .stop_ids
+                .extend([posttrain::SPECIAL_EOS, posttrain::SPECIAL_END]);
+        } else if cfg.bos_id as usize == tokenizer.vocab_size() {
+            sampling.stop_ids.push(cfg.bos_id);
+        }
+    }
+    let output = if use_kv_cache {
+        KvCachedGenerator::generate(
+            &model, &loads, &cfg, &rope, &ids, &sampling, precision, &device,
+        )
+    } else {
+        KoraGenerator::generate_with_precision(
+            &model, &loads, &cfg, &rope, &ids, &sampling, precision, &device,
+        )
+    };
+    println!(
+        "{}",
+        tokenizer.decode_with_specials(&output.generated_ids, show_specials)
+    );
+    Ok(())
+}
+
 fn parse_train_args(args: &[String]) -> (TrainArgs, DeviceChoice, Option<usize>, bool) {
     let mut cfg = TrainArgs::default();
     let mut dev = DeviceChoice::Flex;
@@ -624,9 +831,19 @@ fn parse_train_args(args: &[String]) -> (TrainArgs, DeviceChoice, Option<usize>,
                     "256m" | "cache256m" => DataSource::Cache256M,
                     "512m" | "unique512m" => DataSource::Unique512M,
                     "1gib" | "1024m" | "unique1gib" => DataSource::Unique1GiB,
+                    "corpus-v2" | "corpus_v2" | "v2" => DataSource::CorpusV2,
                     "synthetic" | "synth" => DataSource::Synthetic,
-                    other => panic!("unknown --data {other} (use 256m | 512m | 1gib | synthetic)"),
+                    other => panic!(
+                        "unknown --data {other} (use 256m | 512m | 1gib | corpus-v2 | synthetic)"
+                    ),
                 };
+            }
+            "--data-manifest" => {
+                cfg.data_manifest = Some(PathBuf::from(next(&mut i, "--data-manifest")));
+                cfg.data = DataSource::CorpusV2;
+            }
+            "--val-dir" => {
+                cfg.val_dir = Some(PathBuf::from(next(&mut i, "--val-dir")));
             }
             "--normalized-1gib" => cfg.normalized_1gib = true,
             "--curriculum" => cfg.curriculum = true,
@@ -723,6 +940,32 @@ fn parse_train_args(args: &[String]) -> (TrainArgs, DeviceChoice, Option<usize>,
                     .expect("--mtp-weight f32")
             }
             "--sem-2d-balance" => cfg.sem_2d_balance = true,
+            "--deltanet-kda" => {
+                cfg.deltanet_kda = true;
+                cfg.hybrid_deltanet = true;
+            }
+            "--shared-global-kv" => {
+                cfg.shared_global_kv = true;
+                cfg.hybrid_deltanet = true;
+            }
+            "--zero-centered-rms" => cfg.zero_centered_rms = true,
+            "--no-e2" => cfg.no_e2 = true,
+            "--adaptive-loop" => cfg.adaptive_loop = true,
+            "--adaptive-prior-beta" => {
+                cfg.adaptive_prior_beta = next(&mut i, flag).parse().expect("adaptive prior beta")
+            }
+            "--adaptive-prior-tau" => {
+                cfg.adaptive_prior_tau = next(&mut i, flag).parse().expect("adaptive prior tau")
+            }
+            "--adaptive-exit-threshold" => {
+                cfg.adaptive_exit_threshold =
+                    next(&mut i, flag).parse().expect("adaptive exit threshold")
+            }
+            "--lean-v5-isoparam" => cfg.lean_isoparam = true,
+            "--no-sembank" | "--lean-v5" => {
+                cfg.no_sembank = true;
+                cfg.no_e2 = true;
+            }
             "--save-ckpt" => cfg.save_ckpt = Some(PathBuf::from(next(&mut i, "--save-ckpt"))),
             "--resume-ckpt" => cfg.resume_ckpt = Some(PathBuf::from(next(&mut i, "--resume-ckpt"))),
             "--save-state" => cfg.save_state = Some(PathBuf::from(next(&mut i, "--save-state"))),
@@ -747,6 +990,9 @@ fn parse_train_args(args: &[String]) -> (TrainArgs, DeviceChoice, Option<usize>,
             other => panic!("unknown flag: {other}"),
         }
         i += 1;
+    }
+    if !args.iter().any(|arg| arg == "--seq") {
+        cfg.seq_len = default_seq(cfg.preset, cfg.seq_len);
     }
     if dev == DeviceChoice::Flex && cfg.precision.is_none() && !precision_auto {
         cfg.amp_f16 = false;
@@ -822,8 +1068,15 @@ fn main() {
                     failed = true;
                 }
             }
+            match kora_rs_burn::kernels_kda::verify_kda_deltanet_parity(&gpu) {
+                Ok(msg) => println!("kda_deltanet: {msg}"),
+                Err(e) => {
+                    eprintln!("kda_deltanet: FAIL: {e}");
+                    failed = true;
+                }
+            }
             assert!(!failed, "one or more CubeCL kernel parity checks failed");
-            println!("ALL 15 FUSED CUBECL KERNEL FAMILIES PASSED VULKAN <-> FLEX PARITY!");
+            println!("ALL 16 FUSED CUBECL KERNEL FAMILIES PASSED VULKAN <-> FLEX PARITY!");
         }
         "audit-posttrain" => posttrain::run_posttrain_cpu_audit(),
         "audit-posttrain-cli" => posttrain_cli::run_posttrain_cli_cpu_smoke(),
@@ -861,23 +1114,29 @@ fn main() {
         }
         "export-kora2" => {
             let in_path = PathBuf::from(args.get(1).expect(
-                "usage: export-kora2 <in.kbin> <out.kora2> [mini|arena25m|flagship510m] [fp32|bf16|q8_0|q4_0]",
+                "usage: export-kora2 <in.kbin> <out.kora2> [mini|arena25m|kora150m|flagship510m] [fp32|bf16|q8_0|q4_0]",
             ));
             let out_path = PathBuf::from(args.get(2).expect(
-                "usage: export-kora2 <in.kbin> <out.kora2> [mini|arena25m|flagship510m] [fp32|bf16|q8_0|q4_0]",
+                "usage: export-kora2 <in.kbin> <out.kora2> [mini|arena25m|kora150m|flagship510m] [fp32|bf16|q8_0|q4_0]",
             ));
             assert!(
                 !train::paths_collide(&in_path, &out_path)
                     .expect("failed normalizing export paths"),
                 "export output path must differ from input checkpoint"
             );
-            let preset = args.get(3).map(String::as_str).unwrap_or("mini");
-            let mode_str = args.get(4).map(String::as_str).unwrap_or("fp32");
+            let index = if args.get(3).is_some_and(|s| s == "--preset") {
+                4
+            } else {
+                3
+            };
+            let preset = args.get(index).map(String::as_str).unwrap_or("mini");
+            let mode_str = args.get(index + 1).map(String::as_str).unwrap_or("fp32");
             let mode = Kora2Mode::parse(mode_str).unwrap_or_else(|e| panic!("invalid mode: {e}"));
             let cfg = match parse_preset(preset) {
                 Preset::Mini => KoraConfig::mini(ArchMode::Full),
                 Preset::Arena25M => KoraConfig::arena_25m(ArchMode::Full, 1024),
                 Preset::Arena25MV4 => KoraConfig::arena_25m_v4(ArchMode::Full, 1024),
+                Preset::Kora150M => KoraConfig::kora_150m(ArchMode::Full, 4096),
                 Preset::Flagship510M => KoraConfig::flagship_510m(ArchMode::Full, 4096),
                 Preset::Flagship510MV4 => KoraConfig::flagship_510m_v4(ArchMode::Full, 4096),
             };
@@ -930,7 +1189,7 @@ fn main() {
                 i += 1;
             }
             let in_path = ckpt.expect(
-                "usage: export-kora2-posttrain --ckpt BASE.kbin --out OUT.kora2 [--flash-ckpt FLASH.kbin] [--mtp-ckpt MTP.kbin] [--preset mini|arena25m|flagship510m] [--mode fp32|bf16|q8_0|q4_0]",
+                "usage: export-kora2-posttrain --ckpt BASE.kbin --out OUT.kora2 [--flash-ckpt FLASH.kbin] [--mtp-ckpt MTP.kbin] [--preset mini|arena25m|kora150m|flagship510m] [--mode fp32|bf16|q8_0|q4_0]",
             );
             let out_path = out_path.expect("missing --out OUT.kora2");
             for input in [Some(&in_path), flash_ckpt.as_ref(), mtp_ckpt.as_ref()]
@@ -944,13 +1203,14 @@ fn main() {
                 );
             }
             assert!(
-                !(preset.is_arena() && flash_ckpt.is_some()),
-                "KoraFlash requires 5 depth taps (mini or flagship510m); arena25m has 4"
+                !((preset.is_arena() || preset == Preset::Kora150M) && flash_ckpt.is_some()),
+                "KoraFlash requires 5 depth taps (mini or flagship510m); arena25m and kora150m have 4"
             );
             let cfg = match preset {
                 Preset::Mini => KoraConfig::mini(ArchMode::Full),
                 Preset::Arena25M => KoraConfig::arena_25m(ArchMode::Full, 1024),
                 Preset::Arena25MV4 => KoraConfig::arena_25m_v4(ArchMode::Full, 1024),
+                Preset::Kora150M => KoraConfig::kora_150m(ArchMode::Full, 4096),
                 Preset::Flagship510M => KoraConfig::flagship_510m(ArchMode::Full, 4096),
                 Preset::Flagship510MV4 => KoraConfig::flagship_510m_v4(ArchMode::Full, 4096),
             };
@@ -993,14 +1253,8 @@ fn main() {
             let mut dev_choice = DeviceChoice::Flex;
             let mut preset = Preset::Arena25M;
             let mut arch = ArchMode::Full;
-            let mut vstack = false;
-            let mut mhc_ortho = false;
-            let mut bounded_relu2 = false;
-            let mut fine_moe_top4 = false;
-            let mut hybrid_deltanet = false;
-            let mut loop_core = false;
-            let mut loop_passes = 1usize;
-            let mut seq_len = 1024usize;
+            let mut aflags = ArchFlags::default();
+            let mut seq_len = None;
             let mut windows = 4usize;
             let mut eval_mode = EvalPackingMode::ContiguousWindows;
             let mut eval_batch = 2usize;
@@ -1009,9 +1263,14 @@ fn main() {
             let mut precision: Option<AmpPrecision> = None;
             let mut precision_auto = false;
             let mut ckpt: Option<PathBuf> = None;
+            let mut val_dir: Option<PathBuf> = None;
             let mut i = 1usize;
             while i < args.len() {
                 let flag = args[i].as_str();
+                if aflags.try_parse(flag, &args, &mut i) {
+                    i += 1;
+                    continue;
+                }
                 let next = |idx: &mut usize, name: &str| -> String {
                     *idx += 1;
                     args.get(*idx)
@@ -1022,22 +1281,9 @@ fn main() {
                     "--device" => dev_choice = parse_device(&next(&mut i, "--device")),
                     "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
                     "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
-                    "--vstack" => vstack = true,
-                    "--mhc-ortho" => mhc_ortho = true,
-                    "--bounded-relu2" => bounded_relu2 = true,
-                    "--fine-moe-top4" => fine_moe_top4 = true,
-                    "--hybrid-deltanet" => hybrid_deltanet = true,
-                    "--loop-core" => {
-                        loop_core = true;
-                        loop_passes = loop_passes.max(2);
+                    "--seq" => {
+                        seq_len = Some(next(&mut i, "--seq").parse::<usize>().expect("--seq usize"))
                     }
-                    "--loop-passes" => {
-                        loop_passes = next(&mut i, "--loop-passes")
-                            .parse()
-                            .expect("--loop-passes usize");
-                        loop_core = loop_passes > 1;
-                    }
-                    "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq usize"),
                     "--windows" => {
                         windows = next(&mut i, "--windows").parse().expect("--windows usize")
                     }
@@ -1066,6 +1312,7 @@ fn main() {
                         precision_auto = auto;
                     }
                     "--ckpt" => ckpt = Some(PathBuf::from(next(&mut i, "--ckpt"))),
+                    "--val-dir" => val_dir = Some(PathBuf::from(next(&mut i, "--val-dir"))),
                     other if !other.starts_with("--") && ckpt.is_none() => {
                         ckpt = Some(PathBuf::from(other));
                     }
@@ -1074,8 +1321,8 @@ fn main() {
                 i += 1;
             }
             assert!(
-                preset.is_arena(),
-                "local_cache_v7 heldout requires --preset arena25m or arena25m-v4"
+                preset.is_arena() || preset.is_32k() || val_dir.is_some(),
+                "4-domain heldout requires --preset arena25m/arena25m-v4/kora150m/flagship510m/flagship510m-v4 or --val-dir PATH"
             );
             let device = init_device(dev_choice, None);
             let resolved_precision = if precision_auto {
@@ -1087,19 +1334,12 @@ fn main() {
             } else {
                 AmpPrecision::from(amp_f16)
             };
-            let cfg = preset_config(
+            let cfg = aflags.build(
                 preset,
                 arch,
-                seq_len,
-                vstack,
-                mhc_ortho,
-                bounded_relu2,
-                fine_moe_top4,
-                hybrid_deltanet,
-                loop_core,
-                loop_passes,
+                seq_len.unwrap_or_else(|| default_seq(preset, 1024)),
             );
-            train::run_eval_4domain_with_config(
+            train::run_eval_4domain_with_val_dir(
                 device,
                 cfg,
                 windows,
@@ -1108,7 +1348,25 @@ fn main() {
                 ce_chunk,
                 resolved_precision,
                 ckpt,
+                val_dir,
             );
+        }
+        "generate"
+            if args
+                .windows(2)
+                .any(|w| w[0] == "--preset" && matches!(w[1].as_str(), "150m" | "kora150m"))
+                || args.iter().any(|s| {
+                    matches!(
+                        s.as_str(),
+                        "--lean-v5-isoparam"
+                            | "--adaptive-loop"
+                            | "--adaptive-prior-beta"
+                            | "--adaptive-prior-tau"
+                            | "--adaptive-exit-threshold"
+                    )
+                }) =>
+        {
+            run_v5_generate(&args[1..]).expect("generate failed");
         }
         "generate" => {
             let (dev_choice, rest) = extract_device_flag(&args[1..]);
@@ -1193,18 +1451,12 @@ fn main() {
         "estimate-vram" => {
             let mut preset = Preset::Arena25M;
             let mut arch = ArchMode::Full;
-            let mut vstack = false;
-            let mut mhc_ortho = false;
-            let mut bounded_relu2 = false;
-            let mut fine_moe_top4 = false;
-            let mut hybrid_deltanet = false;
-            let mut loop_core = false;
-            let mut loop_passes = 1usize;
+            let mut aflags = ArchFlags::default();
             let mut optim = OptimMode::Kora;
             let mut precision = AmpPrecision::F16;
             let mut micro_batch = 8usize;
             let mut accum = 1usize;
-            let mut seq_len = 1024usize;
+            let mut seq_len = None;
             let mut ce_chunk = DEFAULT_CE_CHUNK;
             let mut grad_ckpt = false;
             let mut curriculum = false;
@@ -1212,6 +1464,10 @@ fn main() {
             let mut i = 1usize;
             while i < args.len() {
                 let flag = args[i].as_str();
+                if aflags.try_parse(flag, &args, &mut i) {
+                    i += 1;
+                    continue;
+                }
                 let next = |idx: &mut usize, name: &str| -> String {
                     *idx += 1;
                     args.get(*idx)
@@ -1221,21 +1477,6 @@ fn main() {
                 match flag {
                     "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
                     "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
-                    "--vstack" => vstack = true,
-                    "--mhc-ortho" => mhc_ortho = true,
-                    "--bounded-relu2" => bounded_relu2 = true,
-                    "--fine-moe-top4" => fine_moe_top4 = true,
-                    "--hybrid-deltanet" => hybrid_deltanet = true,
-                    "--loop-core" => {
-                        loop_core = true;
-                        loop_passes = loop_passes.max(2);
-                    }
-                    "--loop-passes" => {
-                        loop_passes = next(&mut i, "--loop-passes")
-                            .parse()
-                            .expect("--loop-passes");
-                        loop_core = loop_passes > 1;
-                    }
                     "--optim" => {
                         optim = match next(&mut i, "--optim").as_str() {
                             "kora" | "optim510m" => OptimMode::Kora,
@@ -1250,7 +1491,9 @@ fn main() {
                     }
                     "--batch" => micro_batch = next(&mut i, "--batch").parse().expect("--batch"),
                     "--accum" => accum = next(&mut i, "--accum").parse().expect("--accum"),
-                    "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq"),
+                    "--seq" => {
+                        seq_len = Some(next(&mut i, "--seq").parse::<usize>().expect("--seq"))
+                    }
                     "--ce-chunk" => {
                         ce_chunk = next(&mut i, "--ce-chunk").parse().expect("--ce-chunk")
                     }
@@ -1263,18 +1506,8 @@ fn main() {
                 }
                 i += 1;
             }
-            let cfg = preset_config(
-                preset,
-                arch,
-                seq_len.max(if curriculum { 4096 } else { 1 }),
-                vstack,
-                mhc_ortho,
-                bounded_relu2,
-                fine_moe_top4,
-                hybrid_deltanet,
-                loop_core,
-                loop_passes,
-            );
+            let seq_len = seq_len.unwrap_or_else(|| default_seq(preset, 1024));
+            let cfg = aflags.build(preset, arch, seq_len.max(if curriculum { 4096 } else { 1 }));
             let spec = PlanSpec {
                 cfg,
                 optim,
@@ -1336,18 +1569,16 @@ fn main() {
             let mut ckpt: Option<PathBuf> = None;
             let mut preset = Preset::Arena25M;
             let mut arch = ArchMode::Full;
-            let mut vstack = false;
-            let mut mhc_ortho = false;
-            let mut bounded_relu2 = false;
-            let mut fine_moe_top4 = false;
-            let mut hybrid_deltanet = false;
-            let mut loop_core = false;
-            let mut loop_passes = 1usize;
-            let mut seq_len = 128usize;
+            let mut aflags = ArchFlags::default();
+            let mut seq_len = None;
             let mut as_json = false;
             let mut i = 1usize;
             while i < args.len() {
                 let flag = args[i].as_str();
+                if aflags.try_parse(flag, &args, &mut i) {
+                    i += 1;
+                    continue;
+                }
                 let next = |idx: &mut usize, name: &str| -> String {
                     *idx += 1;
                     args.get(*idx)
@@ -1358,41 +1589,21 @@ fn main() {
                     "--ckpt" | "--checkpoint" => ckpt = Some(PathBuf::from(next(&mut i, flag))),
                     "--preset" => preset = parse_preset(&next(&mut i, "--preset")),
                     "--arch" => arch = parse_arch(&next(&mut i, "--arch")),
-                    "--vstack" => vstack = true,
-                    "--mhc-ortho" => mhc_ortho = true,
-                    "--bounded-relu2" => bounded_relu2 = true,
-                    "--fine-moe-top4" => fine_moe_top4 = true,
-                    "--hybrid-deltanet" => hybrid_deltanet = true,
-                    "--loop-core" => {
-                        loop_core = true;
-                        loop_passes = loop_passes.max(2);
+                    "--seq" => {
+                        seq_len = Some(next(&mut i, "--seq").parse::<usize>().expect("--seq"))
                     }
-                    "--loop-passes" => {
-                        loop_passes = next(&mut i, "--loop-passes")
-                            .parse()
-                            .expect("--loop-passes usize");
-                        loop_core = loop_passes > 1;
-                    }
-                    "--seq" => seq_len = next(&mut i, "--seq").parse().expect("--seq"),
                     "--json" => as_json = true,
                     other => panic!("unknown diagnose flag: {other}"),
                 }
                 i += 1;
             }
             let ckpt = ckpt.expect(
-                "usage: diagnose --ckpt MODEL.kbin [--preset mini|arena25m|arena25m-v4|flagship510m|flagship510m-v4] [--vstack] [--mhc-ortho] [--bounded-relu2] [--fine-moe-top4] [--hybrid-deltanet] [--loop-core] [--loop-passes N] [--json]",
+                "usage: diagnose --ckpt MODEL.kbin [--preset mini|arena25m|arena25m-v4|kora150m|flagship510m|flagship510m-v4] [--vstack] [--mhc-ortho] [--bounded-relu2] [--fine-moe-top4] [--hybrid-deltanet] [--deltanet-kda] [--shared-global-kv] [--zero-centered-rms] [--no-sembank] [--loop-core] [--loop-passes N] [--adaptive-loop] [--adaptive-prior-beta F] [--adaptive-prior-tau F] [--adaptive-exit-threshold F] [--lean-v5-isoparam] [--json]",
             );
-            let cfg = preset_config(
+            let cfg = aflags.build(
                 preset,
                 arch,
-                seq_len,
-                vstack,
-                mhc_ortho,
-                bounded_relu2,
-                fine_moe_top4,
-                hybrid_deltanet,
-                loop_core,
-                loop_passes,
+                seq_len.unwrap_or_else(|| default_seq(preset, 128)),
             );
             let dev = Device::flex();
             let rep =
@@ -1436,6 +1647,7 @@ fn main() {
                     "Arena25M-v4",
                     KoraConfig::arena_25m_v4(ArchMode::Full, 1024),
                 ),
+                Preset::Kora150M => ("Kora150M", KoraConfig::kora_150m(ArchMode::Full, 4096)),
                 Preset::Flagship510M => (
                     "Flagship510M",
                     KoraConfig::flagship_510m(ArchMode::Full, 4096),
@@ -1450,14 +1662,79 @@ fn main() {
             let plan = optim_v31::compute_spectral_mup_plan(sn, &sc, dn, &dc, src_tok, dst_tok);
             println!("{plan}");
         }
-        "probe" => {
+        "probe" | "bench" => {
+            let mut preset = None;
+            let mut flags = ArchFlags::default();
+            let mut seq = None;
+            let mut i = 1;
+            while i < args.len() {
+                let flag = args[i].as_str();
+                if !flags.try_parse(flag, &args, &mut i) {
+                    match flag {
+                        "--preset" => {
+                            i += 1;
+                            preset = Some(parse_preset(&args[i]));
+                        }
+                        "--seq" => {
+                            i += 1;
+                            seq = Some(args[i].parse().expect("--seq usize"));
+                        }
+                        _ => panic!("unknown {cmd} flag {flag}"),
+                    }
+                }
+                i += 1;
+            }
+            let cfg = preset.map(|p| {
+                flags.build(
+                    p,
+                    ArchMode::Full,
+                    seq.unwrap_or(if p.is_32k() { 4096 } else { 1024 }),
+                )
+            });
+            if let Some(c) = &cfg {
+                println!(
+                    "d={} layers={} context={} head={} {:?}",
+                    c.d,
+                    c.layers,
+                    c.context,
+                    c.head(),
+                    c.param_census()
+                );
+            }
             let device = init_device(DeviceChoice::Vulkan, None);
             bench::probe_device(&device);
-        }
-        "bench" => {
-            let device = init_device(DeviceChoice::Vulkan, None);
-            bench::probe_device(&device);
-            bench::run_gemm_ceiling(&device);
+            if cmd == "bench" {
+                if let Some(c) = cfg {
+                    // Time the actual projection widths for the selected preset.
+                    use burn::tensor::{Distribution, Tensor};
+                    for n in [
+                        c.d,
+                        c.block_ff_width(0),
+                        c.block_ff_width(c.dense_layers),
+                        c.expert_width,
+                        c.output_vocab,
+                    ] {
+                        let x =
+                            Tensor::<2>::random([c.context, c.d], Distribution::Default, &device);
+                        let w = Tensor::<2>::random([c.d, n], Distribution::Default, &device);
+                        let project = || x.clone().matmul(w.clone()).sum().into_scalar::<f32>();
+                        let _ = project();
+                        let start = Instant::now();
+                        for _ in 0..10 {
+                            std::hint::black_box(project());
+                        }
+                        println!(
+                            "FP32 projection + reduction {}x{}x{} {:.3} ms",
+                            c.context,
+                            c.d,
+                            n,
+                            start.elapsed().as_secs_f64() * 100.0
+                        );
+                    }
+                } else {
+                    bench::run_gemm_ceiling(&device);
+                }
+            }
         }
         "train" => {
             let (mut targs, dev_choice, tasks_max, precision_auto) = parse_train_args(&args[1..]);
@@ -1472,6 +1749,49 @@ fn main() {
                 "Unknown command: {other}.\nUse: audit | audit-posttrain | audit-posttrain-cli | parity | optim-parity | vstack-parity | koraflash-parity | export-kora2 | export-kora2-posttrain | eval-4domain | generate | chat | serve | train-koraflash | train-sft | train-rlvr | inspect-kora2 | diff-kbin | audit-corpus | plot-run | estimate-vram | compare-runs | diagnose | v4-blueprint | mup-plan | probe | bench | train [flags]"
             );
             std::process::exit(2);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn v5_training_and_inference_flags_agree() {
+        for name in ["150m", "kora150m"] {
+            let flags = [
+                "--preset",
+                name,
+                "--vstack",
+                "--lean-v5-isoparam",
+                "--loop-passes",
+                "3",
+                "--adaptive-loop",
+                "--adaptive-prior-beta",
+                "0.12",
+                "--adaptive-prior-tau",
+                "0.7",
+                "--adaptive-exit-threshold",
+                "0.8",
+            ]
+            .map(String::from);
+            let (args, ..) = parse_train_args(&flags);
+            assert_eq!(args.preset, Preset::Kora150M);
+            assert_eq!(args.seq_len, 4096);
+            let mut arch = ArchFlags::default();
+            let mut i = 2;
+            while i < flags.len() {
+                assert!(arch.try_parse(&flags[i], &flags, &mut i));
+                i += 1;
+            }
+            let cfg = arch.build(args.preset, ArchMode::Full, args.seq_len);
+            assert!(cfg.lean_isoparam && args.lean_isoparam && cfg.no_sembank);
+            assert!(cfg.adaptive_loop && args.adaptive_loop);
+            assert_eq!(cfg.loop_passes, args.loop_passes);
+            assert_eq!(cfg.adaptive_prior_beta, args.adaptive_prior_beta);
+            assert_eq!(cfg.adaptive_prior_tau, args.adaptive_prior_tau);
+            assert_eq!(cfg.adaptive_exit_threshold, args.adaptive_exit_threshold);
         }
     }
 }

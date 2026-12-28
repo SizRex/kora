@@ -2,7 +2,7 @@
 
 Kora is a family of small language models built from scratch on single GPUs. **[Kora-150M (v1)](#shipped-weights-kora-150m-kora-v1) is the model you can download today.** It is a dense decoder pretrained on 10 billion tokens.
 
-Kora v2 through v4.0 are research models. They combine three kinds of memory (Tri-Memory) with a sparse mixture of experts (MoE) that selects specialized networks for each token. The latest experiment, **v4.0 Hybrid-Loop**, also replaces three out of every four attention layers with Gated DeltaNet and runs the middle of the model twice.
+Kora v2 through v5.0 are research models. They combine multi-timescale memory with a sparse mixture of experts (MoE) that selects specialized networks for each token. **Kora v5.0 Lean-A** upgrades v4.0 Hybrid-Loop with channel-wise Kimi KDA DeltaNet, two shared global KV banks (`−82.5%` 4K KV vs v3.0), zero-centered RMSNorm, iso-parameter FFN reinvestment (removing `SharedSemBank` and `E2`), and opt-in Ouro adaptive early-exit.
 
 [Download v0.1.0](https://github.com/SizRex/kora/releases/tag/v0.1.0) · [Architecture](#how-kora-works) · [Benchmarks](#benchmarks--scaling) · [Rust engines](#native-rust-engines) · [Research log](docs/RESEARCH_LOG.md) · [Docs](docs/README.md)
 
@@ -10,15 +10,16 @@ Kora v2 through v4.0 are research models. They combine three kinds of memory (Tr
 
 - **Released weights.** Choose Base, Instruct or RLVR. The last uses verifiable rewards and solved 25 of 164 HumanEval tasks.
 - **Sparse models.** At 60.31M active parameters, Kora v2 used 10.01% fewer bits per byte than the dense Transformer on the same validation mix.
-- **Latest experiment.** v4.0 improved prediction on both seeds and cut the v3.0 key/value (KV) cache by 57.5% at 4,096 tokens.
-- **Flagship training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in hardware tests. Full pretraining remains pending for v2–v4.0.
+- **Latest experiment.** **Kora v5.0 Lean-A** reached **1.25716 Mix BPB** and **1.63038 OOD Wiki BPB** across two seeds (`−0.00656` Mix / `−0.01519` OOD Wiki vs v3.0, `−0.00237` Mix vs v4.0), cutting 4K live KV cache by **82.5%** (`8.41 MiB` vs `48.00 MiB`) while running `+12.5%` faster than v4.5 Full (`44.8K tok/s`).
+- **Flagship & mid-tier training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in Pass 5c hardware tests (`8.7K tok/s` local Vulkan with Loop2 + KDA in `14.5 GiB`); the new v1-tier **Kora-150M** (`143.4M` stored / `51.6M` active, 32K vocab) trains at `21.9K tok/s` @ 4K on a single RX 7900 XTX without gradient checkpointing. Full multi-billion-token pretraining remains pending for v2–v5.0.
 
 | Version roadmap | What it is | Evidence available |
 |---|---|---|
 | **Kora v1 · Shipped** | Kora-150M, 189.1M parameters including its draft model | [Weights and model card](MODEL_CARD.md) |
 | **Kora v2–v3.0 · Sparse MoE** | Expert routing and Tri-Memory | Controlled experiments on smaller models |
-| **510M-A160M · Flagship** | v3.0 with 510M stored parameters, 160M active per token | H100 and B200 training tests, H100 post-training tests |
-| **Kora v4.0 · Hybrid-Loop** | 12 stored layers, 18 layer evaluations per token | Two short runs on a 25.44M model |
+| **510M-A160M · Flagship** | 510M stored parameters, 160M active per token (32K vocab) | H100/B200 training & post-training tests, local 4K Vulkan gate |
+| **Kora v4.0 · Hybrid-Loop** | 3:1 Gated DeltaNet + 2× recurrent core (12 stored → 18 eff. L) | Two-seed 1 GiB RX 7900 XTX runs (`1.25953` Mix BPB) |
+| **Kora v4.5 / v5.0 · Lean-A** | Channel-wise KDA + 2 Shared Global KV banks + zero-centered RMSNorm + iso-param FFN (no SemBank/E2) + opt-in Ouro early-exit + `Kora-150M` (`143.4M/51.6M`) | Two-seed 1 GiB RX 7900 XTX runs (`1.25716` Mix BPB, `1.63038` OOD Wiki, `−82.5%` 4K KV) |
 
 ## Kora vs a Standard Transformer
 
@@ -36,7 +37,7 @@ Read each panel against its own Transformer baseline. The top panel tests v4.0 o
 | Training budget | Transformer Mix BPB | Kora Mix BPB | What was matched |
 |---|---:|---:|---|
 | 131.8M · G4 | 1.03772 | **0.93385** · v2 | 60.31M active each, including the draft |
-| 19.7M · RX, 1 GiB probe | 1.51950 | **1.25953** · v4.0 | Same tokens, different sizes and seed counts |
+| 19.7M · RX, 1 GiB probe | 1.51950 | **1.25716** · v5.0 Lean-A | Same tokens, different sizes and seed counts |
 
 The G4 pair used the same tokenizer, example order and draft size. Kora used 13.36% fewer [counted operations per token](docs/README.md#g4-controls), excluding routing and memory traffic.
 
@@ -80,20 +81,22 @@ In v3.0-E, training encourages the model to use more memory entries, limits sudd
 
 ## Benchmarks & Scaling
 
-### v4.0 on the RX 7900 XTX
+### v4.0 through v5.0 on the RX 7900 XTX
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_burn_benchmarks_dark.svg"><img src="docs/diagrams/kora_v40_burn_benchmarks_light.svg" alt="Two-seed quality comparison above, separate Vulkan training speed measurements below."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/kora_v40_burn_benchmarks_dark.svg"><img src="docs/diagrams/kora_v40_burn_benchmarks_light.svg" alt="Two-seed quality comparison from v3.0 through v5.0 Lean-A above, pure-Rust Vulkan throughput and 150M/510M scaling below."></picture>
 
-In the [600-step probe](benchmarks/kora_rs_burn_v40_report/comparison.md), Hybrid-Loop beat v3.0 on six scores for each of two seeds, but trained more slowly (45.2K vs 63.4K tokens/s). The lower panels measure the pure-Rust Burn/CubeCL Vulkan trainer on separate workloads, including a **97.6K tokens/s synthetic peak**.
+In the [600-step probe](benchmarks/kora_rs_burn_v50_report/comparison.md), **v5.0 Iso-Param Lean-A** swept v3.0 across every domain on both seeds (`−0.00656` Mix BPB, `−0.01519` OOD Wiki) and beat both v4.0 Hybrid-Loop (`−0.00237` Mix) and v4.5 Full (`−0.00062` Mix, `−0.00874` OOD Wiki, `+12.5%` faster) while cutting 4K trunk KV by **82.5%**.
 
-| 19.66M tokens per run | Active parameters | Mean Mix BPB ↓ | Held-out Wiki ↓ | 4K trunk KV ↓ |
+| 19.66M tokens per run (2-seed mean) | Active parameters | Mean Mix BPB ↓ | Held-out Wiki ↓ | 4K trunk KV ↓ |
 |---|---:|---:|---:|---:|
 | Dense Transformer (one seed) | 10.10M | 1.51950 | 2.08660 | 48.00 MiB |
 | v3.0 control | 13.63M | 1.26371 | 1.64557 | 48.00 MiB |
-| v4.0 Hybrid | 13.64M | 1.2631 | 1.6480 | **12.28 MiB** |
-| v4.0 Hybrid-Loop | 13.64M | **1.25953** | **1.63503** | 20.41 MiB |
+| v4.0 Hybrid (12L) | 13.64M | 1.26310 | 1.64795 | 12.28 MiB |
+| v4.0 Hybrid-Loop (18L) | 13.64M | 1.25953 | 1.63503 | 20.41 MiB |
+| v4.5 Full (18L KDA + Shared KV + ZC) | 13.75M | 1.25778 | 1.63912 | **8.41 MiB** |
+| **v5.0 Iso-Param Lean-A (18L, no SemBank/E2)** | **13.69M** | **1.25716** | **1.63038** | **8.41 MiB (−82.5%)** |
 
-On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). At 510M and 4K context it peaked at **20.5K tokens/s without gradient checkpointing**.
+On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). With v5.0 and Opt 14 (segmented MoE `dW`, F16 combine, cached KDA backward, packed BSHD remat), **Kora-150M** (`143.4M/51.6M`) trained at **21.9K tokens/s** @ 4K without gradient checkpointing (`12.5 GiB` in-use) and **Flagship 510M v4.5 Loop2** reached **8.7K tokens/s** @ 4K (`14.5 GiB` reserved with `--grad-ckpt`).
 
 <details><summary>Seed counts, cache accounting and Vulkan speed tests</summary>
 
@@ -207,7 +210,7 @@ From the repository root, run `python -B benchmarks/replay.py` with NumPy to [re
 |---|---|---|
 | [kora-rs](kora_rs/README.md) | v1 · CPU, Vulkan or CUDA | Chat or serve the released weights |
 | [kora-rs-v27](kora_rs_v27/README.md) | v2.5–v3.0 · AVX-512, AVX2 or scalar CPU | Decode sparse KORA2 models or serve over HTTP |
-| [kora-rs-burn](kora_rs_burn/README.md) | v3.0/v4.0 · Vulkan or CPU | Train, evaluate, export and serve in pure Rust with Burn/CubeCL |
+| [kora-rs-burn](kora_rs_burn/README.md) | v3.0–v5.0 · Vulkan or CPU | Train (`CorpusV2`), evaluate, RLVR (`math`/`tool-call`), export and serve OpenAI `tool_calls` in pure Rust with Burn/CubeCL |
 
 For v1, [download and chat](#shipped-weights-kora-150m-kora-v1). To try the research engines from the repository root with Rust installed, run either CPU check independently.
 

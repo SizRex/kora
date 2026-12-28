@@ -163,9 +163,10 @@ pub struct PowerEma {
 }
 
 fn averaged(name: &str) -> bool {
-    ![".ema", ".ema1", ".ema2", "_ema"]
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
+    name.starts_with("weight:")
+        && ![".ema", ".ema1", ".ema2", "_ema"]
+            .iter()
+            .any(|suffix| name.ends_with(suffix))
 }
 
 fn check_profiles(profiles: &[(PowerEmaProfile, Weights)]) -> Result<(), String> {

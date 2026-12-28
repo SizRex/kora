@@ -222,18 +222,19 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     e4_g4 = rd.SUMMARY["E4"]
     w_won, w_tot = rd.V30_DOMAINS["wiki_wins"]
 
-    # Verified 1 GiB unique Burn/CubeCL Vulkan 2-seed records (benchmarks/kora_rs_burn_v40_report/comparison.md)
+    # Verified 1 GiB unique Burn/CubeCL Vulkan 2-seed records (benchmarks/kora_rs_burn_v50_report/comparison.md)
     v4_dense_mix = 1.519499
     v4_v30_mix = 0.5 * (1.263903 + 1.263519)
-    v4_hyb_mix = 0.5 * (1.261908 + 1.264300)
     v4_loop_mix = 0.5 * (1.259680 + 1.259371)
+    v5_lean_mix = 0.5 * (1.256423 + 1.257889)
 
     title = "Kora vs Standard Transformer"
     desc = (
         "Minimalist monograph comparison of Kora against a Standard Transformer across three separate "
         "controlled arenas: top band shows the latest 1 GiB unique Burn/CubeCL Vulkan two-seed arena "
-        "(19.66M tokens on RX 7900 XTX) where Kora v4.0 Hybrid-Loop reaches 1.2595 vs 1.5195 Mix BPB "
-        "(-17.11 percent, Code -28.0 percent, OOD Wiki -21.6 percent, 57.5 percent smaller 4K KV cache); "
+        "(19.66M tokens on RX 7900 XTX) where Kora v5.0 Lean-A reaches 1.2572 vs 1.5195 Mix BPB "
+        "(-17.27 percent, Code -28.3 percent, OOD Wiki -21.9 percent, 82.5 percent smaller 4K KV cache "
+        "via 3:1 Kimi KDA plus two Shared Global KV banks); "
         "bottom-left shows the 65.83M-token RX 7900 XTX evolution from Transformer (1.1066) to Kora v3.0-E "
         "(0.9765, -11.75 percent); bottom-right shows the 131.8M-token G4 Blackwell matched 60.31M-active "
         "ladder from 1.0377 to 0.9338 (-10.01 percent) and six evaluation domains."
@@ -267,9 +268,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     # Top 5-metric unified hairline KPI strip
     kpi_items = [
         {
-            "value": f"{rd.signed(rd.change(v4_loop_mix, v4_dense_mix), 2)}%",
-            "label": "Kora v4.0 vs Transf.",
-            "subs": (f"{v4_dense_mix:.4f} \u2192 {v4_loop_mix:.4f} \u00b7 1 GiB RX",),
+            "value": f"{rd.signed(rd.change(v5_lean_mix, v4_dense_mix), 2)}%",
+            "label": "Kora v5.0 vs Transf.",
+            "subs": (f"{v4_dense_mix:.4f} \u2192 {v5_lean_mix:.4f} \u00b7 1 GiB RX",),
             "accent": green,
         },
         {
@@ -285,9 +286,9 @@ def build_vs_transformer(theme: str, rd=None) -> str:
             "accent": blue,
         },
         {
-            "value": f"{MINUS}57.5%",
-            "label": "Live 4K KV Cache (v4.0)",
-            "subs": (f"48.0 \u2192 20.4 MiB ({MINUS}74% 12L)",),
+            "value": f"{MINUS}82.5%",
+            "label": "Live 4K KV Cache (v5.0)",
+            "subs": (f"48.0 \u2192 8.41 MiB (2 shared)",),
             "accent": c["ink"],
         },
         {
@@ -300,7 +301,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.kpi_strip(28, 102, 984, 86, kpi_items, col_widths=(194, 194, 194, 202, 200))
 
     # ======================================================================
-    # Top Full-Width Band: Latest 1 GiB Unique Arena (Kora v4.0 Hybrid-Loop)
+    # Top Full-Width Band: Latest 1 GiB Unique Arena (Kora v5.0 Iso-Lean-A)
     # ======================================================================
     tx, ty, tw, th = 28, 204, 984, 220
     s.card(tx, ty, tw, th)
@@ -308,14 +309,14 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         tx,
         ty,
         tw,
-        "Arena 1 \u00b7 19.7M tok (1 GiB probe): Kora v4.0 Hybrid-Loop vs Transformer",
+        "Arena 1 \u00b7 19.7M tok (1 GiB probe): Kora v5.0 Lean-A vs Transformer",
         "2-seed \u00b7 RX 7900 XTX Vulkan",
         meta_fill=green,
     )
 
     # Left half: Lollipop progression (x = 28..512)
     vlw = 484
-    s.text(tx + 18, ty + 60, "Model (10.1M Dense vs 13.6M Active)", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(tx + 18, ty + 60, "Model (10.1M Dense vs 13.7M Active)", 11.0, c["ink3"], weight=600, mono=True)
     s.text(tx + vlw - 88, ty + 60, "Mix BPB", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
     s.text(tx + vlw - 18, ty + 60, "vs Base", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
@@ -328,15 +329,15 @@ def build_vs_transformer(theme: str, rd=None) -> str:
         s.text(gx, vg_bot + 16, f"{gv:.2f}", 11.0, c["ink3"], anchor="middle", mono=True)
     x_ref_v4 = sx_v4(v4_dense_mix)
 
-    # Highlight v4.0 Hybrid-Loop champion row before reference line
+    # Highlight v5.0 Iso-Param Lean-A champion row before reference line
     s.rect(tx + 10, ty + 150, vlw - 20, 26, c["green_fill"], stroke=green, sw=1.0, rx=6.0, stroke_opacity=0.55)
     s.line(x_ref_v4, vg_top, x_ref_v4, vg_bot, c["axis"], sw=1.25)
 
     v4_rows = (
         ("Standard Transformer (12L)", v4_dense_mix, "base", c["series"]["T0"], False, c["panel"]),
         ("Kora v3.0 V_Stack (12L)", v4_v30_mix, f"{rd.signed(rd.change(v4_v30_mix, v4_dense_mix), 2)}%", blue, False, c["panel"]),
-        ("Kora v4.0 Hybrid (12L)", v4_hyb_mix, f"{rd.signed(rd.change(v4_hyb_mix, v4_dense_mix), 2)}%", blue, False, c["panel"]),
-        ("Kora v4.0 Hybrid-Loop (18L)", v4_loop_mix, f"{rd.signed(rd.change(v4_loop_mix, v4_dense_mix), 2)}%", green, True, c["green_fill"]),
+        ("Kora v4.0 Hybrid-Loop (18L)", v4_loop_mix, f"{rd.signed(rd.change(v4_loop_mix, v4_dense_mix), 2)}%", blue, False, c["panel"]),
+        ("Kora v5.0 Lean-A (18L KDA)", v5_lean_mix, f"{rd.signed(rd.change(v5_lean_mix, v4_dense_mix), 2)}%", green, True, c["green_fill"]),
     )
     for i, (lbl, val, pct, col, is_champ, surf) in enumerate(v4_rows):
         ry = ty + 82 + i * 27
@@ -350,17 +351,17 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     # Vertical hairline divider between left & right halves of top band
     s.line(tx + 500, ty + 52, tx + 500, ty + th - 14, c["hair"], sw=1.0)
 
-    # Right half: Domain gains of Kora v4.0 Hybrid-Loop vs Standard Transformer (x = 528..1012)
+    # Right half: Domain gains of Kora v5.0 Lean-A vs Standard Transformer (x = 528..1012)
     vrx, vrw = 528, 484
-    s.text(vrx + 18, ty + 60, "v4.0 Hybrid-Loop vs Transformer", 11.0, c["ink3"], weight=600, mono=True)
-    s.text(vrx + vrw - 18, ty + 60, "v4.0 BPB \u00b7 \u0394%", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
+    s.text(vrx + 18, ty + 60, "v5.0 Lean-A vs Transformer", 11.0, c["ink3"], weight=600, mono=True)
+    s.text(vrx + vrw - 18, ty + 60, "v5.0 BPB \u00b7 \u0394%", 11.0, c["ink3"], weight=600, anchor="end", mono=True)
 
     v4_doms = (
-        ("Code", 1.01947, 1.41578, green, True),
-        ("Held-Out Wiki OOD", 1.63503, 2.08660, green, True),
-        ("Overall Mix (2-seed)", 1.25953, 1.51950, green, True),
-        ("Cosmopedia", 1.14503, 1.34867, green, False),
-        ("English Web", 1.46922, 1.69100, green, False),
+        ("Code", 1.01468, 1.41578, green, True),
+        ("Held-Out Wiki OOD", 1.63038, 2.08660, green, True),
+        ("Overall Mix (2-seed)", 1.25716, 1.51950, green, True),
+        ("Cosmopedia", 1.14339, 1.34867, green, False),
+        ("English Web", 1.46771, 1.69100, green, False),
     )
     vbx0, vbw_max = vrx + 166, 164
     for i, (dlabel, v_val, base_val, col, emph) in enumerate(v4_doms):
@@ -376,7 +377,7 @@ def build_vs_transformer(theme: str, rd=None) -> str:
     s.text(
         vrx + 18,
         ty + 206,
-        f"Sweeps v3.0 12/12 ({MINUS}0.0105 OOD Wiki) \u00b7 20.41 MiB 4K KV ({MINUS}57.5%)",
+        f"Sweeps v3.0 10/10 ({MINUS}0.0152 OOD Wiki) \u00b7 8.41 MiB 4K KV ({MINUS}82.5%)",
         11.0,
         green,
         weight=600,

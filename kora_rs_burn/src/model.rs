@@ -4,18 +4,20 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use burn::module::{Initializer, Module, ModuleVisitor, Param, ParamId};
-use burn::nn::{RmsNorm, RmsNormConfig};
+use burn::nn::RmsNorm;
 use burn::tensor::activation::{relu, sigmoid, silu, softmax};
 use burn::tensor::{Device, Int, Slice, Tensor, TensorData};
 
-use crate::config::{AmpPrecision, ArchMode, EPS, EPS_F32, KoraConfig, ParamCensus};
+use crate::config::{AmpPrecision, ArchMode, EPS_F32, KDA_RANK, KoraConfig, ParamCensus};
 use crate::copy::{CopyCeMetrics, DualCopyDoc, chunked_copy_ce};
 use crate::dynamics::{AdaSemReg, E2_SLICES, GradBucket, KoraLoadStates};
 use crate::layers::{
     AmpLinear, CanonConv, DepthRoute, DocumentLayout, Mhc2, apply_split_half_prope,
-    apply_split_half_prope_bshd, gather_embed_2d, rms_norm_3d, rms_norm_4d, rms_norm_unit_3d,
+    apply_split_half_prope_bshd, gather_embed_2d, init_rms_norm, rms_norm_3d_zc, rms_norm_4d_zc,
+    rms_norm_unit_3d,
 };
-use crate::memory::{SemanticReader, SharedSemBank, SkipHashEngram};
+use crate::loop_adaptive::{OuroHaltHead, compute_exit_distribution};
+use crate::memory::{NormalizedSemBank, SemanticReader, SharedSemBank, SkipHashEngram};
 use crate::moe::RoutedExperts;
 
 #[derive(Module, Debug)]
@@ -24,19 +26,31 @@ pub struct KoraAttention {
     pub kv: AmpLinear,                              // [d -> 2*kv*head]
     pub out: AmpLinear,                             // [d -> d]
     pub output_gate: Option<AmpLinear>,             // [d -> heads] per-query-head sigmoid gate
-    pub delta_alpha: Option<AmpLinear>,             // [d -> kv] Paper 05 Gated DeltaNet decay gate
-    pub delta_beta: Option<AmpLinear>, // [d -> kv] Paper 05 Gated DeltaNet write strength
-    pub delta_alpha_bias: Option<Param<Tensor<1>>>, // [kv] Paper 05 retention half-life prior
-    pub qn: RmsNorm,                   // [head]
-    pub kn: RmsNorm,                   // [head]
+    pub delta_alpha: Option<AmpLinear>, // [d -> kv] Paper 05 scalar Gated DeltaNet decay gate
+    pub delta_beta: Option<AmpLinear>,  // [d -> kv] Paper 05/13 Gated DeltaNet write strength
+    pub delta_alpha_bias: Option<Param<Tensor<1>>>, // [kv] Paper 05 scalar retention half-life prior
+    pub delta_kda_down: Option<AmpLinear>, // [d -> KDA_RANK] Paper 13 channel-wise KDA bottleneck
+    pub delta_kda_up: Option<AmpLinear>,   // [KDA_RANK -> kv*head] Paper 13 KDA expansion
+    pub delta_kda_bias: Option<Param<Tensor<1>>>, // [kv*head] Paper 13 per-channel retention half-life prior
+    pub qn: RmsNorm,                              // [head]
+    pub kn: RmsNorm,                              // [head]
     pub n_heads: usize,
     pub n_kv: usize,
     pub head_dim: usize,
+    pub zero_centered_rms: bool,
 }
 
 impl KoraAttention {
     pub fn new(cfg: &KoraConfig, device: &Device) -> Self {
         Self::new_layer(cfg, 0, device)
+    }
+
+    pub fn is_deltanet(&self) -> bool {
+        self.delta_alpha.is_some() || self.delta_kda_down.is_some()
+    }
+
+    pub fn is_kda(&self) -> bool {
+        self.delta_kda_down.is_some()
     }
 
     pub fn new_layer(cfg: &KoraConfig, layer_idx: usize, device: &Device) -> Self {
@@ -46,9 +60,11 @@ impl KoraAttention {
         let output_gate = (cfg.arch != ArchMode::Dense)
             .then(|| AmpLinear::new_uniform(d, cfg.heads, false, device));
         let is_delta = cfg.is_deltanet_layer(layer_idx);
-        let delta_alpha = is_delta.then(|| AmpLinear::zeros(d, cfg.kv, false, device));
+        let is_kda = is_delta && cfg.deltanet_kda;
+        let is_scalar = is_delta && !cfg.deltanet_kda;
+        let delta_alpha = is_scalar.then(|| AmpLinear::zeros(d, cfg.kv, false, device));
         let delta_beta = is_delta.then(|| AmpLinear::zeros(d, cfg.kv, false, device));
-        let delta_alpha_bias = is_delta.then(|| {
+        let delta_alpha_bias = is_scalar.then(|| {
             let vals: Vec<f32> = (0..cfg.kv)
                 .map(|g| {
                     let tau = if cfg.kv <= 1 {
@@ -68,6 +84,31 @@ impl KoraAttention {
             };
             Param::from_tensor(t)
         });
+        let delta_kda_down = is_kda.then(|| AmpLinear::new_uniform(d, KDA_RANK, false, device));
+        let delta_kda_up = is_kda.then(|| AmpLinear::zeros(KDA_RANK, cfg.kv * hd, false, device));
+        let delta_kda_bias = is_kda.then(|| {
+            // Paper 13/18 multi-timescale retention half-lives per channel: tau_j = 2 * 512^(j/(hd-1)).
+            let mut vals = Vec::with_capacity(cfg.kv * hd);
+            for _ in 0..cfg.kv {
+                for j in 0..hd {
+                    let frac = if hd <= 1 {
+                        0.0
+                    } else {
+                        j as f64 / (hd - 1) as f64
+                    };
+                    let tau = 2.0 * 512.0f64.powf(frac);
+                    let p = 2.0f64.powf(-1.0 / tau);
+                    vals.push((p / (1.0 - p)).ln() as f32);
+                }
+            }
+            let t = Tensor::<1>::from_data(TensorData::new(vals, [cfg.kv * hd]), device);
+            let t = if device.is_autodiff() {
+                t.require_grad()
+            } else {
+                t
+            };
+            Param::from_tensor(t)
+        });
         Self {
             q: AmpLinear::new_uniform(d, d, false, device),
             kv: AmpLinear::new_uniform(d, 2 * cfg.kv * hd, false, device),
@@ -76,11 +117,15 @@ impl KoraAttention {
             delta_alpha,
             delta_beta,
             delta_alpha_bias,
-            qn: RmsNormConfig::new(hd).with_epsilon(EPS).init(device),
-            kn: RmsNormConfig::new(hd).with_epsilon(EPS).init(device),
+            delta_kda_down,
+            delta_kda_up,
+            delta_kda_bias,
+            qn: init_rms_norm(hd, cfg.zero_centered_rms, device),
+            kn: init_rms_norm(hd, cfg.zero_centered_rms, device),
             n_heads: cfg.heads,
             n_kv: cfg.kv,
             head_dim: hd,
+            zero_centered_rms: cfg.zero_centered_rms,
         }
     }
 
@@ -92,10 +137,34 @@ impl KoraAttention {
         depth_route: Option<&DepthRoute>,
         amp: impl Into<AmpPrecision>,
     ) -> (Tensor<3>, Tensor<4>) {
-        let q_chunk = if z.dims()[1] >= 1024 { 512 } else { 256 };
-        self.forward_with_chunk(z, layout, value_anchors, depth_route, amp.into(), q_chunk)
+        let (out, v, _) =
+            self.forward_with_shared(z, layout, value_anchors, depth_route, amp.into(), None);
+        (out, v)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn forward_with_shared(
+        &self,
+        z: Tensor<3>,
+        layout: &DocumentLayout,
+        value_anchors: &[Tensor<4>],
+        depth_route: Option<&DepthRoute>,
+        amp: AmpPrecision,
+        shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (Tensor<3>, Tensor<4>, Option<(Tensor<4>, Tensor<4>)>) {
+        let q_chunk = if z.dims()[1] >= 1024 { 512 } else { 256 };
+        self.forward_with_chunk(
+            z,
+            layout,
+            value_anchors,
+            depth_route,
+            amp,
+            q_chunk,
+            shared_kv,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn forward_with_chunk(
         &self,
         z: Tensor<3>,
@@ -104,9 +173,11 @@ impl KoraAttention {
         depth_route: Option<&DepthRoute>,
         amp: AmpPrecision,
         q_chunk: usize,
-    ) -> (Tensor<3>, Tensor<4>) {
-        if self.delta_alpha.is_some() {
-            return self.forward_deltanet(z, layout, value_anchors, depth_route, amp, false);
+        shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (Tensor<3>, Tensor<4>, Option<(Tensor<4>, Tensor<4>)>) {
+        if self.is_deltanet() {
+            let (out, v) = self.forward_deltanet(z, layout, value_anchors, depth_route, amp, false);
+            return (out, v, None);
         }
         let [b, t, d] = z.dims();
         let h = self.n_heads;
@@ -114,25 +185,36 @@ impl KoraAttention {
         let hd = self.head_dim;
 
         let q = self.q.forward_3d(z.clone(), amp).reshape([b, t, h, hd]);
-        let kv_all = self.kv.forward_3d(z.clone(), amp);
-        let kv_w = kv * hd;
-        let k = kv_all
-            .clone()
-            .slice([0..b, 0..t, 0..kv_w])
-            .reshape([b, t, kv, hd]);
-        let v = kv_all
-            .slice([0..b, 0..t, kv_w..(2 * kv_w)])
-            .reshape([b, t, kv, hd]);
+        let q = apply_split_half_prope(
+            rms_norm_4d_zc(&self.qn, q, self.zero_centered_rms).swap_dims(1, 2),
+            layout,
+        ); // [B, H, T, hd]
 
-        let q = apply_split_half_prope(rms_norm_4d(&self.qn, q).swap_dims(1, 2), layout); // [B, H, T, hd]
-        let k = apply_split_half_prope(rms_norm_4d(&self.kn, k).swap_dims(1, 2), layout); // [B, KV, T, hd]
-        let mut v = v.swap_dims(1, 2); // [B, KV, T, hd]
-
-        if !value_anchors.is_empty()
-            && let Some(route) = depth_route
-        {
-            v = route.mix_values_multi(v, value_anchors);
-        }
+        let (k, v, produced_kv) = if let Some((dk, dv)) = shared_kv {
+            (dk.clone(), dv.clone(), None)
+        } else {
+            let kv_all = self.kv.forward_3d(z.clone(), amp);
+            let kv_w = kv * hd;
+            let k = kv_all
+                .clone()
+                .slice([0..b, 0..t, 0..kv_w])
+                .reshape([b, t, kv, hd]);
+            let v = kv_all
+                .slice([0..b, 0..t, kv_w..(2 * kv_w)])
+                .reshape([b, t, kv, hd]);
+            let k = apply_split_half_prope(
+                rms_norm_4d_zc(&self.kn, k, self.zero_centered_rms).swap_dims(1, 2),
+                layout,
+            ); // [B, KV, T, hd]
+            let mut v = v.swap_dims(1, 2); // [B, KV, T, hd]
+            if !value_anchors.is_empty()
+                && let Some(route) = depth_route
+            {
+                v = route.mix_values_multi(v, value_anchors);
+            }
+            let produced = (k.clone(), v.clone());
+            (k, v, Some(produced))
+        };
         let v_for_anchor = v.clone();
 
         let groups = h / kv;
@@ -219,7 +301,7 @@ impl KoraAttention {
             ctx_h = ctx_h * g;
         }
         let att_out = self.out.forward_3d(ctx_h.reshape([b, t, d]), amp);
-        (att_out, v_for_anchor)
+        (att_out, v_for_anchor, produced_kv)
     }
 
     /// Zero-transpose native BSHD (`[B, T, H, 64]`) attention path for CubeCL GPU (`head_dim == 64`).
@@ -233,8 +315,24 @@ impl KoraAttention {
         depth_route: Option<&DepthRoute>,
         amp: AmpPrecision,
     ) -> (Tensor<3>, Tensor<4>) {
-        if self.delta_alpha.is_some() {
-            return self.forward_deltanet(z, layout, value_anchors, depth_route, amp, true);
+        let (out, v, _) =
+            self.forward_bshd_with_shared(z, layout, value_anchors, depth_route, amp, None);
+        (out, v)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn forward_bshd_with_shared(
+        &self,
+        z: Tensor<3>,
+        layout: &DocumentLayout,
+        value_anchors: &[Tensor<4>],
+        depth_route: Option<&DepthRoute>,
+        amp: AmpPrecision,
+        shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (Tensor<3>, Tensor<4>, Option<(Tensor<4>, Tensor<4>)>) {
+        if self.is_deltanet() {
+            let (out, v) = self.forward_deltanet(z, layout, value_anchors, depth_route, amp, true);
+            return (out, v, None);
         }
         let [b, t, d] = z.dims();
         let h = self.n_heads;
@@ -243,24 +341,35 @@ impl KoraAttention {
         debug_assert_eq!(hd, 64);
 
         let q = self.q.forward_3d(z.clone(), amp).reshape([b, t, h, hd]);
-        let kv_all = self.kv.forward_3d(z.clone(), amp);
-        let kv_w = kv * hd;
-        let k = kv_all
-            .clone()
-            .slice([0..b, 0..t, 0..kv_w])
-            .reshape([b, t, kv, hd]);
-        let mut v = kv_all
-            .slice([0..b, 0..t, kv_w..(2 * kv_w)])
-            .reshape([b, t, kv, hd]);
+        let q = apply_split_half_prope_bshd(
+            rms_norm_4d_zc(&self.qn, q, self.zero_centered_rms),
+            layout,
+        ); // [B, T, H, 64]
 
-        let q = apply_split_half_prope_bshd(rms_norm_4d(&self.qn, q), layout); // [B, T, H, 64]
-        let k = apply_split_half_prope_bshd(rms_norm_4d(&self.kn, k), layout); // [B, T, KV, 64]
-
-        if !value_anchors.is_empty()
-            && let Some(route) = depth_route
-        {
-            v = route.mix_values_multi_bshd(v, value_anchors);
-        }
+        let (k, v, produced_kv) = if let Some((dk, dv)) = shared_kv {
+            (dk.clone(), dv.clone(), None)
+        } else {
+            let kv_all = self.kv.forward_3d(z.clone(), amp);
+            let kv_w = kv * hd;
+            let k = kv_all
+                .clone()
+                .slice([0..b, 0..t, 0..kv_w])
+                .reshape([b, t, kv, hd]);
+            let mut v = kv_all
+                .slice([0..b, 0..t, kv_w..(2 * kv_w)])
+                .reshape([b, t, kv, hd]);
+            let k = apply_split_half_prope_bshd(
+                rms_norm_4d_zc(&self.kn, k, self.zero_centered_rms),
+                layout,
+            ); // [B, T, KV, 64]
+            if !value_anchors.is_empty()
+                && let Some(route) = depth_route
+            {
+                v = route.mix_values_multi_bshd(v, value_anchors);
+            }
+            let produced = (k.clone(), v.clone());
+            (k, v, Some(produced))
+        };
         let v_for_anchor = v.clone();
 
         let use_half = amp != AmpPrecision::F32 && t > 64;
@@ -272,11 +381,11 @@ impl KoraAttention {
             ctx_h = ctx_h * g;
         }
         let att_out = self.out.forward_3d(ctx_h.reshape([b, t, d]), amp);
-        (att_out, v_for_anchor)
+        (att_out, v_for_anchor, produced_kv)
     }
 
-    /// Paper 05 Grouped Gated DeltaNet sequence mixer (native BSHD, exact multi-BOS reset,
-    /// L2-normalized Q/K, V4 multi-anchor value publishing before state update).
+    /// Paper 05/13 Grouped Gated DeltaNet / Channel-Wise KDA sequence mixer (native BSHD, exact
+    /// multi-BOS reset, L2-normalized Q/K, V4 multi-anchor value publishing before state update).
     fn forward_deltanet(
         &self,
         z: Tensor<3>,
@@ -291,21 +400,23 @@ impl KoraAttention {
         let kv = self.n_kv;
         let hd = self.head_dim;
 
-        let q = silu(rms_norm_4d(
+        let q = silu(rms_norm_4d_zc(
             &self.qn,
             self.q.forward_3d(z.clone(), amp).reshape([b, t, h, hd]),
+            self.zero_centered_rms,
         ));
         let q_norm = q.clone().powf_scalar(2.0).sum_dim(3).sqrt().clamp_min(1e-6);
         let q = q / q_norm;
 
         let kv_all = self.kv.forward_3d(z.clone(), amp);
         let kv_w = kv * hd;
-        let k = silu(rms_norm_4d(
+        let k = silu(rms_norm_4d_zc(
             &self.kn,
             kv_all
                 .clone()
                 .slice([0..b, 0..t, 0..kv_w])
                 .reshape([b, t, kv, hd]),
+            self.zero_centered_rms,
         ));
         let k_norm = k.clone().powf_scalar(2.0).sum_dim(3).sqrt().clamp_min(1e-6);
         let k = k / k_norm;
@@ -330,29 +441,43 @@ impl KoraAttention {
             v.clone().swap_dims(1, 2)
         };
 
-        let w_alpha = self.delta_alpha.as_ref().expect("delta_alpha");
         let w_beta = self.delta_beta.as_ref().expect("delta_beta");
-        let a_bias = self
-            .delta_alpha_bias
-            .as_ref()
-            .expect("delta_alpha_bias")
-            .val()
-            .reshape([1, 1, kv]);
-        let alpha = sigmoid(w_alpha.forward_3d(z.clone(), AmpPrecision::F32) + a_bias);
         // ICLR 2025 Gated DeltaNet Theorem 1: beta in (0, 2) allows negative eigenvalues
         // (1 - beta in (-1, 1), Householder reflections) while keeping spectral norm <= alpha < 1.
         // Subtracting ln(3) initializes beta = 2 * sigmoid(-ln(3)) = 0.50 identically to sigmoid(0).
         let beta = sigmoid(w_beta.forward_3d(z.clone(), AmpPrecision::F32) - 3.0f32.ln()) * 2.0;
 
-        let mut ctx_h = crate::kernels_deltanet::gated_deltanet_bshd_cube(
-            q,
-            k,
-            v,
-            alpha,
-            beta,
-            &layout.doc_i32,
-            amp,
-        );
+        let mut ctx_h = if let Some(kda_down) = &self.delta_kda_down {
+            let kda_up = self.delta_kda_up.as_ref().expect("delta_kda_up");
+            let kda_bias = self
+                .delta_kda_bias
+                .as_ref()
+                .expect("delta_kda_bias")
+                .val()
+                .reshape([1, 1, kv * hd]);
+            let mid = kda_down.forward_3d(z.clone(), AmpPrecision::F32);
+            let alpha_flat = sigmoid(kda_up.forward_3d(mid, AmpPrecision::F32) + kda_bias);
+            let alpha = alpha_flat.reshape([b, t, kv, hd]);
+            crate::kernels_kda::kda_deltanet_bshd_cube(q, k, v, alpha, beta, &layout.doc_i32, amp)
+        } else {
+            let w_alpha = self.delta_alpha.as_ref().expect("delta_alpha");
+            let a_bias = self
+                .delta_alpha_bias
+                .as_ref()
+                .expect("delta_alpha_bias")
+                .val()
+                .reshape([1, 1, kv]);
+            let alpha = sigmoid(w_alpha.forward_3d(z.clone(), AmpPrecision::F32) + a_bias);
+            crate::kernels_deltanet::gated_deltanet_bshd_cube(
+                q,
+                k,
+                v,
+                alpha,
+                beta,
+                &layout.doc_i32,
+                amp,
+            )
+        };
         if let Some(og) = &self.output_gate {
             let g = sigmoid(og.forward_3d(z, amp)).unsqueeze_dim::<4>(3);
             ctx_h = ctx_h * g;
@@ -456,6 +581,7 @@ pub struct KoraBlock {
     pub attn: KoraAttention,
     pub ffn: Relu2Ffn,
     pub experts: Option<RoutedExperts>,
+    pub zero_centered_rms: bool,
 }
 
 impl KoraBlock {
@@ -482,10 +608,8 @@ impl KoraBlock {
         let ffn = Relu2Ffn::with_down_std(cfg.d, width, std, cfg.bounded_relu2, device);
         let experts = routed.then(|| RoutedExperts::with_down_std(cfg, std, device));
         Self {
-            pre: RmsNormConfig::new(cfg.d).with_epsilon(EPS).init(device),
-            post: RmsNormConfig::new(cfg.post_width(layer_idx))
-                .with_epsilon(EPS)
-                .init(device),
+            pre: init_rms_norm(cfg.d, cfg.zero_centered_rms, device),
+            post: init_rms_norm(cfg.post_width(layer_idx), cfg.zero_centered_rms, device),
             hc0: use_kora.then(|| Mhc2::new_with_ortho(cfg.d, cfg.mhc_ortho, device)),
             hc1: use_kora.then(|| Mhc2::new_with_ortho(cfg.d, cfg.mhc_ortho, device)),
             canon0: use_kora.then(|| CanonConv::new(cfg.d, device)),
@@ -493,17 +617,23 @@ impl KoraBlock {
             attn: KoraAttention::new_layer(cfg, layer_idx, device),
             ffn,
             experts,
+            zero_centered_rms: cfg.zero_centered_rms,
         }
     }
 
-    fn post_norm(&self, x: Tensor<3>) -> Tensor<3> {
+    pub(crate) fn post_norm(&self, x: Tensor<3>) -> Tensor<3> {
         let d = x.dims()[2];
         let trained = self.post.gamma.dims()[0];
         if trained == d {
-            return rms_norm_3d(&self.post, x);
+            return rms_norm_3d_zc(&self.post, x, self.zero_centered_rms);
         }
         let tail = Tensor::<1>::ones([d - trained], &x.device());
-        let gamma = Tensor::cat(vec![self.post.gamma.val(), tail], 0);
+        let front = if self.zero_centered_rms {
+            self.post.gamma.val() + 1.0
+        } else {
+            self.post.gamma.val()
+        };
+        let gamma = Tensor::cat(vec![front, tail], 0);
         rms_norm_unit_3d(x) * gamma.reshape([1, 1, d])
     }
 
@@ -514,7 +644,7 @@ impl KoraBlock {
         amp: impl Into<AmpPrecision>,
     ) -> Tensor<3> {
         let amp = amp.into();
-        let z_a = rms_norm_3d(&self.pre, x.clone());
+        let z_a = rms_norm_3d_zc(&self.pre, x.clone(), self.zero_centered_rms);
         let (a_out, _) =
             if crate::kernels::is_cube_device(&z_a.device()) && self.attn.head_dim == 64 {
                 self.attn.forward_bshd(z_a, layout, &[], None, amp)
@@ -537,14 +667,45 @@ impl KoraBlock {
         moe_load: Option<&crate::moe::MoeLoadState>,
         amp: impl Into<AmpPrecision>,
     ) -> (Tensor<3>, Tensor<3>, Tensor<4>, Option<Tensor<1>>) {
-        let amp = amp.into();
+        let (s0, s1, v, c, _) = self.forward_kora_with_shared(
+            s0,
+            s1,
+            layout,
+            value_anchors,
+            depth_route,
+            moe_load,
+            amp.into(),
+            None,
+        );
+        (s0, s1, v, c)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn forward_kora_with_shared(
+        &self,
+        s0: Tensor<3>,
+        s1: Tensor<3>,
+        layout: &DocumentLayout,
+        value_anchors: &[Tensor<4>],
+        depth_route: Option<&DepthRoute>,
+        moe_load: Option<&crate::moe::MoeLoadState>,
+        amp: AmpPrecision,
+        shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (
+        Tensor<3>,
+        Tensor<3>,
+        Tensor<4>,
+        Option<Tensor<1>>,
+        Option<(Tensor<4>, Tensor<4>)>,
+    ) {
         let hc0 = self.hc0.as_ref().expect("hc0");
         let (h_a, ctrl0) = hc0.read_fused(&s0, &s1);
-        let pre_h = rms_norm_3d(&self.pre, h_a);
+        let pre_h = rms_norm_3d_zc(&self.pre, h_a, self.zero_centered_rms);
         let z_a = self.canon0.as_ref().expect("canon0").forward(pre_h, layout);
-        let (att_out, v_out) = self
-            .attn
-            .forward(z_a, layout, value_anchors, depth_route, amp);
+        let (att_out, v_out, produced_kv) =
+            self.attn
+                .forward_with_shared(z_a, layout, value_anchors, depth_route, amp, shared_kv);
         let (s0, s1) = hc0.write_fused(s0, s1, ctrl0, att_out);
 
         let hc1 = self.hc1.as_ref().expect("hc1");
@@ -565,32 +726,45 @@ impl KoraBlock {
             None
         };
         let (s0, s1) = hc1.write_fused(s0, s1, ctrl1, delta);
-        (s0, s1, v_out, counts)
+        (s0, s1, v_out, counts, produced_kv)
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn forward_kora_packed(
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn forward_kora_packed_with_shared(
         &self,
         streams: Tensor<4>,
         layout: &DocumentLayout,
         value_anchors: &[Tensor<4>],
         depth_route: Option<&DepthRoute>,
         moe_load: Option<&crate::moe::MoeLoadState>,
-        amp: impl Into<AmpPrecision>,
-    ) -> (Tensor<4>, Tensor<4>, Option<Tensor<1>>) {
-        let amp = amp.into();
+        amp: AmpPrecision,
+        shared_kv: Option<&(Tensor<4>, Tensor<4>)>,
+    ) -> (
+        Tensor<4>,
+        Tensor<4>,
+        Option<Tensor<1>>,
+        Option<(Tensor<4>, Tensor<4>)>,
+    ) {
         let hc0 = self.hc0.as_ref().expect("hc0");
         let (h_a, ctrl0) = hc0.read_packed_cube(streams.clone());
-        let pre_h = rms_norm_3d(&self.pre, h_a);
+        let pre_h = rms_norm_3d_zc(&self.pre, h_a, self.zero_centered_rms);
         let z_a = self.canon0.as_ref().expect("canon0").forward(pre_h, layout);
-        let (att_out, v_out) =
-            if crate::kernels::is_cube_device(&z_a.device()) && self.attn.head_dim == 64 {
-                self.attn
-                    .forward_bshd(z_a, layout, value_anchors, depth_route, amp)
-            } else {
-                self.attn
-                    .forward(z_a, layout, value_anchors, depth_route, amp)
-            };
+        let (att_out, v_out, produced_kv) = if crate::kernels::is_cube_device(&z_a.device())
+            && self.attn.head_dim == 64
+        {
+            self.attn.forward_bshd_with_shared(
+                z_a,
+                layout,
+                value_anchors,
+                depth_route,
+                amp,
+                shared_kv,
+            )
+        } else {
+            self.attn
+                .forward_with_shared(z_a, layout, value_anchors, depth_route, amp, shared_kv)
+        };
         let streams = hc0.write_packed_cube(streams, ctrl0, att_out);
 
         let hc1 = self.hc1.as_ref().expect("hc1");
@@ -611,11 +785,29 @@ impl KoraBlock {
             None
         };
         let streams = hc1.write_packed_cube(streams, ctrl1, delta);
-        (streams, v_out, counts)
+        (streams, v_out, counts, produced_kv)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct ExitStats {
+    pub depth: Option<Tensor<1>>,
+    pub kl: Option<Tensor<1>>,
+}
+
+impl ExitStats {
+    pub fn add_penalty(&self, loss: Tensor<1>, beta: f32) -> Tensor<1> {
+        match &self.kl {
+            Some(kl) => loss + kl.clone() * beta,
+            None => loss,
+        }
     }
 }
 
 pub struct ForwardInfo {
+    pub adaptive_expected_depth: Option<Tensor<1>>,
+    /// Unweighted KL in nats, averaged over valid targets.
+    pub adaptive_kl_loss: Option<Tensor<1>>,
     pub mix_nll: Tensor<1>,
     pub base_nll: Tensor<1>,
     pub sigreg_loss: Tensor<1>,
@@ -649,7 +841,7 @@ fn e2_inputs(
     (q_sub, mask.slice([step]))
 }
 
-fn unpack_streams(streams: Tensor<4>) -> (Tensor<3>, Tensor<3>) {
+pub(crate) fn unpack_streams(streams: Tensor<4>) -> (Tensor<3>, Tensor<3>) {
     let [b, t, _, d] = streams.dims();
     let s0 = streams
         .clone()
@@ -670,6 +862,10 @@ pub struct KoraModel {
     pub semantic: Vec<SemanticReader>, // Full only (aligned to `cfg.readers`)
     pub backout_lam: Option<Param<Tensor<1>>>, // [3]
     pub backout_beta: Option<Param<Tensor<1>>>, // [1]
+    pub ouro_halt: Option<OuroHaltHead>,
+    pub adaptive_prior_beta: f32,
+    pub adaptive_prior_tau: f32,
+    pub adaptive_exit_threshold: f32,
     pub loop_embed: Option<Param<Tensor<1>>>, // [d] Paper 09 iso-stored Kora-Loop pass-2 cue
     pub final_norm: RmsNorm,
     pub pointer: Option<DualCopyDoc>, // Full only
@@ -690,6 +886,8 @@ pub struct KoraModel {
     pub expert_width: usize,
     pub vstack: bool,
     pub loop_passes: usize,
+    pub shared_global_kv: bool,
+    pub zero_centered_rms: bool,
     #[module(skip)]
     heldout_precision: Option<AmpPrecision>,
 }
@@ -718,8 +916,9 @@ impl KoraModel {
         };
         let is_full = cfg.arch == ArchMode::Full;
         let memory = is_full.then(|| SkipHashEngram::new(cfg, device));
-        let bank = is_full.then(|| SharedSemBank::new(cfg, device));
-        let semantic = if is_full {
+        let use_sembank = is_full && !cfg.no_sembank;
+        let bank = use_sembank.then(|| SharedSemBank::new(cfg, device));
+        let semantic = if use_sembank {
             cfg.readers
                 .iter()
                 .map(|_| SemanticReader::new(cfg, device))
@@ -733,7 +932,7 @@ impl KoraModel {
             .then(|| Initializer::Constant { value: 0.6 }.init([1], device));
         let loop_embed = (cfg.arch != ArchMode::Dense && cfg.loop_core)
             .then(|| Initializer::Zeros.init([cfg.d], device));
-        let final_norm = RmsNormConfig::new(cfg.d).with_epsilon(EPS).init(device);
+        let final_norm = init_rms_norm(cfg.d, cfg.zero_centered_rms, device);
         let pointer = is_full.then(|| DualCopyDoc::new(cfg, device));
 
         let arch_code = match cfg.arch {
@@ -751,6 +950,10 @@ impl KoraModel {
             semantic,
             backout_lam,
             backout_beta,
+            ouro_halt: cfg.adaptive_loop.then(|| OuroHaltHead::new(cfg.d, device)),
+            adaptive_prior_beta: cfg.adaptive_prior_beta,
+            adaptive_prior_tau: cfg.adaptive_prior_tau,
+            adaptive_exit_threshold: cfg.adaptive_exit_threshold,
             loop_embed,
             final_norm,
             pointer,
@@ -774,7 +977,28 @@ impl KoraModel {
             } else {
                 1
             },
+            shared_global_kv: cfg.shared_global_kv,
+            zero_centered_rms: cfg.zero_centered_rms,
             heldout_precision: None,
+        }
+    }
+
+    /// Paper 15 Option A2 shared global KV donor index for physical layer `layer_idx`.
+    pub fn global_kv_owner(&self, layer_idx: usize) -> Option<usize> {
+        if !self.shared_global_kv || self.layers[layer_idx].attn.is_deltanet() {
+            return None;
+        }
+        let mut globals = self
+            .layers
+            .iter()
+            .enumerate()
+            .filter_map(|(i, b)| (!b.attn.is_deltanet()).then_some(i));
+        let first = globals.next()?;
+        let second = globals.next().unwrap_or(first);
+        if layer_idx <= second {
+            Some(layer_idx)
+        } else {
+            Some(second)
         }
     }
 
@@ -801,6 +1025,202 @@ impl KoraModel {
         (Cow::Owned(snapshot), false)
     }
 
+    /// Mix core exits before the shared tail and the single language-model head.
+    pub(crate) fn mix_exits(
+        &self,
+        candidates: Vec<Tensor<4>>,
+        layout: &DocumentLayout,
+    ) -> (Tensor<4>, ExitStats) {
+        let halts = self.exit_hazards(&candidates);
+        self.mix_with_hazards(candidates, &halts, layout)
+    }
+
+    pub(crate) fn exit_hazards(&self, candidates: &[Tensor<4>]) -> Vec<Tensor<2>> {
+        let head = self.ouro_halt.as_ref().expect("adaptive head");
+        assert_eq!(candidates.len(), self.loop_passes);
+        candidates[..candidates.len() - 1]
+            .iter()
+            .map(|x| {
+                let (s0, s1) = unpack_streams(x.clone());
+                head.halt_prob(&s0, &s1)
+            })
+            .collect()
+    }
+
+    pub(crate) fn mix_with_hazards(
+        &self,
+        candidates: Vec<Tensor<4>>,
+        halts: &[Tensor<2>],
+        layout: &DocumentLayout,
+    ) -> (Tensor<4>, ExitStats) {
+        assert_eq!(candidates.len(), halts.len() + 1);
+        let dist = compute_exit_distribution(halts, &layout.valid_f, self.adaptive_prior_tau);
+        let mixed = candidates
+            .into_iter()
+            .zip(dist.probs)
+            .map(|(x, q)| x * q.reshape([layout.batch, layout.seq_len, 1, 1]))
+            .reduce(|a, b| a + b)
+            .expect("loop exits");
+        (
+            mixed,
+            ExitStats {
+                depth: Some(dist.expected_depth),
+                kl: Some(dist.kl_to_prior),
+            },
+        )
+    }
+
+    /// Shared by the full graph, the untracked sweep and per-layer replay.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    pub(crate) fn prepare_packed(
+        &self,
+        i: usize,
+        mut streams: Tensor<4>,
+        layout: &DocumentLayout,
+        loads: &KoraLoadStates,
+        anchors: &mut Vec<Tensor<3>>,
+        cached_anchor_stack: &mut Option<Tensor<4>>,
+        static_mem: Option<&Tensor<3>>,
+        rho_tab: Option<&Tensor<1>>,
+        norm_bank: Option<&NormalizedSemBank>,
+        collect_sem: bool,
+        amp: AmpPrecision,
+    ) -> (
+        Tensor<4>,
+        Option<Tensor<3>>,
+        Option<((Tensor<2>, Tensor<2>), Tensor<1>, Option<Tensor<3>>)>,
+    ) {
+        let depth_route = (i > 0).then(|| &self.depth[i - 1]);
+        let mut reader = None;
+        let static_site = self
+            .memory
+            .as_ref()
+            .and_then(|_| self.static_layers.iter().position(|&l| l == i));
+        let sem_site = self
+            .bank
+            .as_ref()
+            .and_then(|_| self.readers.iter().position(|&l| l == i));
+        let needs_base_h = (!self.vstack)
+            && ((static_site.is_some() && rho_tab.is_none())
+                || sem_site.is_some_and(|r| self.semantic[r].v2.is_none()));
+
+        let mut before_opt: Option<Tensor<3>> = None;
+        let mut h_opt: Option<Tensor<3>> = None;
+        let mut touched = false;
+
+        let new_anchor = if i.is_multiple_of(self.depth_stride) {
+            let before = crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4);
+            let anc = rms_norm_unit_3d(before.clone());
+            before_opt = Some(before);
+            Some(anc)
+        } else {
+            None
+        };
+
+        let anchor = new_anchor.clone();
+        if !self.vstack
+            && let Some(anc) = &new_anchor
+        {
+            anchors.push(anc.clone());
+            *cached_anchor_stack = None;
+        }
+
+        if let Some(route) = depth_route {
+            let stacked =
+                cached_anchor_stack.get_or_insert_with(|| Tensor::stack(anchors.clone(), 2));
+            if !needs_base_h && anchors.len() <= 8 {
+                streams = route.route_streams_packed_cube(streams, stacked);
+            } else {
+                let before = before_opt.get_or_insert_with(|| {
+                    crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
+                });
+                let routed = route.route_hidden_stacked(before.clone(), stacked);
+                if self.vstack {
+                    streams =
+                        crate::kernels::streams_add_both_cube(streams, routed - before.clone());
+                } else {
+                    h_opt = Some(routed);
+                    touched = true;
+                }
+            }
+        }
+
+        // V4 non-self DepthRoute: append new anchor AFTER routing at layer i > 0.
+        if self.vstack
+            && let Some(anc) = new_anchor
+        {
+            anchors.push(anc);
+            *cached_anchor_stack = None;
+        }
+
+        if let (Some(mem_mod), Some(mem_feat), Some(site)) = (&self.memory, static_mem, static_site)
+        {
+            if let Some(rho_tab) = rho_tab {
+                let h = crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4);
+                let (us0, us1) = unpack_streams(streams);
+                let (ns0, ns1) = mem_mod.inject_streams_v3_cached_amp(
+                    us0,
+                    us1,
+                    &h,
+                    mem_feat,
+                    site,
+                    rho_tab.clone(),
+                    amp,
+                );
+                streams = Tensor::stack(vec![ns0, ns1], 2);
+            } else {
+                let before = before_opt.get_or_insert_with(|| {
+                    crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
+                });
+                let h_in = h_opt.take().unwrap_or_else(|| before.clone());
+                h_opt = Some(mem_mod.inject(h_in, mem_feat, site, amp));
+                touched = true;
+            }
+        }
+
+        if let (Some(bank), Some(keys), Some(r_idx)) = (&self.bank, norm_bank, sem_site) {
+            let sr = &self.semantic[r_idx];
+            let h_in = if sr.v2.is_some() {
+                crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
+            } else {
+                let before = before_opt.get_or_insert_with(|| {
+                    crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
+                });
+                h_opt.take().unwrap_or_else(|| before.clone())
+            };
+            let out = sr.forward_with_normalized_keys(
+                h_in,
+                bank,
+                keys,
+                &loads.sem[r_idx],
+                layout,
+                collect_sem,
+                amp,
+            );
+            reader = Some((
+                (out.counts_i, out.counts_j),
+                out.gate_valid_sum,
+                out.sig_query,
+            ));
+            if let Some(v2) = &sr.v2 {
+                let (us0, us1) = unpack_streams(streams);
+                let (ns0, ns1) = v2.write_streams(us0, us1, out.scaled_y.expect("V2 write"));
+                streams = Tensor::stack(vec![ns0, ns1], 2);
+            } else {
+                h_opt = Some(out.h);
+                touched = true;
+            }
+        }
+
+        if touched {
+            let h = h_opt.expect("touched implies h_opt");
+            let before = before_opt.expect("touched implies before_opt");
+            streams = crate::kernels::streams_add_both_cube(streams, h - before);
+        }
+
+        (streams, anchor, reader)
+    }
+
     /// Exact forward trunk returning final normalized hidden states `[B, T, d]` plus routing/SIGReg outputs.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn forward_features(
@@ -820,14 +1240,24 @@ impl KoraModel {
         Tensor<1>,
     ) {
         let amp = self.heldout_precision.unwrap_or_else(|| amp.into());
-        let (h, moe, sem, gates, reg, _) =
+        let (h, moe, sem, gates, reg, _, exits) =
             self.forward_inner(ids, layout, loads, sigreg, e2_lam, training, amp);
-        (h, moe, sem, gates, reg)
+        (
+            h,
+            moe,
+            sem,
+            gates,
+            if training {
+                exits.add_penalty(reg, self.adaptive_prior_beta)
+            } else {
+                reg
+            },
+        )
     }
 
     // Both training and KoraFlash taps must use exactly the same stream updates.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    fn forward_inner(
+    pub(crate) fn forward_inner(
         &self,
         ids: Tensor<2, Int>,
         layout: &DocumentLayout,
@@ -843,7 +1273,9 @@ impl KoraModel {
         Vec<Tensor<1>>,
         Tensor<1>,
         Vec<Tensor<3>>,
+        ExitStats,
     ) {
+        let mut exits = ExitStats::default();
         let [b, t] = ids.dims();
         let d = self.d_model;
         let dev = ids.device();
@@ -855,12 +1287,13 @@ impl KoraModel {
                 x = blk.forward_dense(x, layout, amp);
             }
             return (
-                rms_norm_3d(&self.final_norm, x),
+                rms_norm_3d_zc(&self.final_norm, x, self.zero_centered_rms),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Tensor::<1>::zeros([1], &dev),
                 Vec::new(),
+                exits,
             );
         }
 
@@ -901,138 +1334,32 @@ impl KoraModel {
         let loop_end = self.layers.len().saturating_sub(loop_start);
         let mut moe_layer_slot: Vec<Option<usize>> = vec![None; self.layers.len()];
         let mut va_len_at_layer: Vec<usize> = vec![0; self.layers.len()];
+        let mut shared_kv_banks: HashMap<usize, (Tensor<4>, Tensor<4>)> = HashMap::new();
         let mut moe_idx = 0usize;
         let (s0, s1) = if crate::kernels::is_cube_device(&dev) {
             let mut streams = Tensor::stack(vec![s0_init, s1_init], 2);
             for (i, blk) in self.layers.iter().enumerate() {
                 let depth_route = (i > 0).then(|| &self.depth[i - 1]);
-                let static_site = self
-                    .memory
-                    .as_ref()
-                    .and_then(|_| self.static_layers.iter().position(|&l| l == i));
-                let sem_site = self
-                    .bank
-                    .as_ref()
-                    .and_then(|_| self.readers.iter().position(|&l| l == i));
-                let needs_base_h = (!self.vstack)
-                    && ((static_site.is_some() && rho_tab.is_none())
-                        || sem_site.is_some_and(|r| self.semantic[r].v2.is_none()));
-
-                let mut before_opt: Option<Tensor<3>> = None;
-                let mut h_opt: Option<Tensor<3>> = None;
-                let mut touched = false;
-
-                let new_anchor = if i % self.depth_stride == 0 {
-                    let before = crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4);
-                    let anc = rms_norm_unit_3d(before.clone());
-                    before_opt = Some(before);
-                    Some(anc)
-                } else {
-                    None
-                };
-
-                if !self.vstack
-                    && let Some(anc) = &new_anchor
-                {
-                    anchors.push(anc.clone());
-                    cached_anchor_stack = None;
-                }
-
-                if let Some(route) = depth_route {
-                    let stacked = cached_anchor_stack
-                        .get_or_insert_with(|| Tensor::stack(anchors.clone(), 2));
-                    if !needs_base_h && anchors.len() <= 8 {
-                        streams = route.route_streams_packed_cube(streams, stacked);
-                    } else {
-                        let before = before_opt.get_or_insert_with(|| {
-                            crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
-                        });
-                        let routed = route.route_hidden_stacked(before.clone(), stacked);
-                        if self.vstack {
-                            streams = crate::kernels::streams_add_both_cube(
-                                streams,
-                                routed - before.clone(),
-                            );
-                        } else {
-                            h_opt = Some(routed);
-                            touched = true;
-                        }
-                    }
-                }
-
-                // V4 non-self DepthRoute: append new anchor AFTER routing at layer i > 0.
-                if self.vstack
-                    && let Some(anc) = new_anchor
-                {
-                    anchors.push(anc);
-                    cached_anchor_stack = None;
-                }
-
-                if let (Some(mem_mod), Some(mem_feat), Some(site)) =
-                    (&self.memory, &static_mem, static_site)
-                {
-                    if let Some(rho_tab) = &rho_tab {
-                        let h = crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4);
-                        let (us0, us1) = unpack_streams(streams);
-                        let (ns0, ns1) = mem_mod.inject_streams_v3_cached_amp(
-                            us0,
-                            us1,
-                            &h,
-                            mem_feat,
-                            site,
-                            rho_tab.clone(),
-                            amp,
-                        );
-                        streams = Tensor::stack(vec![ns0, ns1], 2);
-                    } else {
-                        let before = before_opt.get_or_insert_with(|| {
-                            crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
-                        });
-                        let h_in = h_opt.take().unwrap_or_else(|| before.clone());
-                        h_opt = Some(mem_mod.inject(h_in, mem_feat, site, amp));
-                        touched = true;
-                    }
-                }
-
-                if let (Some(bank), Some(keys), Some(r_idx)) = (&self.bank, &norm_bank, sem_site) {
-                    let sr = &self.semantic[r_idx];
-                    let h_in = if sr.v2.is_some() {
-                        crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
-                    } else {
-                        let before = before_opt.get_or_insert_with(|| {
-                            crate::kernels::streams_blend_cube(streams.clone(), 0.6, 0.4)
-                        });
-                        h_opt.take().unwrap_or_else(|| before.clone())
-                    };
-                    let out = sr.forward_with_normalized_keys(
-                        h_in,
-                        bank,
-                        keys,
-                        &loads.sem[r_idx],
-                        layout,
-                        collect_sem,
-                        amp,
-                    );
-                    sem_counts.push((out.counts_i, out.counts_j));
-                    sem_gate_sums.push(out.gate_valid_sum);
-                    if let Some(sq) = out.sig_query {
+                let (prepared, _, reader) = self.prepare_packed(
+                    i,
+                    streams,
+                    layout,
+                    loads,
+                    &mut anchors,
+                    &mut cached_anchor_stack,
+                    static_mem.as_ref(),
+                    rho_tab.as_ref(),
+                    norm_bank.as_ref(),
+                    collect_sem,
+                    amp,
+                );
+                streams = prepared;
+                if let Some((counts, gate, query)) = reader {
+                    sem_counts.push(counts);
+                    sem_gate_sums.push(gate);
+                    if let Some(sq) = query {
                         sig_queries.push(sq);
                     }
-                    if let Some(v2) = &sr.v2 {
-                        let (us0, us1) = unpack_streams(streams);
-                        let (ns0, ns1) =
-                            v2.write_streams(us0, us1, out.scaled_y.expect("V2 write"));
-                        streams = Tensor::stack(vec![ns0, ns1], 2);
-                    } else {
-                        h_opt = Some(out.h);
-                        touched = true;
-                    }
-                }
-
-                if touched {
-                    let h = h_opt.expect("touched implies h_opt");
-                    let before = before_opt.expect("touched implies before_opt");
-                    streams = crate::kernels::streams_add_both_cube(streams, h - before);
                 }
 
                 let m_load = if blk.experts.is_some() {
@@ -1045,14 +1372,24 @@ impl KoraModel {
                 };
 
                 va_len_at_layer[i] = value_anchors.len();
-                let (n_streams, v_out, mc) = blk.forward_kora_packed(
+                let kv_owner = self.global_kv_owner(i);
+                let donor_kv = kv_owner
+                    .filter(|&owner| owner != i)
+                    .and_then(|owner| shared_kv_banks.get(&owner));
+                let (n_streams, v_out, mc, produced_kv) = blk.forward_kora_packed_with_shared(
                     streams,
                     layout,
                     &value_anchors,
                     depth_route,
                     m_load,
                     amp,
+                    donor_kv,
                 );
+                if let (Some(owner), Some(kv_pair)) = (kv_owner, produced_kv)
+                    && owner == i
+                {
+                    shared_kv_banks.insert(owner, kv_pair);
+                }
                 streams = n_streams;
                 if i == 0 || (self.vstack && v4_anchor_layers.contains(&i)) {
                     value_anchors.push(v_out);
@@ -1065,7 +1402,11 @@ impl KoraModel {
                     && i + 1 == loop_end
                 {
                     let extra_passes = self.loop_passes.saturating_sub(1).max(1);
+                    let mut candidates = Vec::new();
                     for pass in 1..=extra_passes {
+                        if self.ouro_halt.is_some() {
+                            candidates.push(streams.clone());
+                        }
                         let cue = (le.val() * (pass as f32))
                             .reshape([1, 1, d])
                             .expand([b, t, d]);
@@ -1079,13 +1420,23 @@ impl KoraModel {
                             let m_load2 = slot_opt.map(|slot| &loads.moe[slot]);
                             let va_slice = &value_anchors[..va_len_at_layer[j]];
                             let dr2 = (j > 0).then(|| &self.depth[j - 1]);
-                            let (ns2, _, mc2) = self.layers[j]
-                                .forward_kora_packed(streams, layout, va_slice, dr2, m_load2, amp);
+                            let loop_donor = self
+                                .global_kv_owner(j)
+                                .and_then(|owner| shared_kv_banks.get(&owner));
+                            let (ns2, _, mc2, _) = self.layers[j].forward_kora_packed_with_shared(
+                                streams, layout, va_slice, dr2, m_load2, amp, loop_donor,
+                            );
                             streams = ns2;
                             if let (Some(c2), Some(slot)) = (mc2, slot_opt) {
                                 moe_counts[slot] = moe_counts[slot].clone() + c2;
                             }
                         }
+                    }
+                    if self.ouro_halt.is_some() {
+                        candidates.push(streams);
+                        let (mixed, stats) = self.mix_exits(candidates, layout);
+                        exits = stats;
+                        streams = mixed;
                     }
                 }
             }
@@ -1198,8 +1549,25 @@ impl KoraModel {
                 };
 
                 va_len_at_layer[i] = value_anchors.len();
-                let (ns0, ns1, v_out, mc) =
-                    blk.forward_kora(s0, s1, layout, &value_anchors, depth_route, m_load, amp);
+                let kv_owner = self.global_kv_owner(i);
+                let donor_kv = kv_owner
+                    .filter(|&owner| owner != i)
+                    .and_then(|owner| shared_kv_banks.get(&owner));
+                let (ns0, ns1, v_out, mc, produced_kv) = blk.forward_kora_with_shared(
+                    s0,
+                    s1,
+                    layout,
+                    &value_anchors,
+                    depth_route,
+                    m_load,
+                    amp,
+                    donor_kv,
+                );
+                if let (Some(owner), Some(kv_pair)) = (kv_owner, produced_kv)
+                    && owner == i
+                {
+                    shared_kv_banks.insert(owner, kv_pair);
+                }
                 s0 = ns0;
                 s1 = ns1;
                 if i == 0 || (self.vstack && v4_anchor_layers.contains(&i)) {
@@ -1213,7 +1581,11 @@ impl KoraModel {
                     && i + 1 == loop_end
                 {
                     let extra_passes = self.loop_passes.saturating_sub(1).max(1);
+                    let mut candidates = Vec::new();
                     for pass in 1..=extra_passes {
+                        if self.ouro_halt.is_some() {
+                            candidates.push(Tensor::stack(vec![s0.clone(), s1.clone()], 2));
+                        }
                         let cue = (le.val() * (pass as f32)).reshape([1, 1, d]);
                         s0 = s0 + cue.clone();
                         s1 = s1 + cue;
@@ -1226,14 +1598,25 @@ impl KoraModel {
                             let m_load2 = slot_opt.map(|slot| &loads.moe[slot]);
                             let va_slice = &value_anchors[..va_len_at_layer[j]];
                             let dr2 = (j > 0).then(|| &self.depth[j - 1]);
-                            let (ns0_2, ns1_2, _, mc2) = self.layers[j]
-                                .forward_kora(s0, s1, layout, va_slice, dr2, m_load2, amp);
+                            let loop_donor = self
+                                .global_kv_owner(j)
+                                .and_then(|owner| shared_kv_banks.get(&owner));
+                            let (ns0_2, ns1_2, _, mc2, _) = self.layers[j]
+                                .forward_kora_with_shared(
+                                    s0, s1, layout, va_slice, dr2, m_load2, amp, loop_donor,
+                                );
                             s0 = ns0_2;
                             s1 = ns1_2;
                             if let (Some(c2), Some(slot)) = (mc2, slot_opt) {
                                 moe_counts[slot] = moe_counts[slot].clone() + c2;
                             }
                         }
+                    }
+                    if self.ouro_halt.is_some() {
+                        candidates.push(Tensor::stack(vec![s0, s1], 2));
+                        let (mixed, stats) = self.mix_exits(candidates, layout);
+                        exits = stats;
+                        (s0, s1) = unpack_streams(mixed);
                     }
                 }
             }
@@ -1259,7 +1642,7 @@ impl KoraModel {
             let back = anchors[1].clone() * l0 + anchors[2].clone() * l1 + anchors[3].clone() * l2;
             h = h - rho * back;
         }
-        let h_final = rms_norm_3d(&self.final_norm, h);
+        let h_final = rms_norm_3d_zc(&self.final_norm, h, self.zero_centered_rms);
 
         // E2 AdaSemReg auxiliary loss (updates ONLY semantic reader query matrices)
         let reg_loss = if collect_sem && !sig_queries.is_empty() {
@@ -1283,6 +1666,7 @@ impl KoraModel {
             sem_gate_sums,
             reg_loss,
             anchors,
+            exits,
         )
     }
 
@@ -1294,7 +1678,7 @@ impl KoraModel {
         loads: &KoraLoadStates,
         amp: impl Into<AmpPrecision>,
     ) -> (Tensor<3>, Vec<Tensor<3>>) {
-        let (h, _, _, _, _, taps) =
+        let (h, _, _, _, _, taps, _) =
             self.forward_inner(ids, layout, loads, None, 0.0, false, amp.into());
         (h, taps.into_iter().map(|a| a.detach()).collect())
     }
@@ -1315,8 +1699,15 @@ impl KoraModel {
         amp: impl Into<AmpPrecision>,
     ) -> (Tensor<1>, ForwardInfo) {
         let amp = amp.into();
-        let (h, moe_counts, sem_counts, sem_gate_sums, reg_loss) =
-            self.forward_features(ids, layout, loads, sigreg, e2_lam, training, amp);
+        let (h, moe_counts, sem_counts, sem_gate_sums, reg_loss, _, exits) = self.forward_inner(
+            ids,
+            layout,
+            loads,
+            sigreg,
+            e2_lam,
+            training,
+            self.heldout_precision.unwrap_or(amp),
+        );
 
         let ptr_out = self
             .pointer
@@ -1349,10 +1740,15 @@ impl KoraModel {
         );
 
         let sigreg_detached = reg_loss.clone().detach();
-        let total = ce_loss + reg_loss;
+        let mut total = ce_loss + reg_loss;
+        if training {
+            total = exits.add_penalty(total, self.adaptive_prior_beta);
+        }
         (
             total,
             ForwardInfo {
+                adaptive_expected_depth: exits.depth.map(Tensor::detach),
+                adaptive_kl_loss: exits.kl.map(Tensor::detach),
                 mix_nll,
                 base_nll,
                 sigreg_loss: sigreg_detached,
@@ -1441,6 +1837,9 @@ impl KoraModel {
         }
         if let Some(le) = &self.loop_embed {
             map.insert(le.id, GradBucket::TrunkAdam);
+        }
+        if let Some(head) = &self.ouro_halt {
+            add_module(head, GradBucket::TrunkAdam, &mut map);
         }
         add_module(&self.final_norm, GradBucket::TrunkAdam, &mut map);
         for blk in &self.layers {
@@ -1588,8 +1987,8 @@ mod tests {
                 |y: &Tensor<3>| ((y.clone() * x.clone().detach()).sum() / t as f32).backward();
             let (actual, _) = attn.forward(x.clone(), &layout, &[], None, AmpPrecision::F32);
             let grads = backward(&actual);
-            let (expected, _) =
-                attn.forward_with_chunk(x.clone(), &layout, &[], None, AmpPrecision::F32, t);
+            let (expected, _, _) =
+                attn.forward_with_chunk(x.clone(), &layout, &[], None, AmpPrecision::F32, t, None);
             let reference = backward(&expected);
             let check = |name: &str, diff: Tensor<1>| {
                 let err = diff.abs().max().into_scalar::<f32>();

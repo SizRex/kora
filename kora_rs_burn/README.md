@@ -1,12 +1,14 @@
-# Kora v3.0 / v4.0 on Burn
+# Kora v3.0 / v4.0 / v5.0 on Burn
 
-Pure-Rust pretraining, post-training, evaluation and inference for Kora v3.0
-and opt-in v3.1/v3.2/v4.0 upgrades (including **Kora v4.0 Hybrid-Loop**:
-3:1 Grouped Gated DeltaNet + Householder `beta in (0, 2)` + Iso-Stored Recurrent
-Core). **Burn 0.22.1** is the only direct
+Pure-Rust pretraining, post-training (SFT + Dr.GRPO RLVR for math and tool calling),
+evaluation, bounded-RAM sharded `CorpusV2` streaming, and OpenAI-compatible HTTP/SSE
+inference (including `tools` / `tool_calls`) for Kora v3.0 through **Kora v5.0 Lean-A**
+(3:1 channel-wise Kimi KDA DeltaNet + two Shared Global KV banks + Zero-Centered
+RMSNorm + iso-parameter FFN reinvestment + opt-in Ouro adaptive early-exit + `Kora-150M`
+v1-tier preset). **Burn 0.22.1** is the only direct
 dependency (`features = ["cubecl", "extension", "template"]`). Cargo locks its
 transitive **CubeCL 0.11.4** dependency. Flex provides the CPU reference path;
-Vulkan runs 15 fused CubeCL SPIR-V kernel families (zero ROCm, zero PyTorch,
+Vulkan runs **16 fused CubeCL SPIR-V kernel families** (zero ROCm, zero PyTorch,
 zero C++). Python and PyTorch are optional tools for producing reference
 fixtures.
 
@@ -49,9 +51,12 @@ the language model distribution.
 | Arena25M Wave 14/15 `V_Stack` | 12 x 256 | 4 / 2 | 2-9, 12 x 288 (Top-2) | 16,385 / 16,384 | 25,427,085 | 13,630,605 |
 | Arena25M `V_Stack` Fine Top-4 (`--fine-moe-top4`) | 12 x 256 | 4 / 2 | 2-9, 24 x 144 (Top-4) | 16,385 / 16,384 | 25,451,661 | 13,655,181 |
 | Arena25M v4.0 Hybrid-Loop (`--hybrid-deltanet --loop-passes 2`) | 12 stored (18 eff.) x 256 | 4 / 2 (3 GQA + 9 DeltaNet) | 2-9, 12 x 288 (Top-2) | 16,385 / 16,384 | 25,436,575 | 13,640,095 |
+| Arena25M v4.5 Full (`--deltanet-kda --shared-global-kv --zero-centered-rms --loop-passes 2`) | 12 stored (18 eff.) x 256 | 4 / 2 (2 shared GQA + 9 KDA) | 2-9, 12 x 288 (Top-2) | 16,385 / 16,384 | 25,543,693 | 13,747,213 |
+| Arena25M v5.0 Iso-Lean-A (`+ --lean-v5-isoparam`) | 12 stored (18 eff.) x 256 | 4 / 2 (2 shared GQA + 9 KDA) | 2-9, 12 x 288 (Top-2) | 16,385 / 16,384 | 25,485,795 | 13,689,315 |
+| Kora-150M v4.5 Full (`--preset kora150m`, mod-64) | 12 stored (18 eff.) x 512 | 8 / 2 (2 shared GQA + 9 KDA) | 2-11, 16 x 640 (Top-2) | 32,768 / 32,768 | 143,363,517 | 51,613,117 |
 | Arena25M v4 Mod-64 (`arena25m-v4`) | 12 x 256 | 4 / 2 | 3-8, 64 x 64 (Top-2) | 16,385 / 16,384 | 25,370,027 | 13,180,331 |
 | Flagship 510M-A160M | 14 x 768 | 12 / 4 | 2-13, 24 x 864 (Top-2) | 32,768 / 32,768 | 510,419,501 | 160,064,045 |
-| Flagship 510M v4.0 Hybrid (`--hybrid-deltanet`) | 14 x 768 | 12 / 4 (4 GQA + 10 DeltaNet) | 2-13, 24 x 864 (Top-2) | 32,768 / 32,768 | 510,480,981 | 160,125,525 |
+| Flagship 510M v4.5 Full (`--deltanet-kda --shared-global-kv --zero-centered-rms --loop-passes 2`) | 14 stored (22 eff.) x 768 | 12 / 4 (2 shared GQA + 10 KDA) | 2-13, 24 x 864 (Top-2) | 32,768 / 32,768 | 510,789,919 | 160,434,463 |
 | Flagship 510M Fine Top-4 (`--fine-moe-top4`) | 14 x 768 | 12 / 4 | 2-13, 48 x 432 (Top-4) | 32,768 / 32,768 | 510,640,685 | 160,285,229 |
 
 Layer indices start at zero. Both counts exclude Stage 2 adapters. Active
@@ -75,11 +80,11 @@ ablations have separate counts.
 ## CPU verification
 
 Current verified status on Burn Flex CPU (`0% GPU`):
-- **`289 / 289` CPU tests PASS** (`278` library unit tests + `11` end-to-end integration tests in [tests/integration_parity.rs](tests/integration_parity.rs)), verified on both full working trees and clean checkouts without local `artifacts/` fixtures.
+- **`351 / 351` CPU tests PASS** (`340` library unit tests + `11` end-to-end integration tests in [tests/integration_parity.rs](tests/integration_parity.rs), plus `1` explicit Vulkan packed-remat parity test verified `6/6` on RX 7900 XTX), verified on both full working trees and clean checkouts without local `artifacts/` fixtures.
 - **`cargo fmt --all -- --check`** — **PASS**.
 - **`cargo clippy --release --all-targets -- -D warnings`** — **0 warnings**.
 - **`cargo build --release`** — **0 compiler warnings**.
-- **`audit-kernels` (RX 7900 XTX Vulkan <-> Flex)** — **15 / 15 fused CubeCL kernel families PASS** (including 12-kernel chunked WY `gated_deltanet` at `<= 15.38 KiB` LDS, `worst_out=6.71e-8`, `worst_grad=2.98e-7`, `0.00e0` cross-BOS isolation).
+- **`audit-kernels` (RX 7900 XTX Vulkan <-> Flex)** — **16 / 16 fused CubeCL kernel families PASS** (including cached-forward channel-wise `kda_deltanet` at `<= 14.72 KiB` LDS, `worst_out=1.49e-7`, `worst_grad=5.96e-7`, `0.00e0` cross-BOS isolation; segmented zero-atomic MoE `dW` + F16 `moe_combine` with fused `x16`; zero-centered `rms_norm`; and 12-kernel `gated_deltanet`).
 - **Full 1 GiB Curriculum (`1K -> 2K -> 4K`)** — all `8,045` steps and all `263,395,946` unique targets verified with exact SHA-256 parity against Python.
 - **Fused CubeCL 0.11.4 GPU kernels (`15` families)** — `canon4`, `mhc2` / `mhc2_ortho` / single-node packed `[B, T, 2, D]` `mhc2_packed` + `depth_route_streams`, `rms_norm` (3D/4D), `prope` / `prope_bshd`, direct-F16 `relu2_amp`, direct-F16 online-softmax `copy_ce`, zero-atomic generic `top_k in 1..=8` `moe_route_and_pack` + `moe_select_weight` + `moe_gather_cast` + `moe_combine`, register-only `latin_xor` SemBank + opt-in 2D joint-address balancing + fused `sem_weighted_gather` + GPU `engram_hash`, factored 11-step Sinkhorn + fused scaled `adamw` + zero-transpose `cautious_muon` + `nesterov_lookahead` + `unscale_and_sq_norm`, 1-pass `e2_epps_pulley`, Wave64/Wave32 F16 CMMA `flash_gqa` (BHSD & BSHD, 2 barriers/tile, register-resident `dK`/`dV`/`dQ`), streaming tiled `DualCopyDoc + Witness` (`914x` VRAM reduction at 4K), and 12-kernel chunked WY `gated_deltanet` (`CHUNK=32`, zero atomics, division-free exact multi-BOS resets).
 - **Memory, decode & v3.1/v3.2/v4.0 engineering modules** — exact layer-wise activation checkpointing ([src/remat.rs](src/remat.rs), 1 live block graph at a time, `< 4e-6` gradient parity), exact analytical `O(ce_chunk)` Copy-CE ([src/copy.rs](src/copy.rs), `<= 9.54e-7` vs autograd in FP32), power-of-2 static-shape pre-allocated KV cache with O(1) DeltaNet recurrent state (`-74.4%` KV at 4K for 12L Hybrid, `-57.5%` for 18L Hybrid-Loop) and `Kora-Loop` pass caches ([src/kv_cache.rs](src/kv_cache.rs), `68.0 tok/s` Vulkan decode), native pretrain `MTP-1` ([src/mtp_pretrain.rs](src/mtp_pretrain.rs)), Polar-Express / Power-EMA / Spectral muP ([src/optim_v31.rs](src/optim_v31.rs)), structural collapse diagnostics ([src/diagnostics.rs](src/diagnostics.rs)), lossless Witness speculative verifier ([src/speculative.rs](src/speculative.rs)), and mod-64 v4 blueprint + Hadamard Q4_0 simulator ([src/v4_blueprint.rs](src/v4_blueprint.rs)).
@@ -237,13 +242,18 @@ standard full architecture with `vstack=false`.
 
 ## Source map
 
-The crate includes 38 public modules plus the library and binary roots.
+The crate includes 43 public modules plus the library and binary roots.
 
 | Source | Responsibilities |
 |---|---|
 | [src/lib.rs](src/lib.rs) | Library root and public module declarations |
 | [src/main.rs](src/main.rs) | Command dispatch, device selection and inference engine adapter |
-| [src/config.rs](src/config.rs) | Presets (`mini`, `arena25m`, `arena25m-v4`, `flagship510m`, `flagship510m-v4`), `--fine-moe-top4`, `--hybrid-deltanet`, `--loop-passes`, `--mhc-ortho`, `--bounded-relu2`, parameter counts and `AmpPrecision` |
+| [src/config.rs](src/config.rs) | Presets (`mini`, `arena25m`, `arena25m-v4`, `kora150m`, `flagship510m`, `flagship510m-v4`), v4.5/v5.0 flags (`--deltanet-kda`, `--shared-global-kv`, `--zero-centered-rms`, `--lean-v5`, `--lean-v5-isoparam`, `--adaptive-loop`), parameter counts and `AmpPrecision` |
+| [src/kernels_kda.rs](src/kernels_kda.rs) | Channel-wise Kimi KDA DeltaNet CubeCL kernels (`CHUNK=32`, directional WY factorization, forward-cache reuse in backward, `<= 14.72 KiB` LDS, zero FP32 atomics, exact multi-BOS resets) |
+| [src/loop_adaptive.rs](src/loop_adaptive.rs) | Paper 14 Ouro adaptive early-exit (`OuroHaltHead`, differentiable exit distribution + KL prior, hard `A-carry` decode exit policy) |
+| [src/distill_ktdl.rs](src/distill_ktdl.rs) | Paper 17 `KTDL0001` offline Top-K Q8 distillation container + analytical decoupled Top-K KL gradients |
+| [src/corpus_v2.rs](src/corpus_v2.rs) | Bounded-RAM streaming `ShardedCorpusV2` (1 shard/domain in RAM, WSD smoothstep curriculum, atomic cursor resume) and `HeldoutEval32K` (`val_510m`) |
+| [src/tool_calling.rs](src/tool_calling.rs) | OpenAI `tools`/`tool_calls` JSON & SSE formatting/parsing, ChatML tool response rendering, and Stage 4 RLVR `ToolCallReward` (`--reward math|tool-call|auto`) |
 | [src/kernels.rs](src/kernels.rs) | Fused CubeCL `canon4`, `mhc2`/`mhc2_ortho`, single-node packed `mhc2_packed`, `depth_route` / `depth_route_streams`, `streams_blend`/`streams_add_both`, `rms_norm` (3D/4D), `prope`/`prope_bshd`, and direct-F16 `relu2_amp` |
 | [src/kernels_ce.rs](src/kernels_ce.rs) | Fused online-softmax + DualCopyDoc mixture CE with direct-F16 logits and direct-F16 `d_logits` |
 | [src/kernels_copy.rs](src/kernels_copy.rs) | Streaming tiled `DualCopyDoc + Witness` forward + exact 9-input analytic backward (`O(B*T)` VRAM) |
@@ -358,8 +368,19 @@ full dual-theme report and SVGs in [../benchmarks/kora_rs_burn_v40_report/compar
 | **`Kora v4.0 Hybrid-Loop2-V4A` (`18L` eff.)** | **`4829`** | **20.41 MiB (-57.5%)** | **25.44M / 13.64M** | **45,513 tok/s** | **1.2597** | **1.2069** | **1.4711** | **1.1450** | **1.0169** | **1.6367** |
 | **`Kora v4.0 Hybrid-Loop2-V4A` (`18L` eff.)** | **`9059`** | **20.41 MiB (-57.5%)** | **25.44M / 13.64M** | **44,824 tok/s** | **1.2594** | **1.2073** | **1.4674** | **1.1451** | **1.0221** | **1.6334** |
 | **Kora v4.0 Hybrid-Loop2-V4A 2-Seed Mean** | **2-seed** | **20.41 MiB (-57.5%)** | **25.44M / 13.64M** | **45,169 tok/s** | **1.25955 (-0.00415)** | **1.2071 (-0.00405)** | **1.46925 (-0.00495)** | **1.14505 (-0.00435)** | **1.0195 (-0.00255)** | **1.63505 (-0.01050)** |
+| `Kora v4.5 Full` (`KDA+SharedKV+ZC`, `18L`) | `4829` | **8.41 MiB (-82.5%)** | 25.54M / 13.75M | 39,881 tok/s | 1.2578 | 1.2051 | 1.4691 | 1.1433 | 1.0149 | 1.6412 |
+| `Kora v4.5 Full` (`KDA+SharedKV+ZC`, `18L`) | `9059` | **8.41 MiB (-82.5%)** | 25.54M / 13.75M | 39,746 tok/s | 1.2577 | 1.2054 | 1.4670 | 1.1433 | 1.0183 | 1.6370 |
+| `Kora v4.5 Full` 2-Seed Mean | 2-seed | **8.41 MiB (-82.5%)** | 25.54M / 13.75M | 39,814 tok/s | 1.25778 (-0.00593) | 1.2053 | 1.46808 | 1.14330 | 1.01661 | 1.63912 |
+| `Kora v4.5 Lean` (`--lean-v5`, no FFN boost) | `4829` | **8.41 MiB (-82.5%)** | 24.70M / 12.90M | 43,890 tok/s | 1.2592 | 1.2067 | 1.4698 | 1.1459 | 1.0161 | 1.6352 |
+| **`Kora v5.0 Iso-Param Lean-A`** (`--lean-v5-isoparam`) | **`4829`** | **8.41 MiB (-82.5%)** | **25.49M / 13.69M** | **44,925 tok/s** | **1.2564** | **1.2035** | **1.4684** | **1.1416** | **1.0126** | **1.6363** |
+| **`Kora v5.0 Iso-Param Lean-A`** (`--lean-v5-isoparam`) | **`9059`** | **8.41 MiB (-82.5%)** | **25.49M / 13.69M** | **44,664 tok/s** | **1.2579** | **1.2057** | **1.4670** | **1.1452** | **1.0167** | **1.6245** |
+| **Kora v5.0 Iso-Param Lean-A 2-Seed Mean** | **2-seed** | **8.41 MiB (-82.5%)** | **25.49M / 13.69M** | **44,794 tok/s** | **1.25716 (-0.00656)** | **1.2046** | **1.46771 (-0.00648)** | **1.14339 (-0.00601)** | **1.01468 (-0.00735)** | **1.63038 (-0.01519)** |
+| `Kora v5.0 Ouro Adaptive Lean-A` (`mean_depth=1.352`) | `4829` | **8.41 MiB (-82.5%)** | 25.49M / 13.69M | 44.7K steady | 1.2574 | 1.2043 | 1.4701 | 1.1430 | **1.0116** | 1.6343 |
 
 Key empirical findings:
+- **Kora v5.0 Ouro Adaptive Early-Exit (`--adaptive-loop --adaptive-prior-tau 0.5`):** with only `+513` halt-head parameters, converges smoothly to `mean_depth = 1.352` (~65% early exits after Pass 1), beating both `v4.5 Full` and `v4.0 Hybrid-Loop` (`1.2574` Mix, `1.6343` OOD Wiki) while setting a new single-seed best **Code BPB (`1.0116`)**.
+- **Kora v5.0 Iso-Param Lean-A (`--deltanet-kda --shared-global-kv --zero-centered-rms --lean-v5-isoparam --loop-passes 2`):** new overall 2-seed champion (`1.25716` Mix BPB, `−0.00656` vs v3.0, `−0.00237` vs v4.0, `−0.00062` vs v4.5 Full; OOD Wiki `1.63038`, `−0.01519` vs v3.0 and `−0.00874` vs v4.5 Full) while running **`+12.5%` faster** than v4.5 Full (`44.8K` vs `39.8K tok/s`), cutting 4K live KV cache by **`−82.5%`** (`8.41 MiB` vs `48.00 MiB`), and eliminating `SharedSemBank` and `E2`.
+- **Opt 14 + Kora-150M / Flagship 510M @ 4K on RX 7900 XTX (`corpus_v2_32k` + `val_510m`):** segmented zero-atomic MoE `dW` + F16 `moe_combine` + KDA forward-cache reuse + packed BSHD `remat.rs` lifted Flagship 510M v4.5 Full Loop2 (`--grad-ckpt`, `B=4, accum=2, --polar-express`) from `5,689` to **`8,714 tok/s` steady (peak `8,991 tok/s`, `+53.2%`, `14.47 GiB` reserved)**, Flagship 510M v4.5 Lean fits **without `--grad-ckpt`** (`9,128 tok/s` steady / `9,386` peak), and the new v1-tier **Kora-150M** (`143.36M / 51.61M`) trains at **`21,853 tok/s` steady (peak `22,451 tok/s`)** @ 4K without `--grad-ckpt` (`12.51 GiB` in-use).
 - **Kora v3.0 vs Standard Dense Transformer:** `-0.2556 BPB` (`-16.82%` Mix, `-27.86%` Code, `-20.98%` OOD Wiki).
 - **Kora v4.0 Hybrid (`--hybrid-deltanet`, 3:1 Grouped Gated DeltaNet + SiLU + Householder `beta in (0, 2)`):** replaces 75% of attention layers with O(1) recurrent delta-rule state (`-74.4%` trunk KV at 4K on Arena, `-70.9%` on Flagship) while beating 100%-softmax `v3.0` on 2-seed mean (`1.2631` vs `1.2637`).
 - **Kora v4.0 Hybrid-Loop2-V4A (`--hybrid-deltanet --loop-passes 2`):** achieves a unanimous **12 / 12 strict win across every domain on both independent seeds** (`-0.00415 BPB` Mix, `-0.01050 BPB` OOD Wiki, `-0.00495` EN, `-0.00435` Cosmo, `-0.00255` Code) at identical `25.44M` stored weights while STILL cutting 4K live KV cache by **`-57.5%`** (`20.41 MiB` vs `48.00 MiB`).
@@ -385,5 +406,5 @@ process at a time**. The [Vulkan optimization report](VULKAN_OPTIMIZATION_REPORT
 explains the timing methodology and memory risks. The
 [multi-backend and CubeCL roadmap](MULTI_BACKEND_AND_CUBECL_ROADMAP.md) covers
 proposed kernels, memory budgets and numerical acceptance criteria. The
-12-paper theory and CubeCL kernel engineering suite lives in
+18-paper theory and CubeCL kernel engineering suite lives in
 [docs/architecture_proposals/README.md](docs/architecture_proposals/README.md).
