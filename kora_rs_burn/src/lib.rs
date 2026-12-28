@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod distill_ktdl;
 pub mod dynamics;
 pub mod eval;
+pub mod eval_bench;
 pub mod generate;
 pub mod kbin;
 pub mod kernels;

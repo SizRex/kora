@@ -14,10 +14,11 @@ Usage:
   --preset flagship510m|kora150m|arena25m     Default flagship510m
   --stage bench|pretrain|sft                 Default pretrain
   --out-dir DIR                              Default /content/kora_runs/<preset>
-  --steps N                                  Pretrain or SFT (305176 / 457764 / 20)
+  --steps N                                  Pretrain (305176 / 457764 / 20) or SFT (2000)
   --stop-at-step N                           Absolute session end, keep --steps fixed
   --batch N --accum N --ce-chunk N           Override individual GPU defaults
   --grad-ckpt | --no-grad-ckpt               Override activation checkpointing
+  --adaptive-loop                            Enable Ouro adaptive loop passes
   --save-every-mins M --save-every N         Defaults 15 and 1000 (0 disables each)
   --eval-every N                             Default 500 (0 disables periodic eval)
   --verify-shards-sha256                     Verify CorpusV2 shards before training
@@ -47,7 +48,7 @@ stage=pretrain
 corpus= val_510m= val_ksft= load_ckpt= out_dir=
 steps= stop_at_step= batch= accum= ce_chunk= grad_ckpt= cu_per_hour=
 save_every_mins=15 save_every=1000 eval_every=500
-skip_bootstrap=0 dry_run=0 verify=0 compare=0
+skip_bootstrap=0 dry_run=0 verify=0 compare=0 adaptive_loop=0
 ksft=()
 
 while (($#)); do
@@ -57,6 +58,7 @@ while (($#)); do
     --dry-run) dry_run=1 ;;
     --verify-shards-sha256) verify=1 ;;
     --compare) compare=1 ;;
+    --adaptive-loop) adaptive_loop=1 ;;
     --grad-ckpt) grad_ckpt=1 ;;
     --no-grad-ckpt) grad_ckpt=0 ;;
     --preset|--stage|--corpus|--val-510m|--ksft|--val-ksft|--out-dir|--load-ckpt|\
@@ -129,14 +131,14 @@ auto_ce=2048
 auto_grad=0
 case $preset in
   flagship510m)
-    steps=${steps:-305176}
+    if [[ $stage == sft ]]; then steps=${steps:-2000}; else steps=${steps:-305176}; fi
     if   ((mib >= 140 * 1024)); then auto_batch=16  # 113.7 GiB
     elif ((mib >=  72 * 1024)); then auto_batch=8   # ~56.2 GiB
     elif ((mib >=  36 * 1024)); then auto_batch=4   # ~32 GiB
     else auto_batch=4; auto_ce=1024; auto_grad=1    # 12.45 GiB
     fi ;;
   kora150m)
-    steps=${steps:-457764}
+    if [[ $stage == sft ]]; then steps=${steps:-2000}; else steps=${steps:-457764}; fi
     if   ((mib >= 72 * 1024)); then auto_batch=16   # ~52 GiB
     elif ((mib >= 36 * 1024)); then auto_batch=8    # ~28 GiB
     else auto_batch=4                               # 14.84 GiB
@@ -178,6 +180,7 @@ else
 fi
 if [[ -n $load_ckpt ]]; then data+=(--load-ckpt "$load_ckpt"); fi
 if ((grad_ckpt)); then data+=(--grad-ckpt); fi
+if ((adaptive_loop)); then data+=(--adaptive-loop); fi
 base=("$bin" "$command_name" --preset "$preset" --seq "$seq" --ce-chunk "$ce_chunk" "${data[@]}")
 
 if [[ $stage != bench ]]; then
@@ -204,13 +207,13 @@ if [[ $stage != bench ]]; then
   cmd=("${base[@]}" --batch "$batch" --accum "$accum" --steps "$steps"
        --save-ckpt "$checkpoint_dir/model.kbin" --resume-if-exists
        --save-every-mins "$save_every_mins" --save-every "$save_every" --eval-every "$eval_every"
-       --metrics-jsonl "$out_dir/metrics.jsonl")
+       --metrics-jsonl "$checkpoint_dir/metrics.jsonl")
   if [[ -n $stop_at_step ]]; then cmd+=(--stop-at-step "$stop_at_step"); fi
   if ((dry_run)); then
     print_cmd "${cmd[@]}"
-    printf ' 2>&1 | tee -a -- %q\n' "$out_dir/train.log"
+    printf ' 2>&1 | tee -a -- %q\n' "$checkpoint_dir/train.log"
   else
-    "${cmd[@]}" 2>&1 | tee -a -- "$out_dir/train.log"
+    "${cmd[@]}" 2>&1 | tee -a -- "$checkpoint_dir/train.log"
   fi
   exit 0
 fi

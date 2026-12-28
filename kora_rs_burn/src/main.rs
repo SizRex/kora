@@ -9,6 +9,7 @@ use kora_rs_burn::data::default_cache_dir;
 use kora_rs_burn::diagnostics;
 use kora_rs_burn::dynamics::KoraLoadStates;
 use kora_rs_burn::eval::{EvalPackingMode, default_unique_manifest_path};
+use kora_rs_burn::eval_bench;
 use kora_rs_burn::generate::{BpeTokenizer, GenerateConfig, KoraGenerator};
 use kora_rs_burn::kbin::{self, KbinArchive, load_pytorch_weights};
 use kora_rs_burn::kora2_export::{Kora2Mode, export_kora2};
@@ -845,6 +846,153 @@ fn extract_device_flag(flags: &[String]) -> (DeviceChoice, Vec<String>) {
     (choice, rest)
 }
 
+struct BenchCommand {
+    cfg: KoraConfig,
+    device: DeviceChoice,
+    tasks_max: Option<usize>,
+    precision: Option<AmpPrecision>,
+    mode: BenchMode,
+}
+enum BenchMode {
+    Eval(eval_bench::EvalBenchConfig),
+    Swarm(eval_bench::SwarmCliConfig),
+}
+
+fn parse_bench_command(flags: &[String], swarm_mode: bool) -> Result<BenchCommand, String> {
+    let mut preset = Preset::Mini;
+    let mut arch = ArchMode::Full;
+    let mut seq = None;
+    let mut aflags = ArchFlags::default();
+    let mut device = DeviceChoice::Flex;
+    let mut tasks_max = None;
+    let mut precision = Some(AmpPrecision::F32);
+    let mut eval = eval_bench::EvalBenchConfig::default();
+    let mut swarm = eval_bench::SwarmCliConfig::default();
+    let mut opts = eval_bench::BenchOptions::default();
+    let mut i = 0;
+    while i < flags.len() {
+        let flag = flags[i].as_str();
+        if aflags.try_parse(flag, flags, &mut i)? {
+            i += 1;
+            continue;
+        }
+        let mut next = || {
+            i += 1;
+            flags
+                .get(i)
+                .map(String::as_str)
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
+        macro_rules! number {
+            () => {
+                next()?
+                    .parse()
+                    .map_err(|_| format!("invalid value for {flag}"))?
+            };
+        }
+        match flag {
+            "--preset" => preset = arch_flags::parse_preset(next()?)?,
+            "--arch" => arch = parse_arch(next()?),
+            "--seq" => seq = Some(number!()),
+            "--device" => device = parse_device(next()?),
+            "--precision" => precision = parse_precision_flag(next()?).0,
+            "--tasks-max" => tasks_max = Some(number!()),
+            "--checkpoint" | "--ckpt" => opts.checkpoint = next()?.into(),
+            "--tokenizer" => opts.tokenizer = Some(next()?.into()),
+            "--data" => opts.tasks_jsonl.push(next()?.into()),
+            "--tasks-jsonl" if swarm_mode => opts.tasks_jsonl.push(next()?.into()),
+            "--limit" => opts.limit = Some(number!()),
+            "--reward" => {
+                opts.reward = match next()? {
+                    "math" => posttrain_cli::RlvrRewardKind::Math,
+                    "tool" | "tool_call" | "tool-call" => posttrain_cli::RlvrRewardKind::ToolCall,
+                    "python" => posttrain_cli::RlvrRewardKind::Python,
+                    "auto" => posttrain_cli::RlvrRewardKind::Auto,
+                    other => return Err(format!("invalid --reward {other}")),
+                }
+            }
+            "--sandbox-script" => opts.sandbox_script = Some(next()?.into()),
+            "--sandbox-timeout-secs" => opts.sandbox_timeout_secs = number!(),
+            "--out-json" => opts.out_json = Some(next()?.into()),
+            "--temperature" if swarm_mode => swarm.swarm.temperature = number!(),
+            "--top-p" if swarm_mode => swarm.swarm.top_p = number!(),
+            "--seed" if swarm_mode => swarm.swarm.seed = number!(),
+            "--temperature" => eval.sampling.temperature = number!(),
+            "--top-p" => eval.sampling.top_p = number!(),
+            "--seed" => eval.sampling.seed = number!(),
+            "--max-tokens" if !swarm_mode => eval.sampling.max_new_tokens = number!(),
+            "--no-kv-cache" if !swarm_mode => eval.use_kv_cache = false,
+            "--prompt" if swarm_mode => swarm.prompt = Some(next()?.into()),
+            "--gold" if swarm_mode => swarm.gold = Some(next()?.into()),
+            "--max-turns" if swarm_mode => swarm.swarm.max_turns = number!(),
+            "--max-tokens-per-turn" if swarm_mode => swarm.swarm.max_tokens_per_turn = number!(),
+            "--min-consensus" if swarm_mode => swarm.swarm.min_consensus = number!(),
+            "--export-sft" if swarm_mode => swarm.export_sft = Some(next()?.into()),
+            _ => return Err(format!("unknown benchmark flag {flag}")),
+        }
+        i += 1;
+    }
+    if opts.checkpoint.as_os_str().is_empty() {
+        return Err("missing --ckpt".into());
+    }
+    if seq == Some(0) || tasks_max == Some(0) || opts.limit == Some(0) {
+        return Err("expected positive --seq, --tasks-max and --limit".into());
+    }
+    let mut cfg = aflags.build(
+        preset,
+        arch,
+        seq.unwrap_or_else(|| default_seq(preset, 1024)),
+    );
+    if preset == Preset::Mini
+        && let Some(n) = seq
+    {
+        cfg.context = n;
+        cfg.validate();
+    }
+    let mode = if swarm_mode {
+        if swarm.prompt.is_some() != opts.tasks_jsonl.is_empty()
+            || swarm.prompt.is_none() && swarm.gold.is_some()
+            || swarm.prompt.is_some() && opts.limit.is_some()
+        {
+            return Err("choose --prompt [--gold] or --tasks-jsonl [--limit]".into());
+        }
+        if !(1..=2).contains(&swarm.swarm.min_consensus) {
+            return Err("--min-consensus must be 1 or 2".into());
+        }
+        swarm.options = opts;
+        BenchMode::Swarm(swarm)
+    } else {
+        if opts.tasks_jsonl.is_empty() {
+            return Err("missing --data".into());
+        }
+        eval.options = opts;
+        BenchMode::Eval(eval)
+    };
+    Ok(BenchCommand {
+        cfg,
+        device,
+        tasks_max,
+        precision,
+        mode,
+    })
+}
+fn run_bench_command(flags: &[String], swarm: bool) -> Result<(), String> {
+    let command = parse_bench_command(flags, swarm)?;
+    let device = init_device(command.device, command.tasks_max);
+    let amp = command
+        .precision
+        .unwrap_or_else(|| AmpPrecision::resolve_auto(&device));
+    match command.mode {
+        BenchMode::Eval(args) => {
+            eval_bench::run_eval_bench(&command.cfg, &device, amp, &args)?;
+        }
+        BenchMode::Swarm(args) => {
+            eval_bench::run_swarm_cli(&command.cfg, &device, amp, &args)?;
+        }
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str).unwrap_or("audit");
@@ -1105,6 +1253,12 @@ fn main() {
                 flash.is_some(),
                 out_path.display()
             );
+        }
+        "eval-bench" | "swarm" => {
+            if let Err(e) = run_bench_command(&args[1..], cmd == "swarm") {
+                eprintln!("{cmd}: {e}");
+                std::process::exit(1);
+            }
         }
         "eval-4domain" => {
             let mut dev_choice = DeviceChoice::Flex;
@@ -1594,7 +1748,7 @@ fn main() {
         }
         other => {
             eprintln!(
-                "Unknown command: {other}.\nUse: audit | audit-posttrain | audit-posttrain-cli | parity | optim-parity | vstack-parity | koraflash-parity | export-kora2 | export-kora2-posttrain | eval-4domain | generate | chat | serve | train-flash | train-koraflash | train-sft | train-rlvr | inspect-kora2 | diff-kbin | audit-corpus | plot-run | estimate-vram | compare-runs | diagnose | v4-blueprint | mup-plan | probe | bench | train [flags]"
+                "Unknown command: {other}.\nUse: audit | audit-posttrain | audit-posttrain-cli | parity | optim-parity | vstack-parity | koraflash-parity | export-kora2 | export-kora2-posttrain | eval-4domain | eval-bench | swarm | generate | chat | serve | train-flash | train-koraflash | train-sft | train-rlvr | inspect-kora2 | diff-kbin | audit-corpus | plot-run | estimate-vram | compare-runs | diagnose | v4-blueprint | mup-plan | probe | bench | train [flags]"
             );
             std::process::exit(2);
         }
@@ -1604,6 +1758,50 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn eval_bench_flags() {
+        let flags="--preset mini --arch dense --seq 256 --device vulkan --precision auto --tasks-max 8 --checkpoint x --tokenizer vocab --data a --data b --reward tool --limit 4 --max-tokens 12 --no-kv-cache --temperature 0.1 --top-p 0.7 --seed 23 --out-json report --zero-centered-rms".split_whitespace().map(String::from).collect::<Vec<_>>();
+        let cmd = parse_bench_command(&flags, false).unwrap();
+        assert_eq!(cmd.device, DeviceChoice::Vulkan);
+        assert_eq!(cmd.precision, None);
+        assert_eq!(cmd.tasks_max, Some(8));
+        assert_eq!(cmd.cfg.context, 256);
+        assert!(cmd.cfg.zero_centered_rms);
+        let BenchMode::Eval(e) = cmd.mode else {
+            panic!()
+        };
+        assert!(!e.use_kv_cache);
+        assert_eq!(e.options.tasks_jsonl.len(), 2);
+        assert_eq!(e.options.reward, posttrain_cli::RlvrRewardKind::ToolCall);
+        assert_eq!(e.sampling.max_new_tokens, 12);
+        assert_eq!(e.sampling.seed, 23);
+    }
+    #[test]
+    fn swarm_flags() {
+        let parse = |s: &str| {
+            parse_bench_command(
+                &s.split_whitespace().map(String::from).collect::<Vec<_>>(),
+                true,
+            )
+        };
+        let BenchMode::Swarm(s)=parse("--ckpt x --prompt Q --gold A --max-turns 5 --max-tokens-per-turn 13 --min-consensus 1 --export-sft y --reward python --sandbox-script p --sandbox-timeout-secs 3.5 --temperature 0 --top-p 1 --seed 17").unwrap().mode else{panic!()};
+        assert_eq!(s.gold.as_deref(), Some("A"));
+        assert_eq!(s.swarm.max_turns, 5);
+        assert_eq!(s.swarm.max_tokens_per_turn, 13);
+        assert_eq!(s.swarm.min_consensus, 1);
+        assert_eq!(s.options.sandbox_timeout_secs, 3.5);
+        assert_eq!(s.swarm.seed, 17);
+        assert!(parse("--ckpt x --tasks-jsonl a --data b --limit 2").is_ok());
+        for bad in [
+            "--ckpt x --prompt Q --data a",
+            "--ckpt x --gold A",
+            "--ckpt x --prompt Q --min-consensus 3",
+            "--prompt Q",
+            "--ckpt x --data a --no-kv-cache",
+        ] {
+            assert!(parse(bad).is_err());
+        }
+    }
 
     #[test]
     fn native_32k_presets_default_to_4k_context() {
