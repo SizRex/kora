@@ -37,6 +37,7 @@ pub mod posttrain_cli;
 pub mod remat;
 pub mod server;
 pub mod speculative;
+pub mod swarm;
 pub mod telemetry;
 pub mod tool_calling;
 pub mod tools;
