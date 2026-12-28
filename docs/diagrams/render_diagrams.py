@@ -3594,10 +3594,10 @@ def inspect_svg(name, theme, source):
                                   "BOS resets S_t = 0", "8.41 MiB (−82.5% vs v3.0)",
                                   "16 CubeCL kernels", "Top-2 Sparse MoE",
                                   "2 Shared Global KV", "Iso-Param FFN"),
-        "kora_v40_burn_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "97.6K tok/s",
-                                     "21.9K tok/s", "10/10 wins", "6.72×"),
-        "kora_v50_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "97.6K tok/s",
-                                "21.9K tok/s", "10/10 wins", "6.72×"),
+        "kora_v40_burn_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "80.6K tok/s",
+                                     "41.5K tok/s", "10/10 wins", "6.72×"),
+        "kora_v50_benchmarks": ("1.2572 BPB", "−0.0152 BPB", "80.6K tok/s",
+                                "41.5K tok/s", "10/10 wins", "6.72×"),
     }
     for needle in required.get(name, ()):
         if not any(needle in label for label in labels):

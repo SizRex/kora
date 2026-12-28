@@ -14,6 +14,9 @@ kora_rs_v27/artifacts/
 kora_rs_burn/target/
 kora_rs_burn/artifacts/
 kora_rs_burn/runs/
+kora_rs_hip/target/
+kora_rs_hip/runs/
+kora_rs_hip/.hip_cache/
 .work/
 **/*.rs.bk
 *.exe

@@ -11,7 +11,7 @@ Kora v2 through v5.0 are research models. They combine multi-timescale memory wi
 - **Released weights.** Choose Base, Instruct or RLVR. The last uses verifiable rewards and solved 25 of 164 HumanEval tasks.
 - **Sparse models.** At 60.31M active parameters, Kora v2 used 10.01% fewer bits per byte than the dense Transformer on the same validation mix.
 - **Latest experiment.** **Kora v5.0 Lean-A** reached **1.25716 Mix BPB** and **1.63038 OOD Wiki BPB** across two seeds (`−0.00656` Mix / `−0.01519` OOD Wiki vs v3.0, `−0.00237` Mix vs v4.0), cutting 4K live KV cache by **82.5%** (`8.41 MiB` vs `48.00 MiB`) while running `+12.5%` faster than v4.5 Full (`44.8K tok/s`).
-- **Flagship & mid-tier training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in Pass 5c hardware tests (`8.7K tok/s` local Vulkan with Loop2 + KDA in `14.5 GiB`); the new v1-tier **Kora-150M** (`143.4M` stored / `51.6M` active, 32K vocab) trains at `21.9K tok/s` @ 4K on a single RX 7900 XTX without gradient checkpointing. Full multi-billion-token pretraining remains pending for v2–v5.0.
+- **Flagship & mid-tier training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in Pass 5c hardware tests. On a single local RX 7900 XTX, the zero-dependency pure-Rust ROCm/HIP engine ([`kora-rs-hip`](kora_rs_hip/README.md)) reaches **80.6K tok/s** on Arena 25M (`1.80×` Vulkan), **41.5K tok/s** on **Kora-150M** @ 4K (`143.8M` stored / `52.0M` active, `9.3 GiB`, `1.90×` Vulkan), and **18.2K tok/s** on Flagship 510M @ 4K (`20.65 GiB`, `2.00×` Vulkan) — hitting **1.0104 Mix BPB** (`0.7981` Code, `1.3500` OOD Wiki) in a 29-minute 65.5M-token Kora-150M mini-pretrain. Full multi-billion-token pretraining remains pending for v2–v5.0.
 
 | Version roadmap | What it is | Evidence available |
 |---|---|---|
@@ -100,7 +100,7 @@ In the [600-step probe](benchmarks/kora_rs_burn_v50_report/comparison.md), **v5.
 | v4.5 Full (18L KDA + Shared KV + ZC) | 13.75M | 1.25778 | 1.63912 | **8.41 MiB** |
 | **v5.0 Iso-Param Lean-A (18L, no SemBank/E2)** | **13.69M** | **1.25716** | **1.63038** | **8.41 MiB (−82.5%)** |
 
-On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). With v5.0 and Opt 14 (segmented MoE `dW`, F16 combine, cached KDA backward, packed BSHD remat), **Kora-150M** (`143.4M/51.6M`) trained at **21.9K tokens/s** @ 4K without gradient checkpointing (`12.5 GiB` in-use) and **Flagship 510M v4.5 Loop2** reached **8.7K tokens/s** @ 4K (`14.5 GiB` reserved with `--grad-ckpt`).
+On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). The zero-dependency native ROCm/HIP Rust engine ([`kora-rs-hip`](kora_rs_hip/README.md)) pushes real v5.0 Lean-A training **1.80×–2.00×** faster on the same RX 7900 XTX: **80.6K tok/s** on Arena 25M (`4.69 GiB`), **41.5K tok/s** on **Kora-150M** @ 4K (`9.32 GiB`, reaching **1.0104 Mix BPB**, **0.7981 Code**, and **1.3500 OOD Wiki** in a 29-minute 65.5M-token mini-pretrain, verified cross-engine in `kora-rs-burn`), and **18.2K tok/s** on **Flagship 510M** @ 4K without gradient checkpointing (`20.65 GiB`).
 
 <details><summary>Seed counts, cache accounting and Vulkan speed tests</summary>
 
@@ -215,12 +215,14 @@ From the repository root, run `python -B benchmarks/replay.py` with NumPy to [re
 | [kora-rs](kora_rs/README.md) | v1 · CPU, Vulkan or CUDA | Chat or serve the released weights |
 | [kora-rs-v27](kora_rs_v27/README.md) | v2.5–v3.0 · AVX-512, AVX2 or scalar CPU | Decode sparse KORA2 models or serve over HTTP |
 | [kora-rs-burn](kora_rs_burn/README.md) | v3.0–v5.0 · Vulkan or CPU | Train (`CorpusV2`), evaluate, RLVR (`math`/`tool-call`), export and serve OpenAI `tool_calls` in pure Rust with Burn/CubeCL |
+| [kora-rs-hip](kora_rs_hip/README.md) | v5.0 Lean-A · Native ROCm/HIP (`gfx1100`) | Zero-dependency, 0%-Python Rust trainer (`106+` Wave32 HIP kernels, `hipBLASLt` autotuner, `hipGraph`, SHA-256 bit-exact `--resume`, `1.80×–2.00×` Vulkan speed, full `.kbin` interop with Burn) |
 
-For v1, [download and chat](#shipped-weights-kora-150m-kora-v1). To try the research engines from the repository root with Rust installed, run either CPU check independently.
+For v1, [download and chat](#shipped-weights-kora-150m-kora-v1). To try the research engines from the repository root with Rust installed, run any CPU check independently.
 
 ```bash
 (cd kora_rs_v27 && cargo test --locked && cargo build --release --locked)
 (cd kora_rs_burn && cargo run --release -- audit)
+(cd kora_rs_hip && cargo test --release --locked && cargo build --release --locked)
 ```
 
 <details><summary>How speculative decoding works and what the engines measured</summary>
@@ -280,7 +282,7 @@ The first three rows use BF16 (362 MiB). Q4_0 trades accuracy for size. Dashes m
 
 - **Released model** · [v1 training and evaluation](kora_150m/) · [RLVR](kora_rlvr/) · [Rust runtime](kora_rs/)
 - **Architecture experiments** · [v2](kora_v2/) · [v2.1](kora_v21/) · [v2.2](kora_v22/) · [v2.3](kora_v23/) · [MoE](kora_moe/) · [Frontier](kora_v2_frontier/) · [freeze](kora_v2_freeze/) · [design](docs/kora_v2_architecture_freeze.md)
-- **Training experiments** · [v2.5](kora_v25/) · [v2.6–v2.7](kora_v27/README.md) · [v2.8](kora_v28/) · [v3.0](kora_v30/README.md) · [v4.0](kora_rs_burn/README.md)
+- **Training experiments** · [v2.5](kora_v25/) · [v2.6–v2.7](kora_v27/README.md) · [v2.8](kora_v28/) · [v3.0](kora_v30/README.md) · [v4.0–v5.0 Burn](kora_rs_burn/README.md) · [v5.0 Native HIP](kora_rs_hip/README.md)
 - **510M stack** · [Pretraining](kora_510m_prod/README_510M.md) · [Post-training](kora_510m_posttrain/README_POSTTRAIN.md) · [KoraFlash](docs/kora_v2_koraflash_spec.md)
 - **Evidence** · [Raw benchmarks](benchmarks/) · [Research log](docs/RESEARCH_LOG.md) · [All diagrams](docs/README.md#diagrams) · [Documentation](docs/README.md)
 

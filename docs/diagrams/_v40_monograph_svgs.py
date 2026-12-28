@@ -728,14 +728,15 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     """Build minimalist monograph 4-panel chart matching kora_v30_benchmarks exactly."""
     rd = _get_rd(rd)
     W, H = 1040, 826
-    title = "Kora v4.0 \u2192 v5.0 & Pure-Rust Burn Benchmarks"
+    title = "Kora v4.0 \u2192 v5.0 & Pure-Rust GPU Benchmarks"
     desc = (
         "Minimalist monograph four-panel benchmark chart for Kora v4.0 through v5.0 Iso-Param Lean-A "
-        "and the pure-Rust Burn 0.22.1 plus CubeCL 0.11.4 Vulkan stack on RX 7900 XTX. Shows two-seed "
-        "1 GiB unique replication across seeds 4829 and 9059 (1.2572 vs 1.2595 v4.0 and 1.2637 v3.0 "
-        "Mix BPB, -0.00656 delta, -0.01519 OOD Wikipedia, 82.5 percent smaller 4K KV cache via 3:1 "
-        "Kimi KDA plus two Shared Global KV banks), the 6.72x Vulkan optimization ladder, and "
-        "Kora-150M / Flagship 510M scaling on RX 7900 XTX Vulkan alongside H100 and B200 Pass 5c."
+        "across pure-Rust Burn/CubeCL Vulkan and native ROCm/HIP (kora-rs-hip) on RX 7900 XTX. Shows "
+        "two-seed 1 GiB unique replication across seeds 4829 and 9059 (1.2572 vs 1.2595 v4.0 and "
+        "1.2637 v3.0 Mix BPB, -0.00656 delta, -0.01519 OOD Wikipedia, 82.5 percent smaller 4K KV "
+        "cache via 3:1 Kimi KDA plus two Shared Global KV banks), the 6.72x Vulkan optimization ladder, "
+        "and 1.80x to 2.00x native Rust ROCm/HIP speedups (80.6K Arena 25M, 41.5K Kora-150M 4K, "
+        "18.2K Flagship 510M 4K) alongside H100 and B200 Pass 5c."
     )
 
     s = _ChartSvg("v4bench", W, H, theme, rd, title, desc)
@@ -747,7 +748,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.text(
         28,
         64,
-        "25.49M stored / 13.69M active \u00b7 1 GiB unique (19.66M tok, seeds 4829 & 9059) \u00b7 RX 7900 XTX Vulkan SPIR-V",
+        "25.49M / 13.69M arena (2-seed 1 GiB) \u00b7 Pure-Rust Vulkan (Burn) & Native ROCm/HIP (kora-rs-hip) on RX 7900 XTX",
         12.5,
         c["ink2"],
     )
@@ -755,7 +756,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.legend_strip(28, 86, (
         (neutral, "Baseline (v3.0 / initial)"),
         (blue, "v4.0 milestone / domain gain"),
-        (green, "Kora v5.0 Lean-A & peak speed"),
+        (green, "Kora v5.0 Lean-A & native HIP"),
         (amber, "Cloud H100 reference"),
     ))
 
@@ -779,15 +780,15 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
                 "accent": green,
             },
             {
-                "value": "97.6K tok/s",
-                "label": "Arena 25M Vulkan Peak",
-                "subs": ("44.8K v5.0 (+12.5% vs v4.5)", "+43% vs PyTorch ROCm 1 GiB"),
+                "value": "80.6K tok/s",
+                "label": "Arena 25M v5.0 HIP",
+                "subs": ("1.80\u00d7 vs Vulkan (44.8K)", "97.6K synthetic Vulkan peak"),
                 "accent": green,
             },
             {
-                "value": "21.9K tok/s",
-                "label": "Kora-150M @ 4K (No Ckpt)",
-                "subs": ("12.5 GiB \u00b7 510M v4.5: 8.7K", "326.8K B200 \u00b7 190.5K H100"),
+                "value": "41.5K tok/s",
+                "label": "Kora-150M 4K HIP",
+                "subs": ("1.90\u00d7 vs Vulkan (21.9K) \u00b7 9.3 GiB", "510M 4K HIP: 18.2K (2.00\u00d7)"),
                 "accent": green,
                 "val_size": 20.0,
             },
@@ -945,21 +946,21 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     )
 
     # ======================================================================
-    # Panel D (Bottom-Right): Flagship 510M Scaling (exact kora_v30_benchmarks Panel D)
+    # Panel D (Bottom-Right): v5.0 Local HIP vs Vulkan & Cloud Scaling
     # ======================================================================
     pd_x, pd_y, pd_w, pd_h = 528, 518, 484, 268
     s.card(pd_x, pd_y, pd_w, pd_h)
-    s.card_header(pd_x, pd_y, pd_w, "Flagship 510M-A160M Scaling (4K)", "local Vulkan & cloud")
+    s.card_header(pd_x, pd_y, pd_w, "v5.0 Local Scaling & Cloud", "RX 7900 XTX & B200")
 
-    # Upper sub-block: Local RX 7900 XTX (no nested box)
-    s.text(pd_x + 18, pd_y + 62, "RX 7900 XTX \u00b7 Pure-Rust Vulkan (24 GiB)", 12.0, c["ink"], weight=600)
-    s.pill(pd_x + pd_w - 16, pd_y + 58, "5.57\u00d7 local", c["green_fill"], green, size=11.0)
+    # Upper sub-block: Local RX 7900 XTX Native Rust HIP vs Vulkan
+    s.text(pd_x + 18, pd_y + 62, "RX 7900 XTX \u00b7 Pure-Rust HIP vs Vulkan", 12.0, c["ink"], weight=600)
+    s.pill(pd_x + pd_w - 16, pd_y + 58, "2.00\u00d7 vs Vulkan", c["green_fill"], green, size=11.0)
 
-    fbx, fbw = pd_x + 164, 152
+    fbx, fbw = pd_x + 150, 142
     loc_rows = (
-        ("Initial (grad-ckpt)", 3.68, "3.7K \u00b7 7.97 GiB", neutral, False),
-        ("10 Kernels (no ckpt)", 12.11, "12.1K \u00b7 14.95 GiB", blue, False),
-        ("Opt 12/13 (no ckpt)", 20.49, "20.5K \u00b7 13.80 GiB", green, True),
+        ("Arena 25M (1K)", 80.6, "80.6K HIP \u00b7 44.8K Vk", green, True),
+        ("Kora-150M (4K)", 41.5, "41.5K HIP \u00b7 21.9K Vk", green, False),
+        ("Flagship 510M (4K)", 18.2, "18.2K HIP \u00b7 9.1K Vk", blue, False),
     )
     for i, (flbl, ftok, ftxt, col, is_top) in enumerate(loc_rows):
         ym = pd_y + 86 + i * 22
@@ -967,14 +968,14 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
             s.rect(pd_x + 10, ym - 10, pd_w - 20, 20, c["green_fill"], stroke=green, sw=0.9, rx=5.0, stroke_opacity=0.5)
         s.text(pd_x + 18, ym + 4, flbl, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 400)
         s.rect(fbx, ym - 4, fbw, 8, c["hair"], rx=4.0)
-        s.rect(fbx, ym - 4, max(6.0, fbw * (ftok / 22.0)), 8, col, rx=4.0)
+        s.rect(fbx, ym - 4, max(6.0, fbw * (ftok / 85.0)), 8, col, rx=4.0)
         s.text(pd_x + pd_w - 18, ym + 4, ftxt, 11.0, green if is_top else c["ink2"], weight=700 if is_top else 400, anchor="end", mono=True)
 
     # Hairline divider
     s.line(pd_x + 16, pd_y + 150, pd_x + pd_w - 16, pd_y + 150, c["hair"], sw=1.0)
 
     # Lower sub-block: Cloud Hopper & Blackwell
-    s.text(pd_x + 18, pd_y + 173, "Cloud Hopper & Blackwell (Pass 5c WSD)", 12.0, c["ink"], weight=600)
+    s.text(pd_x + 18, pd_y + 173, "Cloud 510M-A160M (Pass 5c WSD)", 12.0, c["ink"], weight=600)
     s.pill(pd_x + pd_w - 16, pd_y + 169, "6.55\u00d7 B200", c["green_fill"], green, size=11.0)
 
     cld_rows = (
@@ -991,7 +992,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.text(
         pd_x + 18,
         pd_y + 255,
-        f"Kora-150M 4K: 21.9K (12.5 GiB) \u00b7 510M v4.5 Loop2: 8.7K ({MINUS}84.8% KV)",
+        "Kora-150M 65.5M tok: 1.0104 Mix \u00b7 0.7981 Code \u00b7 1.3500 Wiki",
         11.0,
         c["ink3"],
         mono=True,
@@ -1001,7 +1002,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.text(
         28,
         H - 18,
-        "Verified kora_rs_burn gates: 351/351 CPU tests \u00b7 4/4 PyTorch CPU parity (0.000e0 loss diff) \u00b7 16/16 Vulkan kernels \u00b7 0 overflows",
+        "Verified: 351/351 Burn + 82/82 HIP CPU tests \u00b7 0 atomics \u00b7 SHA-256 bit-exact --resume \u00b7 0 overflows",
         11.0,
         c["ink3"],
     )
