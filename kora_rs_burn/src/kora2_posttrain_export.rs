@@ -36,11 +36,17 @@ pub struct Kora2PosttrainMeta {
 
 impl Default for Kora2PosttrainMeta {
     fn default() -> Self {
+        Self::for_config(&KoraConfig::mini(ArchMode::Full))
+    }
+}
+
+impl Kora2PosttrainMeta {
+    pub fn for_config(cfg: &KoraConfig) -> Self {
         Self {
             spec_family: KORAFLASH_FAMILY.into(),
             spec_width: 1,
             spec_history: KORAFLASH_HISTORY,
-            spec_taps: 5,
+            spec_taps: cfg.anchors().len(),
         }
     }
 }
@@ -274,7 +280,7 @@ trait Adapter: Clone {
         self.clone().visit_weights(&mut AdapterIo::Collect(plan))
     }
 
-    fn save(&self, path: &Path) -> Result<usize, String> {
+    fn save(&self, path: &Path, n_taps: Option<usize>) -> Result<usize, String> {
         let mut plan = Plan::default();
         self.collect(&mut plan)?;
         let mut items = Vec::with_capacity(plan.0.len());
@@ -285,8 +291,16 @@ trait Adapter: Clone {
                 KbinPayload::F32((pending.read)()?),
             ));
         }
+        let weights = items.len();
+        if let Some(n) = n_taps {
+            items.push((
+                "meta:n_taps".into(),
+                vec![1],
+                KbinPayload::I32(vec![n as i32]),
+            ));
+        }
         KbinArchive::save(path, &items)?;
-        Ok(items.len())
+        Ok(weights)
     }
 
     fn load(&mut self, arch: &KbinArchive, dev: &Device) -> Result<(), String> {
@@ -312,7 +326,7 @@ impl Adapter for MtpHead {
 impl Adapter for KoraFlash {
     fn visit_weights(&mut self, io: &mut AdapterIo<'_>) -> Result<(), String> {
         let d = self.d_model;
-        io.linear("flash.fuse", &mut self.fuse, 5 * d, d, false)?;
+        io.linear("flash.fuse", &mut self.fuse, self.n_taps * d, d, false)?;
         io.param("flash.slot", &mut self.slot, [9, d], false)?;
         io.param("flash.mask", &mut self.mask, [d], false)?;
         io.block("flash", &mut self.block, d, 2 * d)?;
@@ -324,7 +338,7 @@ impl Adapter for KoraFlash {
 
 /// Save the 17 KoraFlash tensors and return their count.
 pub fn save_koraflash_kbin(flash: &KoraFlash, path: &Path) -> Result<usize, String> {
-    flash.save(path)
+    flash.save(path, Some(flash.n_taps))
 }
 
 /// Restore KoraFlash by name, retaining the optimizer's parameter IDs.
@@ -333,12 +347,22 @@ pub fn load_koraflash_kbin(
     flash: &mut KoraFlash,
     dev: &Device,
 ) -> Result<(), String> {
+    // Older draft archives carry the tap count only in the fuse matrix shape.
+    if let Some(meta) = arch.tensors.get("meta:n_taps")
+        && (meta.shape != [1]
+            || !matches!(&meta.payload, KbinPayload::I32(v) if v.as_slice() == [flash.n_taps as i32]))
+    {
+        return Err(format!(
+            "invalid KoraFlash meta:n_taps (expected {})",
+            flash.n_taps
+        ));
+    }
     flash.load(arch, dev)
 }
 
 /// Save the 13 causal joint MTP tensors and return their count.
 pub fn save_mtp_kbin(mtp: &MtpHead, path: &Path) -> Result<usize, String> {
-    mtp.save(path)
+    mtp.save(path, None)
 }
 
 /// Restore causal joint MTP by name, retaining the optimizer's parameter IDs.
@@ -537,6 +561,24 @@ fn target_plan(model: &KoraModel, loads: &KoraLoadStates, c: &KoraConfig) -> Res
     Ok(p)
 }
 
+/// KORA2 v2 describes global attention, single-pass blocks and conventional
+/// RMS weights. Reject unrepresentable flags before loading or writing tensors.
+pub fn validate_kora2_architecture(c: &KoraConfig) -> Result<(), String> {
+    if c.arch != ArchMode::Full
+        || c.vstack
+        || c.hybrid_deltanet
+        || c.loop_core
+        || c.zero_centered_rms
+        || c.no_sembank
+        || c.mhc_ortho
+        || c.bounded_relu2
+        || c.top_k != 2
+    {
+        return Err("KORA2 v2 requires standard Full Top-2 blocks without V_Stack, Hybrid, Loop, Lean, zero-centered RMS, orthogonal mHC or bounded ReLU2. Keep the .kbin checkpoint for these architectures.".into());
+    }
+    Ok(())
+}
+
 fn validate(
     c: &KoraConfig,
     mtp: Option<&MtpHead>,
@@ -548,9 +590,7 @@ fn validate(
             && sites[sites.len() - 1] < c.layers
     };
     let bos = c.bos_id as usize;
-    if c.arch != ArchMode::Full
-        || c.vstack
-        || !(4..=64).contains(&c.layers)
+    if !(4..=64).contains(&c.layers)
         || !(4..=4096).contains(&c.d)
         || !(1..=128).contains(&c.heads)
         || c.kv == 0
@@ -565,7 +605,6 @@ fn validate(
         || c.depth_stride == 0
         || c.anchors().len() < 4
         || !(1..c.layers).contains(&c.dense_layers)
-        || c.top_k != 2
         || !(2..=256).contains(&c.experts)
         || !(1..=8192).contains(&c.expert_width)
         || c.layer_ff_widths
@@ -598,15 +637,15 @@ fn validate(
         return Err("MTP attention geometry or FFN width differs from target".into());
     }
     if let Some(f) = flash {
-        let meta = Kora2PosttrainMeta::default();
+        let meta = Kora2PosttrainMeta::for_config(c);
         if bos != 0
-            || c.anchors().len() != meta.spec_taps
+            || f.n_taps != meta.spec_taps
             || !matches_target(&f.block)
             || f.d_model != c.d
             || f.theta != c.theta
             || f.history != meta.spec_history
         {
-            return Err("KoraFlash requires BOS 0, five depth taps, history 256 and matching target attention".into());
+            return Err("KoraFlash requires BOS 0, matching depth taps, history 256 and matching target attention".into());
         }
     }
     Ok(())
@@ -739,7 +778,7 @@ const SHA256_K: [u32; 64] = [
     0xc671_78f2,
 ];
 
-struct Sha256 {
+pub(crate) struct Sha256 {
     state: [u32; 8],
     buf: [u8; 64],
     buf_len: usize,
@@ -747,7 +786,7 @@ struct Sha256 {
 }
 
 impl Sha256 {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             state: SHA256_H0,
             buf: [0u8; 64],
@@ -803,7 +842,7 @@ impl Sha256 {
         state[7] = state[7].wrapping_add(h);
     }
 
-    fn update(&mut self, mut data: &[u8]) {
+    pub(crate) fn update(&mut self, mut data: &[u8]) {
         self.total_len = self.total_len.wrapping_add(data.len() as u64);
         if self.buf_len > 0 {
             let take = (64 - self.buf_len).min(data.len());
@@ -827,7 +866,7 @@ impl Sha256 {
         }
     }
 
-    fn finalize(mut self) -> [u8; 32] {
+    pub(crate) fn finalize(mut self) -> [u8; 32] {
         let bit_len = self.total_len.wrapping_mul(8);
         self.buf[self.buf_len] = 0x80;
         self.buf_len += 1;
@@ -1124,15 +1163,16 @@ impl ImageHeader<'_> {
         // v27 selects the masked block when both heads exist. mtp_width still
         // controls loading the causal block, even when it is not selected.
         let (extra, mtp, source) = if flash {
-            let meta = Kora2PosttrainMeta::default();
+            let meta = Kora2PosttrainMeta::for_config(c);
             let family = meta.spec_family;
             let history = meta.spec_history;
             let proposals = meta.spec_width;
+            let n_taps = meta.spec_taps;
             let extra = format!(
                 r#""joint_mtp":{causal},"koraflash":{{
                 "calibration":"unfitted", "capacity":1, "family":"{family}", "ffn":{},
                 "head_dim":{head}, "heads":{}, "hints":false, "history":{history}, "kv":{},
-                "layers":1, "parameters":{}, "proposals":{proposals}, "rms_eps":1e-5,
+                "layers":1, "n_taps":{n_taps}, "parameters":{}, "proposals":{proposals}, "rms_eps":1e-5,
                 "sha256":"{}", "tap_dtype":"float32", "tap_ids":{taps:?},
                 "tap_stage":"pre_route_rms0", "target_sha256":"{}",
                 "tied_output":"emb.weight", "tokenizer_sha256":null
@@ -1217,6 +1257,7 @@ pub fn export_kora2_with_posttrain(
     mode: Kora2Mode,
     out_path: &Path,
 ) -> Result<usize, String> {
+    validate_kora2_architecture(cfg)?;
     if mtp.is_none() && flash.is_none() {
         return export_kora2(model, loads, cfg, mode, out_path);
     }
@@ -1386,6 +1427,56 @@ mod tests {
     }
 
     #[test]
+    fn flash_tap_geometry_and_checkpoint_compatibility() {
+        let dev = Device::flex();
+        for (preset, expected) in [
+            (
+                KoraConfig::kora_150m(ArchMode::Full, 4096),
+                vec![0, 3, 6, 9],
+            ),
+            (
+                KoraConfig::flagship_510m(ArchMode::Full, 4096),
+                vec![0, 3, 6, 9, 12],
+            ),
+        ] {
+            assert_eq!(preset.anchors(), expected);
+            // Exercise the real depth layouts at Mini width.
+            let mut cfg = KoraConfig::mini(ArchMode::Full);
+            cfg.layers = preset.layers;
+            cfg.depth_stride = preset.depth_stride;
+            let src = KoraFlash::new(&cfg, &dev);
+            assert_eq!(src.n_taps, expected.len());
+            assert_eq!(src.fuse.weight.dims(), [expected.len() * cfg.d, cfg.d]);
+            assert_eq!(src.param_count(), KoraFlash::expected_param_count(&cfg));
+            let rope = crate::layers::RopeTable::new(&cfg);
+            let layout = crate::layers::DocumentLayout::build(
+                &[0, 9],
+                &[9, 10],
+                1,
+                2,
+                cfg.bos_id,
+                cfg.vocab as u32,
+                &rope,
+                &dev,
+            );
+            let taps = vec![Tensor::ones([1, 2, cfg.d], &dev); src.n_taps];
+            let (k, v) = src.project_history(&taps, &layout, false);
+            assert_eq!(k.dims(), [1, 2, cfg.kv, cfg.head()]);
+            assert_eq!(v.dims(), k.dims());
+            let file = temp("kbin");
+            save_koraflash_kbin(&src, &file.0).unwrap();
+            let mut arch = KbinArchive::load(&file.0).unwrap();
+            assert_eq!(arch.get("meta:n_taps").as_i32(), [expected.len() as i32]);
+            let mut dst = KoraFlash::new(&cfg, &dev);
+            load_koraflash_kbin(&arch, &mut dst, &dev).unwrap();
+            arch.tensors.get_mut("meta:n_taps").unwrap().payload = KbinPayload::I32(vec![0]);
+            assert!(load_koraflash_kbin(&arch, &mut dst, &dev).is_err());
+            arch.tensors.remove("meta:n_taps");
+            load_koraflash_kbin(&arch, &mut dst, &dev).unwrap();
+        }
+    }
+
+    #[test]
     fn flash_kbin_bit_exact_including_frozen_controls() {
         let dev = Device::flex();
         let c = KoraConfig::mini(ArchMode::Full);
@@ -1471,6 +1562,7 @@ mod tests {
         family: String,
         proposals: usize,
         history: usize,
+        n_taps: usize,
         tap_ids: Vec<usize>,
         tap_stage: String,
         ffn: usize,
@@ -1583,7 +1675,11 @@ mod tests {
                 "{name}"
             );
         };
-        check("fuse.weight", &[d, if flash { 5 * d } else { 2 * d }], true);
+        check(
+            "fuse.weight",
+            &[d, if flash { c.anchors().len() * d } else { 2 * d }],
+            true,
+        );
         check("final.weight", &[d], false);
         for (name, len) in [("pre", d), ("post", d), ("qn", c.head()), ("kn", c.head())] {
             check(&format!("block.{name}.weight"), &[len], false);
@@ -1636,6 +1732,7 @@ mod tests {
             assert_eq!(h.mtp.family, f.family);
             assert_eq!(h.mtp.proposals, 1);
             assert_eq!((f.history, f.proposals), (256, 1));
+            assert_eq!(f.n_taps, c.anchors().len());
             assert_eq!(f.tap_ids, t.depth_ckpts);
             assert_eq!(f.tap_stage, "pre_route_rms0");
             assert_eq!(
@@ -1682,6 +1779,27 @@ mod tests {
         let base = u64::from_le_bytes(image[16..24].try_into().unwrap()) as usize;
         let start = base + record.offset;
         &image[start..start + record.nbytes]
+    }
+
+    #[test]
+    fn four_tap_flash_image_uses_target_depth_layout() {
+        let dev = Device::flex();
+        let mut cfg = KoraConfig::mini(ArchMode::Full);
+        cfg.layers = 4;
+        cfg.routed_sites_list.retain(|&i| i < 4);
+        let model = KoraModel::new(&cfg, &dev);
+        let loads = KoraLoadStates::new(&cfg, &dev);
+        let flash = KoraFlash::new(&cfg, &dev);
+        let file = temp("kora2");
+        let mode = Kora2Mode::Fp32;
+        let size =
+            export_kora2_with_posttrain(&model, &loads, &cfg, None, Some(&flash), mode, &file.0)
+                .unwrap();
+        let header = verify_image(&file.0, size, mode);
+        check_adapter(&header, "flash", &cfg);
+        let info = header.koraflash.unwrap();
+        assert_eq!(info.n_taps, 4);
+        assert_eq!(info.tap_ids, cfg.anchors());
     }
 
     #[test]

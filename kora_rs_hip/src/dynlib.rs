@@ -183,9 +183,13 @@ impl DynLib {
         // Wheel installs may lack an rpath for the companion library. Keep its
         // global handle alive until after the main library is unloaded.
         #[cfg(unix)]
-        let _sibling = sibling_library(path)
-            .and_then(|p| Self::open(&p).ok())
-            .map(Box::new);
+        let _sibling = sibling_library(path).and_then(|p| match Self::open(&p) {
+            Ok(lib) => Some(Box::new(lib)),
+            Err(err) => {
+                eprintln!("warning: preload for {} failed: {err}", path.display());
+                None
+            }
+        });
         let handle = os::load_library(path)?;
         Ok(Self {
             handle,
@@ -247,6 +251,15 @@ pub enum BackendPreference {
     Cuda,
 }
 
+impl From<GpuBackend> for BackendPreference {
+    fn from(backend: GpuBackend) -> Self {
+        match backend {
+            GpuBackend::Hip => Self::Hip,
+            GpuBackend::Cuda => Self::Cuda,
+        }
+    }
+}
+
 impl BackendPreference {
     pub fn parse(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().as_str() {
@@ -259,11 +272,22 @@ impl BackendPreference {
         }
     }
 
+    /// Compatibility entry point for callers that cannot return an error.
     pub fn from_env() -> Self {
-        std::env::var("KORA_GPU_BACKEND")
-            .ok()
-            .and_then(|s| Self::parse(&s).ok())
-            .unwrap_or(Self::Auto)
+        parse_backend_env().unwrap_or_else(|err| {
+            eprintln!("warning: {err}. Set a valid backend before GPU discovery.");
+            Self::Auto
+        })
+    }
+}
+
+pub fn parse_backend_env() -> Result<BackendPreference, String> {
+    match std::env::var("KORA_GPU_BACKEND") {
+        Ok(value) => BackendPreference::parse(&value),
+        Err(std::env::VarError::NotPresent) => Ok(BackendPreference::Auto),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err("KORA_GPU_BACKEND is not valid Unicode".into())
+        }
     }
 }
 
@@ -318,7 +342,7 @@ fn find_first_matching(
                         && p.is_file()
                 })
                 .collect();
-            matches.sort();
+            matches.sort_by_cached_key(|p| library_version(p));
             if let Some(best) = matches.pop() {
                 return Some(best);
             }
@@ -428,27 +452,81 @@ fn discover_hip_paths() -> Result<RocmPaths, String> {
     })
 }
 
+// Compare all available version components numerically, including patch levels.
+fn library_version(path: &Path) -> Vec<u32> {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return Vec::new();
+    };
+    let suffix = name.split_once(".so.").map_or(name, |(_, v)| v);
+    suffix
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|s| s.parse().ok())
+        .collect()
+}
+
+#[cfg(any(unix, test))]
+fn sibling_rank(main: &[u32], sibling: &[u32]) -> Option<(bool, bool, Vec<u32>)> {
+    if !main.is_empty() && !sibling.is_empty() && main[0] != sibling[0] {
+        return None;
+    }
+    let same_minor = main.len() >= 2 && sibling.starts_with(&main[..2]);
+    Some((
+        same_minor,
+        !main.is_empty() && sibling == main,
+        sibling.to_vec(),
+    ))
+}
+
 #[cfg(unix)]
 fn sibling_library(path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?.to_str()?;
-    let (base, version) = if let Some(v) = name.strip_prefix("libcublas.so") {
-        ("libcublasLt.so", v)
+    let base = if name.starts_with("libcublas.so") {
+        "libcublasLt.so"
+    } else if name.starts_with("libnvrtc.so") {
+        "libnvrtc-builtins.so"
     } else {
-        ("libnvrtc-builtins.so", name.strip_prefix("libnvrtc.so")?)
+        return None;
     };
-    let dir = path.parent()?;
-    let exact = dir.join(format!("{base}{version}"));
-    if exact.is_file() {
-        return Some(exact);
+    let main = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let version = library_version(&main);
+    let prefix = format!("{base}.");
+    main.parent()?
+        .read_dir()
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let p = entry.path();
+            let name = p.file_name()?.to_str()?;
+            if !(name == base || name.starts_with(&prefix)) || !p.is_file() {
+                return None;
+            }
+            let resolved = std::fs::canonicalize(&p).unwrap_or(p);
+            let rank = sibling_rank(&version, &library_version(&resolved))?;
+            Some((rank, resolved))
+        })
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, p)| p)
+}
+
+#[cfg(any(unix, test))]
+fn is_stub(path: &Path) -> bool {
+    path.to_string_lossy()
+        .replace('\\', "/")
+        .split('/')
+        .any(|s| s.to_ascii_lowercase().starts_with("stubs"))
+}
+
+#[cfg(any(unix, test))]
+fn cuda_driver_path(dirs: &[PathBuf], usable: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    for name in ["libcuda.so.1", "libcuda.so"] {
+        for dir in dirs {
+            let p = dir.join(name);
+            if !is_stub(&p) && usable(&p) {
+                return Some(p);
+            }
+        }
     }
-    let major = version.trim_start_matches('.').split('.').next()?;
-    let soname = if major.is_empty() {
-        base.to_owned()
-    } else {
-        format!("{base}.{major}")
-    };
-    let prefix = format!("{soname}.");
-    find_first_matching(&[dir.to_owned()], &[&soname, base], &[&prefix])
+    None
 }
 
 fn wheel_dirs(dirs: &mut Vec<PathBuf>, site: &Path) {
@@ -585,8 +663,10 @@ fn discover_cuda_paths() -> Result<RocmPaths, String> {
         .ok_or_else(|| format!("CUDA driver not found in {dirs:?}"))?;
     // The driver can be mounted in a directory known only to ld.so.
     #[cfg(unix)]
-    let hip_lib = find_first_matching(&dirs, &["libcuda.so.1", "libcuda.so"], &[])
-        .unwrap_or_else(|| "libcuda.so.1".into());
+    let hip_lib = cuda_driver_path(&dirs, |p| {
+        p.is_file() && std::fs::canonicalize(p).is_ok_and(|real| !is_stub(&real))
+    })
+    .unwrap_or_else(|| "libcuda.so.1".into());
     os::enable_user_dll_dirs();
     for dir in &dirs {
         let _ = os::add_search_dir(dir);
@@ -608,8 +688,7 @@ fn visibility(value: Option<&str>) -> i8 {
     }
 }
 
-// Probe just the driver, never the compiler or BLAS. A single SDK needs no
-// extra initialization: the caller will load it and report any driver error.
+// Even a single SDK may just be a wheel installation without a device.
 #[cfg(not(test))]
 fn has_device(paths: &RocmPaths) -> bool {
     let Ok(lib) = DynLib::open(&paths.hip_lib) else {
@@ -644,7 +723,20 @@ fn select_auto(
     probe: impl Fn(&RocmPaths) -> bool,
 ) -> Result<RocmPaths, String> {
     match (hip, cuda) {
-        (Ok(paths), Err(_)) | (Err(_), Ok(paths)) => Ok(paths),
+        (Ok(paths), Err(missing)) | (Err(missing), Ok(paths)) => {
+            let hint = match paths.backend {
+                GpuBackend::Hip => hip_hint,
+                GpuBackend::Cuda => cuda_hint,
+            };
+            if visibility(hint) >= 0 && probe(&paths) {
+                Ok(paths)
+            } else {
+                Err(format!(
+                    "no visible {:?} device detected. {missing}",
+                    paths.backend
+                ))
+            }
+        }
         (Err(h), Err(c)) => Err(format!("GPU discovery failed: {h}. {c}")),
         (Ok(h), Ok(c)) => {
             let (first, second) = if visibility(hip_hint) > visibility(cuda_hint) {
@@ -671,18 +763,29 @@ pub fn discover_gpu_paths(pref: BackendPreference) -> Result<RocmPaths, String> 
     match pref {
         BackendPreference::Hip => discover_hip_paths(),
         BackendPreference::Cuda => discover_cuda_paths(),
-        BackendPreference::Auto => select_auto(
-            discover_hip_paths(),
-            discover_cuda_paths(),
-            std::env::var("HIP_VISIBLE_DEVICES").ok().as_deref(),
-            std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref(),
-            has_device,
-        ),
+        BackendPreference::Auto => {
+            // Legacy from_env() cannot return an error. Revalidate before any driver probe.
+            parse_backend_env()?;
+            let hip = std::env::var("HIP_VISIBLE_DEVICES").ok();
+            let rocr = std::env::var("ROCR_VISIBLE_DEVICES").ok();
+            let hip_hint = if visibility(rocr.as_deref()) < 0 {
+                rocr.as_deref()
+            } else {
+                hip.as_deref().or(rocr.as_deref())
+            };
+            select_auto(
+                discover_hip_paths(),
+                discover_cuda_paths(),
+                hip_hint,
+                std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref(),
+                has_device,
+            )
+        }
     }
 }
 
 pub fn discover_rocm_paths() -> Result<RocmPaths, String> {
-    discover_gpu_paths(BackendPreference::from_env())
+    discover_gpu_paths(parse_backend_env()?)
 }
 
 #[cfg(test)]
@@ -702,7 +805,9 @@ mod tests {
         ] {
             assert_eq!(BackendPreference::parse(s), Ok(expected));
         }
-        assert!(BackendPreference::parse("cpu").is_err());
+        for value in ["cpu", "", "  ", "autoo"] {
+            assert!(BackendPreference::parse(value).is_err());
+        }
     }
 
     #[test]
@@ -747,7 +852,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_honors_hints_falls_back_and_skips_unnecessary_probes() {
+    fn auto_honors_visibility_and_requires_a_working_device() {
         use GpuBackend::*;
         let paths = |backend| {
             Ok(RocmPaths {
@@ -771,10 +876,45 @@ mod tests {
         assert_eq!(both(None, Some(""), None), Ok(Hip));
         assert!(both(Some(""), Some(""), None).is_err());
         assert_eq!(
-            select_auto(paths(Hip), Err("missing".into()), None, None, |_| panic!())
+            select_auto(paths(Hip), Err("missing".into()), None, None, |_| true)
                 .unwrap()
                 .backend,
             Hip
         );
+        assert!(select_auto(paths(Hip), Err("missing".into()), None, None, |_| false).is_err());
+        assert!(select_auto(Err("missing".into()), paths(Cuda), None, None, |_| false).is_err());
+        assert!(
+            select_auto(
+                Err("missing".into()),
+                paths(Cuda),
+                None,
+                Some(""),
+                |_| panic!()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn prefer_versioned_driver_and_ignore_stubs() {
+        let dirs = ["sdk/stubs", r"cuda\stubs", "early", "later"].map(PathBuf::from);
+        let available = |p: &Path| p != dirs[2].join("libcuda.so.1");
+        assert_eq!(
+            cuda_driver_path(&dirs, available),
+            Some(dirs[3].join("libcuda.so.1"))
+        );
+        assert_eq!(
+            cuda_driver_path(&dirs[..3], available),
+            Some(dirs[2].join("libcuda.so"))
+        );
+    }
+
+    #[test]
+    fn rank_companions_numerically_with_matching_minor_first() {
+        let main = library_version(Path::new("libnvrtc.so.12.9.48"));
+        let rank = |s: &str| sibling_rank(&main, &library_version(Path::new(s)));
+        assert!(rank("libnvrtc-builtins.so.12.9") > rank("libnvrtc-builtins.so.12.10"));
+        assert!(rank("libnvrtc-builtins.so.12.10") > rank("libnvrtc-builtins.so.12.8"));
+        assert!(rank("libnvrtc-builtins.so.13.0").is_none());
     }
 }

@@ -50,6 +50,18 @@ D float sum256(float x){
     __syncthreads();
     return y;
 }
+// One call per block. A word per wave avoids the LDS atomic OR emitted by
+// the HIP block vote, while retaining the barrier for other staged data.
+D bool any256(bool pred){
+    __shared__ unsigned votes[8];
+    unsigned mask=(unsigned)__ballot(pred);
+    if(!lane())votes[tid()/32]=mask;
+    __syncthreads();
+    unsigned any=0;
+    #pragma unroll
+    for(int j=0;j<8;j++)any|=votes[j];
+    return any!=0;
+}
 D float sig(float x){
     float z=expf(-fabsf(x));
     return (x<0 ? z:1.f)/(1.f+z);
@@ -59,26 +71,36 @@ D float clip(float x,float a,float b){return fminf(b,fmaxf(a,x));}
 
 struct Routes { int *ids,*inv,*packed,*owner; float *prob,*counts; };
 K route(const float *x,const float *bias,Routes r,int m,int e){
-    int i=idx()/32, l=lane();
+    int i=int(blockIdx.x)*8+(tid()>>5), l=lane();
     if(i>=m)return;
     x+=i*e;
     int prev=-1;
     for(int k=0;k<2;k++){
-        int id=64; float best=-__uint_as_float(0x7f800000u);
+        const float empty=-__uint_as_float(0x7f800000u);
+        int id=64; float best=empty;
         for(int j=l;j<e;j+=32) if(j!=prev){
             float v=x[j]+bias[j];
-            if(id==64 || v>best){best=v;id=j;}
+            if(isnan(v))v=empty;
+            if(v>best || (v==best && j<id)){best=v;id=j;}
         }
         for(int s=16;s;s>>=1){
             float v=__shfl_xor(best,s,32); int j=__shfl_xor(id,s,32);
             if(v>best || (v==best && j<id)){best=v;id=j;}
         }
+        // E >= 2. Even a real -Inf beats the sentinel on the ID tie-break.
+        id=__shfl(id,0,32);
         if(!l){
             r.ids[i*2+k]=id;
             if(k){
-                float a=x[prev], b=x[id], t=fmaxf(a,b);
-                a=expf(a-t); b=expf(b-t);
-                r.prob[2*i]=a/(a+b); r.prob[2*i+1]=b/(a+b);
+                float a=x[prev],b=x[id];
+                if(isfinite(a) && isfinite(b)){
+                    float t=fmaxf(a,b);
+                    a=expf(a-t); b=expf(b-t);
+                    r.prob[2*i]=a/(a+b); r.prob[2*i+1]=b/(a+b);
+                }else{
+                    float first=isfinite(a)||isfinite(b)?1.f:.5f;
+                    r.prob[2*i]=first;r.prob[2*i+1]=1.f-first;
+                }
             }
         }
         prev=id;
@@ -387,7 +409,8 @@ template<bool Reverse> D float accumulate(float acc,const Channels& weights,cons
     #pragma unroll
     for(int j=0;j<BK;j++){
         int r=Reverse?BK-1-j:j;
-        acc+=weights.v[r]*rows[r].v[lane()];
+        float w=weights.v[r];
+        if(w!=0.f)acc+=w*rows[r].v[lane()];
     }
     return acc;
 }
@@ -401,7 +424,10 @@ D float query_sum(float acc,float ds,Stripe& stripe,const Padded *rows){
         if((lane()&~7)==base)stripe.v[lane()&7]=ds;
         __syncwarp();
         #pragma unroll
-        for(int j=7;j>=0;j--)acc+=stripe.v[j]*rows[base+j].v[lane()];
+        for(int j=7;j>=0;j--){
+            float w=stripe.v[j];
+            if(w!=0.f)acc+=w*rows[base+j].v[lane()];
+        }
         __syncwarp();
     }
     return acc;
@@ -503,7 +529,7 @@ template<Pass P> D void scan_keys(const Copy& p,const CopyGrad& g){
     float mx=empty,den=0,count=0,ctx=0,mass=0,rs=0,hits=0,ties=0,sum=0,tied=0;
     // Inactive waves still stage the tile and participate in both barriers.
     int first_doc=p.doc[b.first];
-    for(int hi=__syncthreads_or(active)?b.last:b.base;hi>b.base;hi-=BK){
+    for(int hi=any256(active)?b.last:b.base;hi>b.base;hi-=BK){
         if(hi<b.first && p.doc[hi]!=first_doc)break;
         int lo=hi-BK+1;
         tile.stage(p,b,lo);
@@ -562,11 +588,11 @@ template<Pass P> D void scan_keys(const Copy& p,const CopyGrad& g){
                     Channels& weights=tile.weight[wrow-1];
                     weights.v[l]=add;
                     __syncwarp();
-                    ctx=accumulate<true>(ctx*old,weights,tile.v+1);
+                    ctx=accumulate<true>(old==0.f?0.f:ctx*old,weights,tile.v+1);
                 }
             }
             if constexpr(P==Query){
-                sum=query_sum(sum,ds*head.scale,tile.weight[wrow-1],tile.k+1);
+                sum=query_sum(sum,ds==0.f?0.f:ds*head.scale,tile.weight[wrow-1],tile.k+1);
             }
         }
         __syncthreads();
@@ -653,7 +679,7 @@ K copy_kv(Copy p,CopyGrad g){
     bool has_next=s+1<b.end && kn.doc==k.doc && kn.x!=p.bos && kn.x!=p.missing;
     float dk=0,dv=0;
     int last_doc=p.doc[b.last];
-    for(int lo=__syncthreads_or(active)?b.first:b.end;lo<b.end;lo+=BK){
+    for(int lo=any256(active)?b.first:b.end;lo<b.end;lo+=BK){
         if(lo>b.last && p.doc[lo]!=last_doc)break;
         tile.stage(p,b,lo);
         __syncthreads();
@@ -678,7 +704,7 @@ K copy_kv(Copy p,CopyGrad g){
                 ds=score_grad(q,a,tile.dc[r].v,k,tile.v[wrow].v,z,prob)+p0*(extra-a.corr);
             }
             Channels &grad=tile.ds[wrow-1],&weight=tile.prob[wrow-1];
-            grad.v[l]=ds*head.scale;weight.v[l]=prob;
+            grad.v[l]=ds==0.f?0.f:ds*head.scale;weight.v[l]=prob;
             __syncwarp();
             dk=accumulate<false>(dk,grad,tile.q+1);
             dv=accumulate<false>(dv,weight,tile.dc+1);
@@ -706,7 +732,8 @@ D float logit(const Ce& p,int j){
 D void merge(float& mx,float& den,float other,float w){
     if(w==0)return;
     if(den==0){mx=other;den=w;return;}
-    if(mx>=other)den+=w*expf(other-mx);
+    if(mx==other)den+=w; // Equal +Inf maxima share probability uniformly.
+    else if(mx>other)den+=w*expf(other-mx);
     else {den=den*expf(mx-other)+w;mx=other;}
 }
 D void online_wave(float& mx,float& den){
@@ -715,50 +742,74 @@ D void online_wave(float& mx,float& den){
         merge(mx,den,v,w);
     }
 }
-K copy_ce(Ce p){
+K copy_ce(Ce p,const float *base_anchor_dev){
     __shared__ float maxima[8],sums[8],coeff[3];
     int i=blockIdx.x,start=i*p.vocab;
+    const float inf=__uint_as_float(0x7f800000u);
     float v=p.valid[i],mx=0,den=0;
-    if(v!=0)for(int j=tid();j<p.vocab;j+=256)merge(mx,den,logit(p,start+j),1.f);
+    bool bad=false;
+    if(v!=0)for(int j=tid();j<p.vocab;j+=256){
+        float x=logit(p,start+j);
+        bad|=isnan(x);
+        if(x>-inf)merge(mx,den,x,1.f);
+    }
     online_wave(mx,den);
     if(!lane()){maxima[tid()/32]=mx;sums[tid()/32]=den;}
-    __syncthreads();
+    bool invalid=any256(bad);
     if(tid()<32){
         mx=tid()<8?maxima[tid()]:0.f;den=tid()<8?sums[tid()]:0.f;
         online_wave(mx,den);
         if(!tid()){
             float base=0,mix=0,z=0,dg=0,dm=0,guard=0,w=v,dlse=0;
-            if(v!=0){
-                float lse=mx+logf(den),lp=logit(p,start+p.y[i])-lse;
+            bool active=v!=0 && !invalid && den>0;
+            if(active){
+                float ld=logf(den),lse=mx+ld,target=logit(p,start+p.y[i]);
+                float lp=mx==inf?(target==inf?-ld:-inf):(target-mx)-ld;
                 base=mix=-lp;
                 if(p.gate){
-                    guard=(clip(mx-lse,-12.f,0.f)+3.f)/3.f;
+                    guard=(clip(-ld,-12.f,0.f)+3.f)/3.f;
                     float en=p.enabled[i];
                     if(en!=0){
                         float g=p.gate[i]+guard*p.guard[0],mass=p.mass[i];
                         float lb=logsig(-g)+lp,loss=-lb,wb=v*en,wc=0;
-                        if(mass>0){
+                        // A closed gate leaves no copy branch, even for
+                        // a zero-mass target with lb == -Inf.
+                        if(mass>0 && g!=-inf){
                             float lc=logsig(g)+logf(fmaxf(mass,1e-30f)),t=fmaxf(lb,lc);
                             float a=expf(lb-t),b=expf(lc-t),q=wb/(a+b);
                             wb=q*a;wc=q*b;loss=-(logf(a+b)+t);
                         }
-                        mix=loss*en+base*(1.f-en);
+                        mix=en==1.f?loss:loss*en+base*(1.f-en);
                         dg=wb*sig(g)-wc*sig(-g);
                         if(mass>=1e-30f)dm=-wc/mass;
                         w=wb+v*(1.f-en);
                     }
-                    if(p.anchor>0)w+=v*p.anchor;
+                    float anchor=base_anchor_dev?base_anchor_dev[0]:p.anchor;
+                    if(anchor>0)w+=v*anchor;
                 }
                 dlse=w;
-                if(p.zloss>0){z=lse*lse*p.zloss*v;dlse+=v*p.zloss*2.f*lse;}
+                if(p.zloss>0){
+                    z=lse*lse*p.zloss*v;
+                    if(isfinite(lse))dlse+=v*p.zloss*2.f*lse;
+                }
+            }else if(v!=0){
+                // No distribution exists. Surface the invalid loss without
+                // poisoning adjacent gradients or touching a masked label.
+                base=mix=inf;
             }
             p.mix[i]=mix*v;p.base[i]=base*v;p.z[i]=z;p.dg[i]=dg;p.dm[i]=dm;p.dw[i]=dg*guard;
-            coeff[0]=mx;coeff[1]=v?dlse*p.scale[0]/den:0.f;coeff[2]=w*p.scale[0];
+            coeff[0]=active?mx:-inf;coeff[1]=active?dlse*p.scale[0]/den:0.f;
+            coeff[2]=active?w*p.scale[0]:0.f;
         }
     }
     __syncthreads();
     for(int j=tid();j<p.vocab;j+=256){
-        float d=v?expf(logit(p,start+j)-coeff[0])*coeff[1]-(j==p.y[i]?coeff[2]:0.f):0.f;
+        float d=0.f;
+        if(coeff[0]!=-inf){
+            float x=logit(p,start+j);
+            float prob=coeff[0]==inf?float(x==inf):expf(x-coeff[0]);
+            d=prob*coeff[1]-(j==p.y[i]?coeff[2]:0.f);
+        }
         if(p.out32)((float*)p.dl)[start+j]=d;else ((BF*)p.dl)[start+j]=bf(d);
     }
 }
@@ -795,9 +846,22 @@ K sq_norm(const float *x,float *part,int n,int pack){
     }
     z=sum256(z);if(!tid())part[blockIdx.x]=z;
 }
+K check_f32_finite(const float *x,int n,unsigned *flag){
+    int i=idx();
+    if(i<n && !isfinite(x[i]))flag[0]=1u;
+}
+D bool skip_update(const unsigned *flag){return flag && flag[0]!=0u;}
 struct ClipState {float sq[4],mu[4],m2[4],fires[4],norm[4],scale[4];int steps[4];};
-K zclip(ClipState *p,int mask){
+K zclip(ClipState *p,int mask,unsigned *flag){
     const float caps[]={.85f,.65f,.90f,.55f};
+    // Validate the entire step before changing any bucket's EMA or counter.
+    bool bad=skip_update(flag);
+    for(int i=0;i<4;i++)if((mask&(1<<i)) && !isfinite(p->sq[i]))bad=true;
+    if(bad){
+        if(flag)flag[0]=1u;
+        for(int i=0;i<4;i++){p->scale[i]=0.f;p->norm[i]=0.f;}
+        return;
+    }
     for(int i=0;i<4;i++){
         p->scale[i]=1;p->norm[i]=0;
         if(!(mask&(1<<i)))continue;
@@ -818,8 +882,8 @@ D float adam_value(float w,float m,float v,const Adam& a,float decay){
     return wi-(m/a.bc1/(sqrtf(fmaxf(0.f,v/a.bc2))+a.eps))*a.lr;
 }
 K adam(float *w,const float *g,float *m,float *v,BF *out,const float *scale,int bucket,
-       int n,int cols,const Adam *rate,const float *snr,int pack){
-    int i=idx()*pack;if(i>=n)return;
+       int n,int cols,const Adam *rate,const float *snr,int pack,const unsigned *flag){
+    int i=idx()*pack;if(i>=n || skip_update(flag))return;
     Adam a=*rate;float f=snr?snr[i/cols]:1.f,s=scale?scale[bucket]:1.f;
     float decay=a.wd*(snr?1.f-.85f*f:1.f);
     if(pack==4){
@@ -838,23 +902,47 @@ K adam(float *w,const float *g,float *m,float *v,BF *out,const float *scale,int 
         m[i]=mn;v[i]=vn;w[i]=next;if(out)out[i]=bf(next);
     }
 }
+K identity_logit_softcap(float *w,const float *ctrl,int n,const unsigned *flag){
+    int i=idx();
+    if(i<n && !skip_update(flag) && w[i]>2.5f)
+        w[i]-=(w[i]-2.5f)*(.004f*ctrl[0]);
+}
+K mhc_rownorm_softcap(float *w,const float *ctrl,int cols,const unsigned *flag){
+    if(skip_update(flag) || ctrl[0]<=0.f)return;
+    w+=blockIdx.x*cols;
+    float sq=0.f;
+    for(unsigned j=tid();j<unsigned(cols);j+=256)sq+=w[j]*w[j];
+    float nr=fmaxf(sqrtf(sum256(sq)),1e-8f);
+    if(nr>.50f){
+        float shrink=fmaxf(0.f,1.f-(1.f/nr)*.50f),alpha=.005f*ctrl[0];
+        for(unsigned j=tid();j<unsigned(cols);j+=256)w[j]-=w[j]*shrink*alpha;
+    }
+}
 D int orient(int i,int r,int c,bool tr){
     return tr?(i/(r*c))*(r*c)+(i%c)*r+(i/c)%r:i;
 }
-template<class T> D T nesterov(T& m,T z,float beta,int ema){
-    m=ema?m+(z-m)*beta:beta*m+z;
-    return ema?m+(z-m)*(1.f-(1.f-beta)):z+beta*m;
+template<class T> D T nesterov(T& m,T z,float beta,bool ema,float alpha){
+    // Burn interpolates twice, preserving its separately rounded EMA weight.
+    m=ema?m+(z-m)*alpha:beta*m+z;
+    return ema?m+(z-m)*(1.f-beta):z+beta*m;
 }
 K lookahead(float *m,const float *g,float *u,BF *cast,const float *scale,int bucket,
-            int n,int r,int c,float beta,int ema,int tr,float prescale,const float *snr,int pack){
+            int n,int r,int c,float beta,int ema,int tr,float prescale,const float *snr,int pack,
+            float alpha,const unsigned *flag){
     int i=idx()*pack;if(i>=n)return;
+    if(skip_update(flag)){
+        for(int j=0;j<pack;j++){
+            int k=orient(i+j,r,c,tr);u[k]=0.f;if(cast)cast[k]=0;
+        }
+        return;
+    }
     float s=scale?scale[bucket]:1.f,f=snr?snr[i/c]:1.f;
     if(pack==4){
-        Vec4 a=read4(m+i),b=nesterov(a,read4(g+i)*s*f,beta,ema);
+        Vec4 a=read4(m+i),b=nesterov(a,read4(g+i)*s*f,beta,ema,alpha);
         write4(m+i,a);write4(u+i,b);
         if(cast)shadow4(cast+i,b*prescale);
     }else{
-        float a=m[i],b=nesterov(a,g[i]*s*f,beta,ema);
+        float a=m[i],b=nesterov(a,g[i]*s*f,beta,ema,alpha);
         m[i]=a;int j=orient(i,r,c,tr);u[j]=b;if(cast)cast[j]=bf(b*prescale);
     }
 }
@@ -882,8 +970,9 @@ K polar_axpy(BF *x,const BF *y,const float *sc,int n,int size,float a){
     float s=sc?sc[i/size]:1.f;
     x[i]=bf(roundbf(fp(x[i])*roundbf(s*a))+roundbf(fp(y[i])*roundbf(s)));
 }
-K polar_rows(const BF *x,float *ema,float *energy,int r,int c){
+K polar_rows(const BF *x,float *ema,float *energy,int r,int c,const unsigned *flag){
     int row=blockIdx.x;float z=0;
+    if(skip_update(flag)){if(!tid())energy[row]=0.f;return;}
     for(int j=tid();j<c;j+=256){
         float v=fp(x[orient(row*c+j,r,c,r>c)]);z+=v*v;
     }
@@ -903,8 +992,8 @@ D float cautious_value(float v,float u,float lr,float wd){
     return v-(u*v>0?v:0.f)*(lr*wd)-lr*u;
 }
 K cautious(float *w,BF *out,const BF *x,const float *ema,const float *sc,int n,int r,int c,
-           const float *rate,float mult,float wd,int tr,int pack){
-    int i=idx()*pack;if(i>=n)return;
+           const float *rate,float mult,float wd,int tr,int pack,const unsigned *flag){
+    int i=idx()*pack;if(i>=n || skip_update(flag))return;
     float f=rms_inv(ema[i/c])*sc[i/(r*c)],lr=rate[0]*mult;
     if(pack==4){
         BF4 dir=*reinterpret_cast<const BF4*>(x+i);
@@ -949,7 +1038,7 @@ template<RowOp op,class T> D T row_value(const Table& p,int r,int j,float scale,
     return v;
 }
 template<RowOp op,bool narrow> D void table_row(Table p,float inv=1.f){
-    int r=narrow?idx()/32:int(blockIdx.x);
+    int r=narrow?(int(blockIdx.x)*8+(tid()>>5)):int(blockIdx.x);
     if(r>=p.rows)return;
     float scale=(op==Rho || p.mom) && p.scale?p.scale[p.bucket]:1.f;
     float snr=op!=Rho && p.mom?p.snr[r]:1.f;
@@ -979,8 +1068,14 @@ template<RowOp op,bool narrow> D void table_row(Table p,float inv=1.f){
 }
 K row_rho(Table p){table_row<Rho,false>(p);}
 K row_rho_wave(Table p){table_row<Rho,true>(p);}
-K sink_init(Table p){table_row<Init,false>(p);}
-K sink_init_wave(Table p){table_row<Init,true>(p);}
+K sink_init(Table p,const unsigned *flag){
+    if(skip_update(flag))p.mom=nullptr;
+    table_row<Init,false>(p);
+}
+K sink_init_wave(Table p,const unsigned *flag){
+    if(skip_update(flag))p.mom=nullptr;
+    table_row<Init,true>(p);
+}
 K sink_row(Table p,float inv){table_row<Balance,false>(p,inv);}
 K sink_row_wave(Table p,float inv){table_row<Balance,true>(p,inv);}
 
@@ -1103,8 +1198,8 @@ template<bool momentum> D float balanced(const Table& p,int i,int r,int c){
 K sink_out(Table p,float *out){
     int i=idx();if(i<p.rows*p.cols)out[i]=balanced<false>(p,i,i/p.cols,i%p.cols);
 }
-K sink_update(Table p,const float *part,int first,int width){
-    int flat=idx();if(flat>=p.rows*width)return;
+K sink_update(Table p,const float *part,int first,int width,const unsigned *flag){
+    int flat=idx();if(flat>=p.rows*width || skip_update(flag))return;
     int r=flat/width,j=flat%width,c=first+j;
     int i=width==p.cols?flat:r*p.cols+c;
     float lr=*p.rate,u=balanced<true>(p,i,r,c),z;
@@ -1200,6 +1295,9 @@ pub struct CopyGrad {
 /// Logits and dl are [rows,vocab], with independent 0=BF16, 1=FP32 flags.
 /// Gate, mass, enabled and guard must all be present or all null. Guard and
 /// scale are device scalars. All six output vectors are unscaled [rows].
+/// A NaN or all -Inf row reports infinite base/mix loss and zero gradients.
+/// Tied +Inf logits share mass. Their Z-loss is infinite when enabled and
+/// contributes no derivative. A zero valid mask always zeros every output.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct CopyCe {
@@ -1223,6 +1321,9 @@ pub struct CopyCe {
     pub out32: i32,
     pub zloss: f32,
     pub anchor: f32,
+    /// Forward multiplier before softmax. dl is dL/d(scaled logits) times
+    /// scale[0]. Include this multiplier in the caller's chain rule exactly
+    /// once when propagating dl to the original, unscaled logits.
     pub logit_scale: f32,
 }
 
@@ -1297,6 +1398,14 @@ const POLAR: [[f64; 3]; 4] = [
 
 struct SinkPartials(HipBuffer<f32>);
 
+// SAFETY: only passed by value to launches. The owner orders writes before replay
+// and keeps the device scalar alive for the lifetime of the captured graph.
+#[derive(Clone, Copy)]
+#[repr(transparent)]
+struct UpdateFlag(*mut u32);
+unsafe impl Send for UpdateFlag {}
+unsafe impl Sync for UpdateFlag {}
+
 // SAFETY: this allocation owns only device memory and is never dereferenced
 // on the host. The unsafe launch contract requires serialized workspace use
 // through the last graph replay, including when an Arc crosses threads.
@@ -1307,8 +1416,9 @@ macro_rules! module {
     ($($name:ident),+ $(,)?)=>{
         pub struct MoeCeOptimKernels{
             $($name:HipFunction,)+
-            sink_partials:SinkPartials,
-            _module:HipModule,
+            sink_partials:Arc<SinkPartials>,
+            update_flag:UpdateFlag,
+            _module:Arc<HipModule>,
         }
         impl MoeCeOptimKernels{
             pub fn new(hip:&Arc<HipRuntime>,hiprtc:&HiprtcCompiler,arch:&str)->Result<Self,String>{
@@ -1317,9 +1427,24 @@ macro_rules! module {
                 let m=hip.load_module_data(&code)?;
                 Ok(Self {
                     $($name:m.function(stringify!($name))?,)+
-                    sink_partials: SinkPartials(hip.alloc(2 * SINK_PLANE as usize)?),
-                    _module: m,
+                    sink_partials: Arc::new(SinkPartials(hip.alloc(2 * SINK_PLANE as usize)?)),
+                    update_flag:UpdateFlag(std::ptr::null_mut()),
+                    _module: Arc::new(m),
                 })
+            }
+            /// Create an optimizer view before capture. The model's shared instance
+            /// is unchanged. Both views share the same serialized Sinkhorn workspace.
+            /// A non-null device u32 guards all weight and moment writes in this
+            /// module, including NorMuon and both softcaps. Clear once per step,
+            /// enqueue all checks and checked ZClip, then update. Guard external
+            /// optimizer kernels separately with the same flag.
+            pub unsafe fn with_update_nonfinite_flag(&self,flag:*mut u32)->Self{
+                Self {
+                    $($name:self.$name.clone(),)+
+                    sink_partials:Arc::clone(&self.sink_partials),
+                    update_flag:UpdateFlag(flag),
+                    _module:Arc::clone(&self._module),
+                }
             }
         }
     }
@@ -1346,8 +1471,11 @@ module!(
     copy_ce,
     sum_rows,
     sq_norm,
+    check_f32_finite,
     zclip,
     adam,
+    identity_logit_softcap,
+    mhc_rownorm_softcap,
     lookahead,
     polar_norm,
     polar_cast,
@@ -1392,8 +1520,11 @@ const SINK_PLANE: i32 = 64 * 8192;
 fn sink_stripes(rows: i32, width: i32) -> i32 {
     (blocks(rows) as i32).min(64).min(SINK_PLANE / width)
 }
+fn sink_narrow(rows: i32, cols: i32) -> bool {
+    cols <= 64 && rows <= 67_108_864
+}
 fn sink_rows(rows: i32, cols: i32) -> u32 {
-    if cols <= 64 {
+    if sink_narrow(rows, cols) {
         (rows as u32).div_ceil(8)
     } else {
         rows as u32
@@ -1437,7 +1568,7 @@ impl MoeCeOptimKernels {
     ) -> Launch {
         let (t, w) = moe_tile_geometry(m as usize, e as usize);
         let (t, w) = (t as i32, w as i32);
-        run!(self.route, s, blocks(32 * m), 256, x, bias, r, m, e)?;
+        run!(self.route, s, (m as u32).div_ceil(8), 256, x, bias, r, m, e)?;
         run!(self.histogram, s, e, 256, r, valid, m)?;
         run!(self.layout, s, 1, 256, r, e, t, w)?;
         run!(self.pack, s, e, 256, r, m, t, w)
@@ -1637,7 +1768,18 @@ impl MoeCeOptimKernels {
         run!(self.copy_kv, s, blocks, COPY_THREADS, p, g)
     }
     pub unsafe fn fused_copy_ce_chunk_scaled(&self, s: &HipStream, rows: i32, p: CopyCe) -> Launch {
-        run!(self.copy_ce, s, rows, 256, p)
+        unsafe { self.copy_ce_fwd_bwd_dynamic(s, rows, p, std::ptr::null()) }
+    }
+    /// A non-null device scalar overrides CopyCe::anchor on each graph replay.
+    /// Keep its address stable and order writes before this launch on the stream.
+    pub unsafe fn copy_ce_fwd_bwd_dynamic(
+        &self,
+        s: &HipStream,
+        rows: i32,
+        p: CopyCe,
+        base_anchor_dev: *const f32,
+    ) -> Launch {
+        run!(self.copy_ce, s, rows, 256, p, base_anchor_dev)
     }
     pub unsafe fn sum_reduce_f32(
         &self,
@@ -1664,6 +1806,24 @@ impl MoeCeOptimKernels {
         run!(self.sq_norm, s, count, 256, x, part, n, pack)?;
         unsafe { self.sum_reduce_f32(s, part, bucket_sq.add(bucket), count as i32, 1) }
     }
+    /// Accumulate into a sticky device flag. x may hold gradients or squared norms.
+    pub unsafe fn check_grad_finite_u32(
+        &self,
+        s: &HipStream,
+        x: *const f32,
+        n: i32,
+        nonfinite_flag_u32: *mut u32,
+    ) -> Launch {
+        run!(
+            self.check_f32_finite,
+            s,
+            blocks(n),
+            256,
+            x,
+            n,
+            nonfinite_flag_u32
+        )
+    }
     /// Presence is independent of whether the norm itself is zero.
     pub unsafe fn zclip4_compute_scales(
         &self,
@@ -1671,7 +1831,61 @@ impl MoeCeOptimKernels {
         state: *mut ZClip4,
         present_mask: i32,
     ) -> Launch {
-        run!(self.zclip, s, 1, 1, state, present_mask)
+        unsafe { self.zclip4_update_checked(s, state, present_mask, self.update_flag.0) }
+    }
+    /// Any prior flag or invalid present sum rejects the entire step before
+    /// updating the EMAs. Use `with_update_nonfinite_flag` with the same flag
+    /// to suppress subsequent optimizer writes even for unbucketed parameters.
+    pub unsafe fn zclip4_update_checked(
+        &self,
+        s: &HipStream,
+        state: *mut ZClip4,
+        present_mask: i32,
+        nonfinite_flag_u32: *mut u32,
+    ) -> Launch {
+        run!(self.zclip, s, 1, 1, state, present_mask, nonfinite_flag_u32)
+    }
+    /// Post-AdamW on the FP32 master before refreshing any BF16 shadow.
+    /// ctrl_ptr[0] is the current device control learning rate.
+    pub unsafe fn identity_logit_softcap(
+        &self,
+        s: &HipStream,
+        w: *mut f32,
+        ctrl_ptr: *const f32,
+        n: i32,
+    ) -> Launch {
+        run!(
+            self.identity_logit_softcap,
+            s,
+            blocks(n),
+            256,
+            w,
+            ctrl_ptr,
+            n,
+            self.update_flag
+        )
+    }
+    /// Post-AdamW on the FP32 master before refreshing any BF16 shadow.
+    /// HIP [4, 2*d] output rows correspond to Burn [2*d, 4] summed over dim 0.
+    /// ctrl_ptr[0] is the current device control learning rate.
+    pub unsafe fn mhc_rownorm_softcap(
+        &self,
+        s: &HipStream,
+        w: *mut f32,
+        ctrl_ptr: *const f32,
+        rows: i32,
+        cols: i32,
+    ) -> Launch {
+        run!(
+            self.mhc_rownorm_softcap,
+            s,
+            rows,
+            256,
+            w,
+            ctrl_ptr,
+            cols,
+            self.update_flag
+        )
     }
     /// snr may be null or a row vector from hashguard_snr. scale and shadow are optional.
     pub unsafe fn adamw_bf16_sync(
@@ -1710,7 +1924,8 @@ impl MoeCeOptimKernels {
             cols,
             rate,
             snr,
-            pack
+            pack,
+            self.update_flag
         )
     }
     /// In EMA mode pass the interpolation weight (0.05 in Burn). Otherwise beta
@@ -1732,6 +1947,60 @@ impl MoeCeOptimKernels {
         tr: bool,
         prescale: f32,
         snr: *const f32,
+    ) -> Launch {
+        let momentum = if ema { 1.0 - beta } else { beta };
+        unsafe {
+            self.launch_nesterov(
+                s, m, g, u, cast, scale, bucket, batch, r, c, momentum, ema, tr, prescale, snr,
+                beta,
+            )
+        }
+    }
+    /// beta is momentum in both modes. EMA uses m' = beta*m + (1-beta)*g,
+    /// u = beta*m' + (1-beta)*g. Classical mode uses m' = beta*m + g.
+    pub unsafe fn nesterov_momentum(
+        &self,
+        s: &HipStream,
+        m: *mut f32,
+        g: *const f32,
+        u: *mut f32,
+        cast: *mut u16,
+        scale: *const f32,
+        bucket: i32,
+        batch: i32,
+        r: i32,
+        c: i32,
+        beta: f32,
+        ema: bool,
+        tr: bool,
+        prescale: f32,
+        snr: *const f32,
+    ) -> Launch {
+        let alpha = if beta == 0.95 { 0.05 } else { 1.0 - beta };
+        unsafe {
+            self.launch_nesterov(
+                s, m, g, u, cast, scale, bucket, batch, r, c, beta, ema, tr, prescale, snr, alpha,
+            )
+        }
+    }
+    unsafe fn launch_nesterov(
+        &self,
+        s: &HipStream,
+        m: *mut f32,
+        g: *const f32,
+        u: *mut f32,
+        cast: *mut u16,
+        scale: *const f32,
+        bucket: i32,
+        batch: i32,
+        r: i32,
+        c: i32,
+        beta: f32,
+        ema: bool,
+        tr: bool,
+        prescale: f32,
+        snr: *const f32,
+        alpha: f32,
     ) -> Launch {
         let n = batch * r * c;
         let pack = if tr {
@@ -1762,7 +2031,9 @@ impl MoeCeOptimKernels {
             tr as i32,
             prescale,
             snr,
-            pack
+            pack,
+            alpha,
+            self.update_flag
         )
     }
 
@@ -1907,7 +2178,18 @@ impl MoeCeOptimKernels {
         p: PolarBuffers,
     ) -> Launch {
         let mult = (r as f32 / c as f32).max(1.).sqrt();
-        run!(self.polar_rows, s, batch * r, 256, p.x, ema, p.energy, r, c)?;
+        run!(
+            self.polar_rows,
+            s,
+            batch * r,
+            256,
+            p.x,
+            ema,
+            p.energy,
+            r,
+            c,
+            self.update_flag
+        )?;
         run!(self.polar_ratio, s, batch, 256, ema, p.energy, p.scale, r)?;
         let pack = if tr || r > c {
             1
@@ -1931,11 +2213,12 @@ impl MoeCeOptimKernels {
             mult,
             wd,
             tr as i32,
-            pack
+            pack,
+            self.update_flag
         )
     }
     unsafe fn table_rho(&self, s: &HipStream, p: SinkhornTable) -> Launch {
-        let rho = if p.cols <= 64 {
+        let rho = if sink_narrow(p.rows, p.cols) {
             &self.row_rho_wave
         } else {
             &self.row_rho
@@ -1988,7 +2271,8 @@ impl MoeCeOptimKernels {
                     p,
                     part,
                     first,
-                    width
+                    width,
+                    self.update_flag
                 )?;
             }
             first += width;
@@ -2004,12 +2288,12 @@ impl MoeCeOptimKernels {
                 .clamp(-30., 30.) as i32,
         );
         let rows = sink_rows(p.rows, p.cols);
-        let (init, row) = if p.cols <= 64 {
+        let (init, row) = if sink_narrow(p.rows, p.cols) {
             (&self.sink_init_wave, &self.sink_row_wave)
         } else {
             (&self.sink_init, &self.sink_row)
         };
-        run!(init, s, rows, 256, p)?;
+        run!(init, s, rows, 256, p, self.update_flag)?;
         run!(self.sink_mask, s, 1, 256, p)?;
         for _ in 0..5 {
             unsafe {
@@ -2061,7 +2345,8 @@ impl MoeCeOptimKernels {
                 p,
                 std::ptr::null::<f32>(),
                 0i32,
-                p.cols
+                p.cols,
+                self.update_flag
             )
         }
     }
@@ -2109,14 +2394,23 @@ mod oracle {
         let mut lists = vec![vec![]; e];
         for (i, row) in x.chunks_exact(e).enumerate() {
             let mut order: Vec<_> = (0..e).collect();
-            order.sort_by(|&a, &b| (row[b] + bias[b]).partial_cmp(&(row[a] + bias[a])).unwrap());
-            let mx = row[order[0]].max(row[order[1]]);
-            let z = (row[order[0]] - mx).exp() + (row[order[1]] - mx).exp();
-            for &h in &order[..2] {
+            let score = |j: usize| (row[j] + bias[j]).max(f32::NEG_INFINITY);
+            order.sort_by(|&a, &b| score(b).partial_cmp(&score(a)).unwrap());
+            let (a, b) = (row[order[0]], row[order[1]]);
+            let weights = match (a.is_finite(), b.is_finite()) {
+                (true, true) => {
+                    let mx = a.max(b);
+                    let (u, v) = ((a - mx).exp(), (b - mx).exp());
+                    [u / (u + v), v / (u + v)]
+                }
+                (false, false) => [0.5, 0.5],
+                _ => [1., 0.],
+            };
+            for (&h, prob) in order.iter().zip(weights) {
                 lists[h].push(r.ids.len());
                 r.ids.push(h as i32);
                 r.counts[h] += valid[i];
-                r.prob.push((row[h] - mx).exp() / z);
+                r.prob.push(prob);
             }
         }
         let mut start = 0;
@@ -2368,10 +2662,18 @@ mod oracle {
             return ([0.; 6], vec![0.; x.len()]);
         }
         let peak = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let den = x.iter().map(|&a| (a - peak).exp()).sum::<f64>();
-        let lse = peak + den.ln();
-        let base = lse - x[y];
-        let feature = frozen.unwrap_or(((peak - lse).clamp(-12., 0.) + 3.) / 3.);
+        if peak == f64::NEG_INFINITY || x.iter().any(|v| v.is_nan()) {
+            return (
+                [f64::INFINITY, f64::INFINITY, 0., 0., 0., 0.],
+                vec![0.; x.len()],
+            );
+        }
+        let shift = |a: f64| if a == peak { 0. } else { a - peak };
+        let den = x.iter().map(|&a| shift(a).exp()).sum::<f64>();
+        let ld = den.ln();
+        let lse = peak + ld;
+        let base = ld - shift(x[y]);
+        let feature = frozen.unwrap_or(((-ld).clamp(-12., 0.) + 3.) / 3.);
         let (mut mix, mut dg, mut dm, mut w) = (base, 0., 0., 1.);
         if let Some([gate, mass, en, guard]) = ptr {
             if en != 0. {
@@ -2384,9 +2686,17 @@ mod oracle {
                     f64::NEG_INFINITY
                 };
                 let t = lb.max(lc);
-                let total = t + ((lb - t).exp() + (lc - t).exp()).ln();
-                let copy = (lc - total).exp();
-                mix = base * (1. - en) - en * total;
+                let (total, copy) = if t == f64::NEG_INFINITY {
+                    (t, 0.)
+                } else {
+                    let total = t + ((lb - t).exp() + (lc - t).exp()).ln();
+                    (total, (lc - total).exp())
+                };
+                mix = if en == 1. {
+                    -total
+                } else {
+                    base * (1. - en) - en * total
+                };
                 dg = en * (1. / (1. + (-g).exp()) - copy);
                 if mass >= 1e-30 {
                     dm = -en * copy / mass;
@@ -2396,19 +2706,26 @@ mod oracle {
             w += anchor.max(0.);
         }
         let z = z.max(0.);
+        let dz = if lse.is_finite() { 2. * z * lse } else { 0. };
+        let zloss = if z > 0. { z * lse * lse } else { 0. };
         let dl = x
             .iter()
             .enumerate()
             .map(|(j, &a)| {
-                valid * scale * ((a - lse).exp() * (w + 2. * z * lse) - if j == y { w } else { 0. })
+                valid * scale * (shift(a).exp() / den * (w + dz) - if j == y { w } else { 0. })
             })
             .collect();
         (
-            [mix, base, z * lse * lse, dg, dm, dg * feature].map(|v| v * valid),
+            [mix, base, zloss, dg, dm, dg * feature].map(|v| v * valid),
             dl,
         )
     }
     pub fn clip_step(p: &mut ZClip4, mask: u8) {
+        if (0..4).any(|i| mask & (1 << i) != 0 && !p.sq[i].is_finite()) {
+            p.scale = [0.; 4];
+            p.norm = [0.; 4];
+            return;
+        }
         for (i, cap) in [0.85f32, 0.65, 0.90, 0.55].into_iter().enumerate() {
             p.scale[i] = 1.;
             p.norm[i] = 0.;
@@ -3231,6 +3548,9 @@ mod tests {
 
     #[test]
     fn table_row_wave_grid_includes_partial_blocks() {
+        assert_eq!(sink_rows(67_108_864, 1), 8_388_608);
+        assert_eq!(sink_rows(67_108_865, 1), 67_108_865);
+        assert!(!sink_narrow(i32::MAX, 1));
         assert_eq!(sink_rows(262144, 64), 32768);
         assert_eq!(sink_rows(32768, 768), 32768);
         for rows in 1..=17 {
@@ -3355,6 +3675,86 @@ mod tests {
         assert_eq!(r.prob[2], 0.5);
         assert_eq!(moe_tile_geometry(16384, 24), (109, 384));
         assert_eq!(moe_tile_geometry(8192, 16), (79, 256));
+    }
+    #[test]
+    fn route_wave_nonfinite_and_ties_match_stable_pack() {
+        const INF: f32 = f32::INFINITY;
+        const NAN: f32 = f32::NAN;
+        const NEG: f32 = f32::NEG_INFINITY;
+        // Emulate all 32 lanes, including inactive lanes and the second
+        // candidate in each lane when E > 32. Compare to the stable sort.
+        fn wave(x: &[f32], bias: &[f32]) -> ([usize; 2], [f32; 2]) {
+            let better = |a: (f32, usize), b: (f32, usize)| {
+                if b.0 > a.0 || (b.0 == a.0 && b.1 < a.1) {
+                    b
+                } else {
+                    a
+                }
+            };
+            let mut ids = [64; 2];
+            for k in 0..2 {
+                let mut lanes = [(NEG, 64); 32];
+                for j in 0..x.len() {
+                    if j == ids[0] {
+                        continue;
+                    }
+                    let v = x[j] + bias[j];
+                    lanes[j % 32] = better(lanes[j % 32], (if v.is_nan() { NEG } else { v }, j));
+                }
+                for delta in [16, 8, 4, 2, 1] {
+                    let prev = lanes;
+                    lanes = std::array::from_fn(|l| better(prev[l], prev[l ^ delta]));
+                }
+                ids[k] = lanes[0].1;
+                assert!(ids[k] < x.len() && lanes.iter().all(|v| v.1 == ids[k]));
+            }
+            let [a, b] = ids.map(|j| x[j]);
+            let prob = if a.is_finite() && b.is_finite() {
+                let t = a.max(b);
+                let u = (a - t).exp();
+                let v = (b - t).exp();
+                [u / (u + v), v / (u + v)]
+            } else if a.is_finite() || b.is_finite() {
+                [1., 0.]
+            } else {
+                [0.5, 0.5]
+            };
+            (ids, prob)
+        }
+        for e in [2, 4, 12, 16, 24, 32, 33, 64] {
+            let mut bias = vec![0.; e];
+            let mut rows = vec![vec![NAN; e], vec![NEG; e], vec![INF; e], vec![1.; e]];
+            for j in 0..e {
+                let mut partial = vec![NAN; e];
+                partial[j] = 3.;
+                rows.push(partial.clone());
+                partial[(j + 1) % e] = 2.;
+                rows.push(partial.clone());
+                partial[j] = INF;
+                rows.push(partial);
+            }
+            for pass in 0..2 {
+                if pass == 1 {
+                    bias[0] = NEG;
+                    bias[e - 1] = NAN;
+                }
+                let packed = route(&rows.concat(), &bias, &vec![1.; rows.len()]);
+                for (i, x) in rows.iter().enumerate() {
+                    let (ids, p) = wave(x, &bias);
+                    assert_ne!(ids[0], ids[1]);
+                    assert_eq!(ids.map(|id| id as i32), packed.ids[i * 2..i * 2 + 2]);
+                    assert_eq!(p, packed.prob[i * 2..i * 2 + 2]);
+                    assert!(p.iter().all(|v| v.is_finite() && (0.0..=1.0).contains(v)));
+                    near((p[0] + p[1]) as f64, 1., 1e-7);
+                    for j in i * 2..i * 2 + 2 {
+                        assert_eq!(packed.packed[packed.inv[j] as usize], i as i32);
+                    }
+                    if pass == 0 && i < 4 {
+                        assert_eq!((ids, p), ([0, 1], [0.5, 0.5]));
+                    }
+                }
+            }
+        }
     }
     #[test]
     fn stable_skewed_pack_pads_and_segmented_dw() {
@@ -3499,6 +3899,58 @@ mod tests {
             plain
         );
         assert_eq!(ce(&x, usize::MAX, 0., None, 0., 0., 1., None).0, [0.; 6]);
+    }
+    #[test]
+    fn ce_extremes_masking_and_dynamic_anchor() {
+        const INF: f64 = f64::INFINITY;
+        const NAN: f64 = f64::NAN;
+        const NEG: f64 = f64::NEG_INFINITY;
+        for x in [[NEG, NEG], [1., NAN], [NAN, INF]] {
+            let (loss, grad) = ce(&x, 0, 1., None, 0., 0., 1., None);
+            assert_eq!(loss, [INF, INF, 0., 0., 0., 0.]);
+            assert_eq!(grad, [0.; 2]);
+            assert_eq!(ce(&x, usize::MAX, 0., None, 0., 0., 1., None).0, [0.; 6]);
+        }
+        let (loss, grad) = ce(&[INF, NEG, INF], 0, 1., None, 0., 0., 1., None);
+        near(loss[0], 2f64.ln(), 1e-12);
+        assert_eq!(grad, [-0.5, 0., 0.5]);
+        let ptr = Some([0., 0.5, 1., 0.]);
+        let (loss, grad) = ce(&[NEG, 1., NEG], 0, 1., ptr, 0., 0., 1., None);
+        near(loss[0], 4f64.ln(), 1e-12);
+        assert_eq!(loss[1], INF);
+        assert_eq!(grad, [0.; 3]);
+        let eval = |bias, anchor| ce(&[bias, bias, NEG], 0, 1., ptr, 0., anchor, 1., None);
+        let (row, early) = eval(1e8, 0.08);
+        let (same, late) = eval(1e8, 0.01);
+        assert_eq!(row, same);
+        assert_eq!((row, early.clone()), eval(0., 0.08));
+        near(row[1], 2f64.ln(), 1e-12);
+        near(early[0] - late[0], -0.035, 1e-12);
+        near(early[1] - late[1], 0.035, 1e-12);
+        assert_eq!(early[2], 0.);
+        // Adding log(den) to mx before subtracting the target loses every
+        // bit of the normalization term in FP32 for this tied pair.
+        let mx = 1e8f32;
+        let ld = 2f32.ln();
+        assert_eq!(mx + ld, mx);
+        near(f64::from(ld), row[1], 1e-7);
+    }
+    #[test]
+    fn zclip_rejects_bad_step_before_any_ema_write() {
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut p = ZClip4 {
+                sq: [1., 2., 3., 4.],
+                ..Default::default()
+            };
+            clip_step(&mut p, 15);
+            let saved = (p.mu, p.m2, p.fires, p.steps);
+            p.sq[3] = invalid;
+            clip_step(&mut p, 15);
+            assert_eq!((p.mu, p.m2, p.fires, p.steps), saved);
+            assert_eq!(p.scale, [0.; 4]);
+            clip_step(&mut p, 7);
+            assert_eq!(p.steps, [2, 2, 2, 1]);
+        }
     }
     #[test]
     fn zclip_independent_warmup_and_winsorization() {

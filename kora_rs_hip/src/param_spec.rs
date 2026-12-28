@@ -91,4 +91,5 @@ pub struct StepMetrics {
     pub z_loss: f64,
     pub valid_tokens: u64,
     pub expected_depth: f64,
+    pub ouro_kl: f32,
 }

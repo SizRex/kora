@@ -4,11 +4,14 @@ use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fmt::Write;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use crate::dynlib::{DynLib, GpuBackend};
-use crate::hip::{HipRuntime, HipStream, HipStreamHandle};
+use crate::hip::{
+    HIP_DEV_ATTR_COMPUTE_CAPABILITY_MAJOR, HipBuffer, HipRuntime, HipStream, HipStreamHandle,
+    RuntimeBinding,
+};
 
 pub type RocblasStatus = c_int;
 pub type RocblasHandleRaw = *mut c_void;
@@ -181,7 +184,7 @@ const CUDA_R_32F: i32 = 0;
 const CUDA_R_64F: i32 = 1;
 const CUDA_R_16BF: i32 = 14;
 const CUBLAS_COMPUTE_32F: i32 = 68;
-const CUBLAS_GEMM_DEFAULT_TENSOR_OP: i32 = 99;
+const CUBLAS_GEMM_DEFAULT: i32 = -1;
 const CUBLAS_POINTER_MODE_HOST: i32 = 0;
 const CUBLAS_POINTER_MODE_DEVICE: i32 = 1;
 const CUBLAS_DEFAULT_MATH: i32 = 0;
@@ -253,13 +256,19 @@ type FnCublasGemmStridedBatchedEx = unsafe extern "C" fn(
     c_int, // batch count, compute type, algorithm
 ) -> RocblasStatus;
 
+type FnCublasSetWorkspace =
+    unsafe extern "C" fn(RocblasHandleRaw, *mut c_void, usize) -> RocblasStatus;
+type FnRocblasVersion = unsafe extern "C" fn(*mut c_char, usize) -> RocblasStatus;
+
 struct CublasOps {
+    set_workspace: Option<FnCublasSetWorkspace>,
     gemm_ex: FnCublasGemmEx,
     gemm_strided_batched_ex: FnCublasGemmStridedBatchedEx,
     set_math_mode: Option<unsafe extern "C" fn(RocblasHandleRaw, c_int) -> RocblasStatus>,
 }
 
 struct RocblasOps {
+    version: Option<FnRocblasVersion>,
     solutions: Option<FnRocblasGemmExGetSolutions>,
     batched_solutions: Option<FnRocblasGemmStridedBatchedExGetSolutions>,
     gemm_ex: FnRocblasGemmEx,
@@ -306,6 +315,7 @@ impl RocblasRuntime {
                         set_pointer_mode: lib.get_fn("rocblas_set_pointer_mode")?,
                         status_to_string: Some(lib.get_fn("rocblas_status_to_string")?),
                         ops: BlasOps::Hip(RocblasOps {
+                            version: lib.get_fn("rocblas_get_version_string").ok(),
                             gemm_ex: lib.get_fn("rocblas_gemm_ex")?,
                             gemm_strided_batched_ex: lib
                                 .get_fn("rocblas_gemm_strided_batched_ex")?,
@@ -326,6 +336,10 @@ impl RocblasRuntime {
                     set_pointer_mode: lib.get_fn("cublasSetPointerMode_v2")?,
                     status_to_string: lib.get_fn("cublasGetStatusString").ok(),
                     ops: BlasOps::Cuda(CublasOps {
+                        set_workspace: lib
+                            .get_fn("cublasSetWorkspace_v2")
+                            .or_else(|_| lib.get_fn("cublasSetWorkspace"))
+                            .ok(),
                         gemm_ex: lib.get_fn("cublasGemmEx")?,
                         gemm_strided_batched_ex: lib.get_fn("cublasGemmStridedBatchedEx")?,
                         set_math_mode: lib.get_fn("cublasSetMathMode").ok(),
@@ -361,38 +375,50 @@ impl RocblasRuntime {
     }
 
     pub fn create_handle(self: &Arc<Self>) -> Result<RocblasHandle, String> {
-        let mut raw: RocblasHandleRaw = std::ptr::null_mut();
-        self.check(
-            unsafe { (self.create_handle)(&mut raw) },
-            if self.backend() == GpuBackend::Hip {
-                "rocblas_create_handle"
-            } else {
-                "cublasCreate_v2"
-            },
-        )?;
-        let handle = RocblasHandle {
-            rt: Arc::clone(self),
-            raw,
-            tuned: Mutex::new(if self.backend() == GpuBackend::Hip {
-                read_cache()
-            } else {
-                HashMap::new()
-            }),
-        };
-        handle.set_pointer_mode(RocblasPointerMode::Host)?;
-        if let BlasOps::Cuda(ops) = &self.ops
-            && let Some(set_math) = ops.set_math_mode
-        {
-            self.check(
-                unsafe { set_math(raw, CUBLAS_DEFAULT_MATH) },
-                "cublasSetMathMode",
-            )?;
-        }
-        Ok(handle)
+        let hip = HipRuntime::active(self.backend())?;
+        RocblasHandle::new(self, &hip)
     }
 }
 
-const CACHE_PATH: &str = ".hip_cache/rocblas_tuned_v2.tsv";
+fn workspace_bytes(major: i32) -> usize {
+    if major >= 9 {
+        32 * 1024 * 1024
+    } else {
+        4 * 1024 * 1024
+    }
+}
+
+fn tuning_path(arch: &str, device: &str, units: i32, version: &str) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (device, units, version).hash(&mut hash);
+    let tag = version.replace(|c: char| !c.is_ascii_alphanumeric() && c != '.', "_");
+    PathBuf::from(format!(
+        ".hip_cache/rocblas_tuned_v3_{arch}_{tag}_{:016x}.tsv",
+        hash.finish()
+    ))
+}
+
+fn cache_path(hip: &HipRuntime, ops: &RocblasOps) -> Option<PathBuf> {
+    // When the version is unknown, tune in memory only.
+    let mut buf = [0u8; 128];
+    let version = ops.version?;
+    if unsafe { version(buf.as_mut_ptr().cast(), buf.len()) } != ROCBLAS_STATUS_SUCCESS {
+        return None;
+    }
+    let version = CStr::from_bytes_until_nul(&buf).ok()?.to_str().ok()?;
+    if version.is_empty() {
+        return None;
+    }
+    let info = hip.query_device(hip.current_device().ok()?).ok()?;
+    Some(tuning_path(
+        &info.arch_string(),
+        &info.name,
+        info.cu_count,
+        version,
+    ))
+}
+
 const MAX_SOLUTIONS: usize = 256;
 
 fn tuning_candidates(ids: &[i32], count: i32) -> Vec<i32> {
@@ -495,8 +521,8 @@ impl GemmKey {
     }
 }
 
-fn read_cache() -> HashMap<GemmKey, i32> {
-    fs::read_to_string(CACHE_PATH)
+fn read_cache(path: &Path) -> HashMap<GemmKey, i32> {
+    fs::read_to_string(path)
         .unwrap_or_default()
         .lines()
         .filter_map(GemmKey::parse)
@@ -505,12 +531,11 @@ fn read_cache() -> HashMap<GemmKey, i32> {
 
 // The cache is optional even in a read-only working directory. Publish only
 // complete snapshots and preserve entries written by other handles.
-fn persist(key: GemmKey, index: i32) -> std::io::Result<()> {
+fn persist(path: &Path, key: GemmKey, index: i32) -> std::io::Result<()> {
     static WRITER: Mutex<()> = Mutex::new(());
     let _guard = WRITER.lock().unwrap_or_else(|e| e.into_inner());
-    let path = Path::new(CACHE_PATH);
     fs::create_dir_all(path.parent().unwrap())?;
-    let mut map = read_cache();
+    let mut map = read_cache(path);
     map.insert(key, index);
     let mut rows: Vec<_> = map.into_iter().collect();
     rows.sort_unstable();
@@ -697,6 +722,8 @@ struct CudaGemm {
     ldb: i32,
     ldc: i32,
     strides: [i64; 3],
+    compute: i32,
+    algorithm: i32,
 }
 
 impl Gemm {
@@ -744,6 +771,8 @@ impl Gemm {
             ldb,
             ldc: p.n,
             strides: [sb, sa, sd],
+            compute: CUBLAS_COMPUTE_32F,
+            algorithm: CUBLAS_GEMM_DEFAULT,
         })
     }
 
@@ -777,8 +806,8 @@ impl Gemm {
                         g.ldc,
                         sc,
                         self.key.batch_count,
-                        CUBLAS_COMPUTE_32F,
-                        CUBLAS_GEMM_DEFAULT_TENSOR_OP,
+                        g.compute,
+                        g.algorithm,
                     )
                 },
                 "cublasGemmStridedBatchedEx",
@@ -804,8 +833,8 @@ impl Gemm {
                         g.c,
                         g.c_type,
                         g.ldc,
-                        CUBLAS_COMPUTE_32F,
-                        CUBLAS_GEMM_DEFAULT_TENSOR_OP,
+                        g.compute,
+                        g.algorithm,
                     )
                 },
                 "cublasGemmEx",
@@ -817,6 +846,12 @@ impl Gemm {
 pub struct RocblasHandle {
     rt: Arc<RocblasRuntime>,
     raw: RocblasHandleRaw,
+    binding: RuntimeBinding,
+    // Drop destroys the native handle before Rust releases its workspace.
+    workspace: Option<HipBuffer<u8>>,
+    // Serialize configuration with dispatch, including both stream and workspace setters.
+    pointer_mode: Mutex<RocblasPointerMode>,
+    cache_path: Option<PathBuf>,
     tuned: Mutex<HashMap<GemmKey, i32>>,
 }
 
@@ -824,7 +859,83 @@ unsafe impl Send for RocblasHandle {}
 unsafe impl Sync for RocblasHandle {}
 
 impl RocblasHandle {
+    pub fn new(rt: &Arc<RocblasRuntime>, hip: &Arc<HipRuntime>) -> Result<Self, String> {
+        if rt.backend() != hip.backend() {
+            return Err("BLAS and driver backends differ".into());
+        }
+        let binding = hip.binding()?;
+        let (workspace, cache_path) = match &rt.ops {
+            BlasOps::Cuda(ops) => {
+                let major =
+                    hip.device_attr(hip.current_device()?, HIP_DEV_ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+                let buf = hip.alloc::<u8>(workspace_bytes(major))?;
+                if buf.as_ptr().addr() % 256 != 0 {
+                    return Err("cuBLAS workspace must be 256-byte aligned".into());
+                }
+                if ops.set_workspace.is_none() {
+                    eprintln!("warning: cublasSetWorkspace unavailable, using default workspace");
+                }
+                (Some(buf), None)
+            }
+            BlasOps::Hip(ops) => (None, cache_path(hip, ops)),
+        };
+        let tuned = cache_path.as_deref().map(read_cache).unwrap_or_default();
+        let mut raw = std::ptr::null_mut();
+        rt.check(
+            unsafe { (rt.create_handle)(&mut raw) },
+            match rt.backend() {
+                GpuBackend::Hip => "rocblas_create_handle",
+                GpuBackend::Cuda => "cublasCreate_v2",
+            },
+        )?;
+        let handle = Self {
+            rt: Arc::clone(rt),
+            raw,
+            binding,
+            workspace,
+            cache_path,
+            pointer_mode: Mutex::new(RocblasPointerMode::Host),
+            tuned: Mutex::new(tuned),
+        };
+        handle.set_pointer_mode(RocblasPointerMode::Host)?;
+        if let BlasOps::Cuda(ops) = &rt.ops
+            && let Some(set_math) = ops.set_math_mode
+        {
+            rt.check(
+                unsafe { set_math(raw, CUBLAS_DEFAULT_MATH) },
+                "cublasSetMathMode",
+            )?;
+        }
+        handle.apply_workspace()?;
+        Ok(handle)
+    }
+
+    pub fn supports_direct_bf16_to_f32_gemm(&self) -> bool {
+        self.rt.backend() == GpuBackend::Cuda
+    }
+
+    fn apply_workspace(&self) -> Result<(), String> {
+        if let BlasOps::Cuda(ops) = &self.rt.ops
+            && let Some(set) = ops.set_workspace
+            && let Some(buf) = &self.workspace
+        {
+            self.rt.check(
+                unsafe { set(self.raw, buf.as_void_ptr().cast_mut(), buf.nbytes()) },
+                "cublasSetWorkspace_v2",
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Finish work on the old stream before reusing this handle on another
+    /// stream. Both streams would otherwise share one CUDA workspace.
     pub fn set_stream(&self, stream: &HipStream) -> Result<(), String> {
+        let _guard = self.pointer_mode.lock().unwrap_or_else(|e| e.into_inner());
+        self.set_stream_locked(stream)
+    }
+
+    fn set_stream_locked(&self, stream: &HipStream) -> Result<(), String> {
+        self.binding.bind_stream(stream)?;
         self.rt.check(
             unsafe { (self.rt.set_stream)(self.raw, stream.raw()) },
             if self.rt.backend() == GpuBackend::Hip {
@@ -832,11 +943,15 @@ impl RocblasHandle {
             } else {
                 "cublasSetStream_v2"
             },
-        )
+        )?;
+        // cuBLAS resets the user workspace even when the stream is unchanged.
+        self.apply_workspace()
     }
 
     pub fn set_pointer_mode(&self, mode: RocblasPointerMode) -> Result<(), String> {
-        let (mode, op) = match self.rt.backend() {
+        let mut current = self.pointer_mode.lock().unwrap_or_else(|e| e.into_inner());
+        self.binding.bind()?;
+        let (value, op) = match self.rt.backend() {
             GpuBackend::Hip => (mode as c_int, "rocblas_set_pointer_mode"),
             GpuBackend::Cuda => (
                 match mode {
@@ -847,7 +962,17 @@ impl RocblasHandle {
             ),
         };
         self.rt
-            .check(unsafe { (self.rt.set_pointer_mode)(self.raw, mode) }, op)
+            .check(unsafe { (self.rt.set_pointer_mode)(self.raw, value) }, op)?;
+        *current = mode;
+        Ok(())
+    }
+
+    fn lock_host_scalars(&self) -> Result<std::sync::MutexGuard<'_, RocblasPointerMode>, String> {
+        let guard = self.pointer_mode.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard != RocblasPointerMode::Host {
+            return Err("GEMM takes host alpha and beta scalars. Set RocblasPointerMode::Host before calling it.".into());
+        }
+        Ok(guard)
     }
 
     pub(crate) fn needs_bf16_tuning(
@@ -888,6 +1013,8 @@ impl RocblasHandle {
     }
 
     unsafe fn execute(&self, g: Gemm) -> Result<(), String> {
+        let _guard = self.lock_host_scalars()?;
+        self.binding.bind()?;
         if let BlasOps::Cuda(ops) = &self.rt.ops {
             return unsafe { g.call_cuda(self, ops) };
         }
@@ -926,6 +1053,7 @@ impl RocblasHandle {
         stream: &HipStream,
         g: Gemm,
     ) -> Result<(), String> {
+        let _guard = self.lock_host_scalars()?;
         if self.rt.backend() == GpuBackend::Cuda || !self.available(&g) {
             return Ok(());
         }
@@ -933,8 +1061,7 @@ impl RocblasHandle {
         if map.contains_key(&g.key) {
             return Ok(());
         }
-        self.set_stream(stream)?;
-        self.set_pointer_mode(RocblasPointerMode::Host)?;
+        self.set_stream_locked(stream)?;
         let mut ids = [0; MAX_SOLUTIONS];
         let mut count = ids.len() as i32;
         let status = unsafe { g.call(self, 0, Some((&mut ids, &mut count))) };
@@ -964,7 +1091,9 @@ impl RocblasHandle {
         let (_, index) =
             best.ok_or_else(|| format!("no working rocBLAS solution for {:?}", g.key))?;
         map.insert(g.key, index);
-        let _ = persist(g.key, index);
+        if let Some(path) = &self.cache_path {
+            let _ = persist(path, g.key, index);
+        }
         Ok(())
     }
 
@@ -1231,7 +1360,7 @@ impl RocblasHandle {
 
 impl Drop for RocblasHandle {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null() && self.binding.bind().is_ok() {
             unsafe {
                 let _ = (self.rt.destroy_handle)(self.raw);
             }
@@ -1257,10 +1386,7 @@ mod tests {
             [150, 151, 152, 168].map(|x| cuda_dtype(x).unwrap()),
             [2, 0, 1, 14]
         );
-        assert_eq!(
-            (CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP),
-            (68, 99)
-        );
+        assert_eq!((CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT), (68, -1));
         assert_eq!(
             (
                 CUBLAS_POINTER_MODE_HOST,
@@ -1306,6 +1432,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn cublas_bf16_accumulates_into_fp32() {
+        use RocblasDatatype::*;
+        let mut output = 0f32;
+        let d = std::ptr::from_mut(&mut output).cast::<c_void>();
+        let p = std::ptr::null();
+        let gemm = Gemm::new(
+            8, 16, 32, true, false, 1., p, Bf16, p, Bf16, 1., d, F32, d, F32, None,
+        );
+        let desc = gemm.cuda_layout().unwrap();
+        assert_eq!(gemm.beta, 1.);
+        assert_eq!(desc.c, d);
+        assert_eq!(
+            (desc.a_type, desc.b_type, desc.c_type),
+            (CUDA_R_16BF, CUDA_R_16BF, CUDA_R_32F)
+        );
+        assert_eq!((desc.compute, desc.algorithm), (CUBLAS_COMPUTE_32F, -1));
+    }
+
+    #[test]
+    fn workspace_sizes_and_tuning_namespaces() {
+        assert_eq!(
+            [8, 9, 12].map(workspace_bytes),
+            [4 << 20, 32 << 20, 32 << 20]
+        );
+        let base = tuning_path("gfx1100", "gpu", 96, "5.0.0");
+        assert_ne!(base, tuning_path("gfx1101", "gpu", 96, "5.0.0"));
+        assert_ne!(base, tuning_path("gfx1100", "gpu", 96, "5.0.1"));
+        assert_ne!(base, tuning_path("gfx1100", "gpu", 80, "5.0.0"));
     }
 
     #[test]

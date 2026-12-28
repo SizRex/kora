@@ -3,7 +3,7 @@
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 use crate::dynlib::{DynLib, GpuBackend};
 
@@ -136,12 +136,23 @@ enum GraphInstantiate {
     Legacy(FnHipGraphInstantiate),
 }
 
+// A primary context remains retained by the runtime until all its resources drop.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CuContext(*mut c_void);
+
+// The handle is opaque. Each thread binds it before using the driver.
+unsafe impl Send for CuContext {}
+unsafe impl Sync for CuContext {}
+
 struct CudaOps {
     device_get: unsafe extern "C" fn(*mut c_int, c_int) -> c_int,
     retain: unsafe extern "C" fn(*mut *mut c_void, c_int) -> c_int,
     release: unsafe extern "C" fn(c_int) -> c_int,
     set_current: unsafe extern "C" fn(*mut c_void) -> c_int,
-    retained: Mutex<Vec<i32>>,
+    get_current: unsafe extern "C" fn(*mut *mut c_void) -> c_int,
+    get_device: unsafe extern "C" fn(*mut c_int) -> c_int,
+    driver_version: Option<unsafe extern "C" fn(*mut c_int) -> c_int>,
+    retained: Mutex<Vec<(i32, CuContext)>>,
     alloc: unsafe extern "C" fn(*mut u64, usize) -> c_int,
     free: unsafe extern "C" fn(u64) -> c_int,
     htod: unsafe extern "C" fn(u64, *const c_void, usize) -> c_int,
@@ -171,6 +182,9 @@ impl CudaOps {
                     .get_fn("cuDevicePrimaryCtxRelease_v2")
                     .or_else(|_| lib.get_fn("cuDevicePrimaryCtxRelease"))?,
                 set_current: lib.get_fn("cuCtxSetCurrent")?,
+                get_current: lib.get_fn("cuCtxGetCurrent")?,
+                get_device: lib.get_fn("cuCtxGetDevice")?,
+                driver_version: lib.get_fn("cuDriverGetVersion").ok(),
                 retained: Mutex::new(Vec::new()),
                 alloc: lib.get_fn("cuMemAlloc_v2")?,
                 free: lib.get_fn("cuMemFree_v2")?,
@@ -247,6 +261,7 @@ enum RuntimeOps {
 
 struct HipOps {
     hip_set_device: FnHipSetDevice,
+    hip_get_device: unsafe extern "C" fn(*mut c_int) -> HipError,
     hip_malloc: FnHipMalloc,
     hip_free: FnHipFree,
     hip_memcpy: FnHipMemcpy,
@@ -257,6 +272,13 @@ struct HipOps {
     hip_graph_instantiate: FnHipGraphInstantiate,
     hip_module_load_data: FnHipModuleLoadData,
     hip_get_error_string: FnHipGetErrorString,
+}
+
+// The legacy BLAS factory has no runtime parameter. Reuse the calling
+// thread's driver without extending its lifetime or sharing it across backends.
+thread_local! {
+    static LAST_HIP: std::cell::RefCell<Weak<HipRuntime>> = const { std::cell::RefCell::new(Weak::new()) };
+    static LAST_CUDA: std::cell::RefCell<Weak<HipRuntime>> = const { std::cell::RefCell::new(Weak::new()) };
 }
 
 pub struct HipRuntime {
@@ -288,7 +310,7 @@ pub struct HipRuntime {
 impl Drop for HipRuntime {
     fn drop(&mut self) {
         if let RuntimeOps::Cuda(cu) = &mut self.ops {
-            for dev in cu
+            for (dev, _) in cu
                 .retained
                 .get_mut()
                 .unwrap_or_else(|e| e.into_inner())
@@ -318,10 +340,14 @@ pub struct DeviceInfo {
 
 impl DeviceInfo {
     pub fn arch_string(&self) -> String {
-        match self.backend {
-            GpuBackend::Hip => format!("gfx{}{:02x}", self.compute_major, self.compute_minor),
-            GpuBackend::Cuda => format!("sm_{}{}", self.compute_major, self.compute_minor),
-        }
+        arch_string(self.backend, self.compute_major, self.compute_minor)
+    }
+}
+
+fn arch_string(backend: GpuBackend, major: i32, minor: i32) -> String {
+    match backend {
+        GpuBackend::Hip => format!("gfx{major}{minor:02x}"),
+        GpuBackend::Cuda => format!("sm_{major}{minor}"),
     }
 }
 
@@ -349,6 +375,7 @@ impl HipRuntime {
                 ops: match backend {
                     GpuBackend::Hip => RuntimeOps::Hip(HipOps {
                         hip_set_device: lib.get_fn("hipSetDevice")?,
+                        hip_get_device: lib.get_fn("hipGetDevice")?,
                         hip_malloc: lib.get_fn("hipMalloc")?,
                         hip_free: lib.get_fn("hipFree")?,
                         hip_memcpy: lib.get_fn("hipMemcpy")?,
@@ -378,12 +405,8 @@ impl HipRuntime {
                     .get_fn(symbol("hipEventSynchronize", "cuEventSynchronize"))?,
                 hip_event_elapsed_time: lib
                     .get_fn(symbol("hipEventElapsedTime", "cuEventElapsedTime"))?,
-                hip_stream_begin_capture: match backend {
-                    GpuBackend::Hip => lib.get_fn("hipStreamBeginCapture")?,
-                    GpuBackend::Cuda => lib
-                        .get_fn("cuStreamBeginCapture_v2")
-                        .or_else(|_| lib.get_fn("cuStreamBeginCapture"))?,
-                },
+                hip_stream_begin_capture: lib
+                    .get_fn(symbol("hipStreamBeginCapture", "cuStreamBeginCapture_v2"))?,
                 hip_stream_end_capture: lib
                     .get_fn(symbol("hipStreamEndCapture", "cuStreamEndCapture"))?,
                 hip_graph_launch: lib.get_fn(symbol("hipGraphLaunch", "cuGraphLaunch"))?,
@@ -399,7 +422,59 @@ impl HipRuntime {
             }
         };
         rt.check(unsafe { (rt.hip_init)(0) }, "hipInit")?;
-        Ok(Arc::new(rt))
+        let rt = Arc::new(rt);
+        Self::slot(backend).with_borrow_mut(|slot| *slot = Arc::downgrade(&rt));
+        Ok(rt)
+    }
+
+    fn slot(backend: GpuBackend) -> &'static std::thread::LocalKey<std::cell::RefCell<Weak<Self>>> {
+        match backend {
+            GpuBackend::Hip => &LAST_HIP,
+            GpuBackend::Cuda => &LAST_CUDA,
+        }
+    }
+
+    pub(crate) fn active(backend: GpuBackend) -> Result<Arc<Self>, String> {
+        if let Some(rt) = Self::slot(backend).with_borrow(Weak::upgrade) {
+            return Ok(rt);
+        }
+        let paths = crate::dynlib::discover_gpu_paths(backend.into())?;
+        Self::load_for_backend(&paths.hip_lib, backend)
+    }
+
+    pub fn driver_version(&self) -> Option<i32> {
+        let RuntimeOps::Cuda(cu) = &self.ops else {
+            return None;
+        };
+        let mut version = 0;
+        (unsafe { cu.driver_version?(&mut version) } == 0).then_some(version)
+    }
+
+    pub(crate) fn current_device(&self) -> Result<i32, String> {
+        let mut dev = 0;
+        match &self.ops {
+            RuntimeOps::Hip(hip) => {
+                self.check(unsafe { (hip.hip_get_device)(&mut dev) }, "hipGetDevice")?
+            }
+            RuntimeOps::Cuda(cu) => {
+                self.current_context()?;
+                self.check(unsafe { (cu.get_device)(&mut dev) }, "cuCtxGetDevice")?;
+            }
+        }
+        Ok(dev)
+    }
+
+    pub fn device_arch(&self) -> String {
+        self.current_device()
+            .and_then(|dev| {
+                let major = self.device_attr(dev, HIP_DEV_ATTR_COMPUTE_CAPABILITY_MAJOR)?;
+                let minor = self.device_attr(dev, HIP_DEV_ATTR_COMPUTE_CAPABILITY_MINOR)?;
+                Ok(arch_string(self.backend, major, minor))
+            })
+            .unwrap_or_else(|err| {
+                eprintln!("warning: cannot determine GPU architecture: {err}");
+                String::new()
+            })
     }
 
     pub fn check(&self, err: HipError, op: &str) -> Result<(), String> {
@@ -442,22 +517,56 @@ impl HipRuntime {
             RuntimeOps::Cuda(cu) => {
                 let device = self.cuda_device(cu, dev)?;
                 let mut retained = cu.retained.lock().unwrap_or_else(|e| e.into_inner());
-                // cuCtxSetCurrent is thread-local. Reacquire the context pointer on
-                // every thread, but keep only one reference per device at rest.
+                if let Some((_, ctx)) = retained.iter().find(|(d, _)| *d == device) {
+                    return self.check(unsafe { (cu.set_current)(ctx.0) }, "cuCtxSetCurrent");
+                }
                 let mut ctx = std::ptr::null_mut();
                 self.check(
                     unsafe { (cu.retain)(&mut ctx, device) },
                     "cuDevicePrimaryCtxRetain",
                 )?;
-                let status = unsafe { (cu.set_current)(ctx) };
-                if status != 0 || retained.contains(&device) {
+                if let Err(err) = self.check(unsafe { (cu.set_current)(ctx) }, "cuCtxSetCurrent") {
                     unsafe { (cu.release)(device) };
-                } else {
-                    retained.push(device);
+                    return Err(err);
                 }
-                self.check(status, "cuCtxSetCurrent")
+                retained.push((device, CuContext(ctx)));
+                Ok(())
             }
         }
+    }
+
+    // Raw calls follow the current device. On a new thread use a retained
+    // primary context, never a foreign context left current by another API.
+    fn current_context(&self) -> Result<Option<CuContext>, String> {
+        let RuntimeOps::Cuda(cu) = &self.ops else {
+            return Ok(None);
+        };
+        let mut current = std::ptr::null_mut();
+        self.check(unsafe { (cu.get_current)(&mut current) }, "cuCtxGetCurrent")?;
+        let retained = cu.retained.lock().unwrap_or_else(|e| e.into_inner());
+        if retained.iter().any(|(_, ctx)| ctx.0 == current) {
+            return Ok(Some(CuContext(current)));
+        }
+        if let Some(&(_, ctx)) = retained.first() {
+            drop(retained);
+            self.check(unsafe { (cu.set_current)(ctx.0) }, "cuCtxSetCurrent")?;
+            return Ok(Some(ctx));
+        }
+        drop(retained);
+        let mut dev = 0;
+        if !current.is_null() {
+            self.check(unsafe { (cu.get_device)(&mut dev) }, "cuCtxGetDevice")?;
+        }
+        self.set_device(dev)?;
+        self.check(unsafe { (cu.get_current)(&mut current) }, "cuCtxGetCurrent")?;
+        Ok(Some(CuContext(current)))
+    }
+
+    pub(crate) fn binding(self: &Arc<Self>) -> Result<RuntimeBinding, String> {
+        Ok(RuntimeBinding {
+            hip: Arc::clone(self),
+            context: self.current_context()?,
+        })
     }
 
     fn cuda_device(&self, cu: &CudaOps, ordinal: i32) -> Result<i32, String> {
@@ -480,6 +589,7 @@ impl HipRuntime {
     }
 
     pub fn mem_info(&self) -> Result<(usize, usize), String> {
+        self.current_context()?;
         let mut free = 0usize;
         let mut total = 0usize;
         self.check(
@@ -537,6 +647,7 @@ impl HipRuntime {
                 Ok(ptr)
             }
             RuntimeOps::Cuda(cu) => {
+                self.current_context()?;
                 let mut addr = 0;
                 self.check(
                     unsafe { (cu.alloc)(&mut addr, alloc_bytes) },
@@ -552,7 +663,7 @@ impl HipRuntime {
     /// # Safety
     /// `ptr` must be null or a valid live pointer from this runtime not already freed.
     pub unsafe fn free_raw(&self, ptr: *mut c_void) {
-        if !ptr.is_null() {
+        if !ptr.is_null() && self.current_context().is_ok() {
             unsafe {
                 match &self.ops {
                     RuntimeOps::Hip(hip) => (hip.hip_free)(ptr),
@@ -576,6 +687,7 @@ impl HipRuntime {
         if bytes == 0 {
             return Ok(());
         }
+        self.current_context()?;
         self.check(
             unsafe {
                 match &self.ops {
@@ -602,6 +714,7 @@ impl HipRuntime {
         if bytes == 0 {
             return Ok(());
         }
+        self.current_context()?;
         self.check(
             unsafe {
                 match &self.ops {
@@ -629,6 +742,7 @@ impl HipRuntime {
         if bytes == 0 {
             return Ok(());
         }
+        self.current_context()?;
         self.check(
             unsafe {
                 match &self.ops {
@@ -643,6 +757,7 @@ impl HipRuntime {
     }
 
     pub fn create_stream(self: &Arc<Self>) -> Result<HipStream, String> {
+        let binding = self.binding()?;
         let mut raw: HipStreamHandle = std::ptr::null_mut();
         self.check(
             unsafe {
@@ -653,13 +768,11 @@ impl HipRuntime {
             },
             "hipStreamCreate",
         )?;
-        Ok(HipStream {
-            hip: Arc::clone(self),
-            raw,
-        })
+        Ok(HipStream { binding, raw })
     }
 
     pub fn create_event(self: &Arc<Self>) -> Result<HipEvent, String> {
+        let binding = self.binding()?;
         let mut raw: HipEventHandle = std::ptr::null_mut();
         self.check(
             unsafe {
@@ -670,10 +783,7 @@ impl HipRuntime {
             },
             "hipEventCreate",
         )?;
-        Ok(HipEvent {
-            hip: Arc::clone(self),
-            raw,
-        })
+        Ok(HipEvent { binding, raw })
     }
 
     pub fn load_module_data(self: &Arc<Self>, hsaco: &[u8]) -> Result<HipModule, String> {
@@ -683,6 +793,7 @@ impl HipRuntime {
         if self.backend == GpuBackend::Cuda && hsaco.last() != Some(&0) {
             return Err("CUDA PTX must be NUL-terminated".into());
         }
+        let binding = self.binding()?;
         let mut raw: HipModuleHandle = std::ptr::null_mut();
         self.check(
             unsafe {
@@ -705,8 +816,7 @@ impl HipRuntime {
             "hipModuleLoadData",
         )?;
         Ok(HipModule {
-            hip: Arc::clone(self),
-            raw,
+            inner: Arc::new(ModuleInner { binding, raw }),
         })
     }
 
@@ -714,9 +824,10 @@ impl HipRuntime {
         let bytes = len
             .checked_mul(std::mem::size_of::<T>())
             .ok_or_else(|| "buffer size overflow".to_string())?;
+        let binding = self.binding()?;
         let ptr = self.alloc_raw(bytes)? as *mut T;
         Ok(HipBuffer {
-            hip: Arc::clone(self),
+            binding,
             ptr,
             len,
             _marker: PhantomData,
@@ -724,8 +835,38 @@ impl HipRuntime {
     }
 }
 
-pub struct HipStream {
+// Resource operations must use the context that created the resource,
+// even after set_device or a move to a different host thread.
+#[derive(Clone)]
+pub(crate) struct RuntimeBinding {
     hip: Arc<HipRuntime>,
+    context: Option<CuContext>,
+}
+
+impl RuntimeBinding {
+    pub(crate) fn bind_stream(&self, stream: &HipStream) -> Result<&HipRuntime, String> {
+        if self.context != stream.binding.context {
+            return Err("stream and resource belong to different GPU contexts".into());
+        }
+        self.bind()
+    }
+
+    pub(crate) fn bind(&self) -> Result<&HipRuntime, String> {
+        if let (RuntimeOps::Cuda(cu), Some(ctx)) = (&self.hip.ops, self.context) {
+            let mut current = std::ptr::null_mut();
+            self.hip
+                .check(unsafe { (cu.get_current)(&mut current) }, "cuCtxGetCurrent")?;
+            if current != ctx.0 {
+                self.hip
+                    .check(unsafe { (cu.set_current)(ctx.0) }, "cuCtxSetCurrent")?;
+            }
+        }
+        Ok(&self.hip)
+    }
+}
+
+pub struct HipStream {
+    binding: RuntimeBinding,
     raw: HipStreamHandle,
 }
 
@@ -735,27 +876,30 @@ impl HipStream {
     }
 
     pub fn synchronize(&self) -> Result<(), String> {
-        self.hip.check(
-            unsafe { (self.hip.hip_stream_synchronize)(self.raw) },
+        let hip = self.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_stream_synchronize)(self.raw) },
             "hipStreamSynchronize",
         )
     }
 
     pub fn begin_capture(&self, mode: HipStreamCaptureMode) -> Result<(), String> {
-        self.hip.check(
-            unsafe { (self.hip.hip_stream_begin_capture)(self.raw, mode as c_int) },
+        let hip = self.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_stream_begin_capture)(self.raw, mode as c_int) },
             "hipStreamBeginCapture",
         )
     }
 
     pub fn end_capture(&self) -> Result<HipGraph, String> {
         let mut graph: HipGraphHandle = std::ptr::null_mut();
-        self.hip.check(
-            unsafe { (self.hip.hip_stream_end_capture)(self.raw, &mut graph) },
+        let hip = self.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_stream_end_capture)(self.raw, &mut graph) },
             "hipStreamEndCapture",
         )?;
         Ok(HipGraph {
-            hip: Arc::clone(&self.hip),
+            binding: self.binding.clone(),
             raw: graph,
         })
     }
@@ -763,38 +907,43 @@ impl HipStream {
 
 impl Drop for HipStream {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
             unsafe {
-                let _ = (self.hip.hip_stream_destroy)(self.raw);
+                let _ = (hip.hip_stream_destroy)(self.raw);
             }
         }
     }
 }
 
 pub struct HipEvent {
-    hip: Arc<HipRuntime>,
+    binding: RuntimeBinding,
     raw: HipEventHandle,
 }
 
 impl HipEvent {
     pub fn record(&self, stream: &HipStream) -> Result<(), String> {
-        self.hip.check(
-            unsafe { (self.hip.hip_event_record)(self.raw, stream.raw()) },
+        let hip = self.binding.bind_stream(stream)?;
+        hip.check(
+            unsafe { (hip.hip_event_record)(self.raw, stream.raw()) },
             "hipEventRecord",
         )
     }
 
     pub fn synchronize(&self) -> Result<(), String> {
-        self.hip.check(
-            unsafe { (self.hip.hip_event_synchronize)(self.raw) },
+        let hip = self.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_event_synchronize)(self.raw) },
             "hipEventSynchronize",
         )
     }
 
     pub fn elapsed_ms_since(&self, start: &HipEvent) -> Result<f32, String> {
         let mut ms = 0.0f32;
-        self.hip.check(
-            unsafe { (self.hip.hip_event_elapsed_time)(&mut ms, start.raw, self.raw) },
+        let hip = self.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_event_elapsed_time)(&mut ms, start.raw, self.raw) },
             "hipEventElapsedTime",
         )?;
         Ok(ms)
@@ -803,28 +952,31 @@ impl HipEvent {
 
 impl Drop for HipEvent {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
             unsafe {
-                let _ = (self.hip.hip_event_destroy)(self.raw);
+                let _ = (hip.hip_event_destroy)(self.raw);
             }
         }
     }
 }
 
 pub struct HipGraph {
-    hip: Arc<HipRuntime>,
+    binding: RuntimeBinding,
     raw: HipGraphHandle,
 }
 
 impl HipGraph {
     pub fn instantiate(&self) -> Result<HipGraphExec, String> {
         let mut exec: HipGraphExecHandle = std::ptr::null_mut();
-        self.hip.check(
+        let hip = self.binding.bind()?;
+        hip.check(
             unsafe {
                 let legacy = |f: FnHipGraphInstantiate, out: &mut HipGraphExecHandle| {
                     f(out, self.raw, std::ptr::null_mut(), std::ptr::null_mut(), 0)
                 };
-                match &self.hip.ops {
+                match &hip.ops {
                     RuntimeOps::Hip(hip) => legacy(hip.hip_graph_instantiate, &mut exec),
                     RuntimeOps::Cuda(cu) => match cu.graph_instantiate {
                         GraphInstantiate::Flags(f) => f(&mut exec, self.raw, 0),
@@ -835,7 +987,7 @@ impl HipGraph {
             "hipGraphInstantiate",
         )?;
         Ok(HipGraphExec {
-            hip: Arc::clone(&self.hip),
+            binding: self.binding.clone(),
             raw: exec,
         })
     }
@@ -843,23 +995,26 @@ impl HipGraph {
 
 impl Drop for HipGraph {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
             unsafe {
-                let _ = (self.hip.hip_graph_destroy)(self.raw);
+                let _ = (hip.hip_graph_destroy)(self.raw);
             }
         }
     }
 }
 
 pub struct HipGraphExec {
-    hip: Arc<HipRuntime>,
+    binding: RuntimeBinding,
     raw: HipGraphExecHandle,
 }
 
 impl HipGraphExec {
     pub fn launch(&self, stream: &HipStream) -> Result<(), String> {
-        self.hip.check(
-            unsafe { (self.hip.hip_graph_launch)(self.raw, stream.raw()) },
+        let hip = self.binding.bind_stream(stream)?;
+        hip.check(
+            unsafe { (hip.hip_graph_launch)(self.raw, stream.raw()) },
             "hipGraphLaunch",
         )
     }
@@ -867,42 +1022,55 @@ impl HipGraphExec {
 
 impl Drop for HipGraphExec {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
             unsafe {
-                let _ = (self.hip.hip_graph_exec_destroy)(self.raw);
+                let _ = (hip.hip_graph_exec_destroy)(self.raw);
             }
         }
     }
 }
 
 pub struct HipModule {
-    hip: Arc<HipRuntime>,
+    inner: Arc<ModuleInner>,
+}
+
+struct ModuleInner {
+    binding: RuntimeBinding,
     raw: HipModuleHandle,
 }
 
-unsafe impl Send for HipModule {}
-unsafe impl Sync for HipModule {}
+unsafe impl Send for ModuleInner {}
+unsafe impl Sync for ModuleInner {}
 
 impl HipModule {
+    pub fn load_data(rt: &Arc<HipRuntime>, image: &[u8]) -> Result<Self, String> {
+        rt.load_module_data(image)
+    }
+
     pub fn function(&self, name: &str) -> Result<HipFunction, String> {
         let cstr = CString::new(name).map_err(|e| format!("invalid kernel name {name}: {e}"))?;
         let mut func: HipFunctionHandle = std::ptr::null_mut();
-        self.hip.check(
-            unsafe { (self.hip.hip_module_get_function)(&mut func, self.raw, cstr.as_ptr()) },
+        let hip = self.inner.binding.bind()?;
+        hip.check(
+            unsafe { (hip.hip_module_get_function)(&mut func, self.inner.raw, cstr.as_ptr()) },
             &format!("hipModuleGetFunction({name})"),
         )?;
         Ok(HipFunction {
-            hip: Arc::clone(&self.hip),
+            module: Arc::clone(&self.inner),
             raw: func,
         })
     }
 }
 
-impl Drop for HipModule {
+impl Drop for ModuleInner {
     fn drop(&mut self) {
-        if !self.raw.is_null() {
+        if !self.raw.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
             unsafe {
-                let _ = (self.hip.hip_module_unload)(self.raw);
+                let _ = (hip.hip_module_unload)(self.raw);
             }
         }
     }
@@ -910,7 +1078,7 @@ impl Drop for HipModule {
 
 #[derive(Clone)]
 pub struct HipFunction {
-    hip: Arc<HipRuntime>,
+    module: Arc<ModuleInner>,
     raw: HipFunctionHandle,
 }
 
@@ -930,9 +1098,10 @@ impl HipFunction {
         stream: &HipStream,
         params: &mut [*mut c_void],
     ) -> Result<(), String> {
-        self.hip.check(
+        let hip = self.module.binding.bind_stream(stream)?;
+        hip.check(
             unsafe {
-                (self.hip.hip_module_launch_kernel)(
+                (hip.hip_module_launch_kernel)(
                     self.raw,
                     grid[0],
                     grid[1],
@@ -952,7 +1121,7 @@ impl HipFunction {
 }
 
 pub struct HipBuffer<T> {
-    hip: Arc<HipRuntime>,
+    binding: RuntimeBinding,
     ptr: *mut T,
     len: usize,
     _marker: PhantomData<T>,
@@ -988,13 +1157,14 @@ impl<T> HipBuffer<T> {
     }
 
     pub fn zero_async(&mut self, stream: &HipStream) -> Result<(), String> {
-        unsafe {
-            self.hip
-                .memset_async_raw(self.ptr as *mut c_void, 0, self.nbytes(), stream.raw())
-        }
+        let hip = self.binding.bind_stream(stream)?;
+        unsafe { hip.memset_async_raw(self.ptr as *mut c_void, 0, self.nbytes(), stream.raw()) }
     }
 
-    pub fn copy_from_host(&mut self, src: &[T]) -> Result<(), String> {
+    pub fn copy_from_host(&mut self, src: &[T]) -> Result<(), String>
+    where
+        T: Copy,
+    {
         if src.len() != self.len {
             return Err(format!(
                 "copy_from_host length mismatch: src={} dst={}",
@@ -1002,8 +1172,9 @@ impl<T> HipBuffer<T> {
                 self.len
             ));
         }
+        let hip = self.binding.bind()?;
         unsafe {
-            self.hip.memcpy_raw(
+            hip.memcpy_raw(
                 self.ptr as *mut c_void,
                 src.as_ptr() as *const c_void,
                 self.nbytes(),
@@ -1012,7 +1183,10 @@ impl<T> HipBuffer<T> {
         }
     }
 
-    pub fn copy_to_host(&self, dst: &mut [T]) -> Result<(), String> {
+    pub fn copy_to_host(&self, dst: &mut [T]) -> Result<(), String>
+    where
+        T: Copy,
+    {
         if dst.len() != self.len {
             return Err(format!(
                 "copy_to_host length mismatch: src={} dst={}",
@@ -1020,8 +1194,9 @@ impl<T> HipBuffer<T> {
                 dst.len()
             ));
         }
+        let hip = self.binding.bind()?;
         unsafe {
-            self.hip.memcpy_raw(
+            hip.memcpy_raw(
                 dst.as_mut_ptr() as *mut c_void,
                 self.ptr as *const c_void,
                 self.nbytes(),
@@ -1030,7 +1205,11 @@ impl<T> HipBuffer<T> {
         }
     }
 
-    pub fn copy_from_host_async(&mut self, src: &[T], stream: &HipStream) -> Result<(), String> {
+    /// Queue a transfer. Keep the source slice alive and unchanged until the stream completes.
+    pub fn copy_from_host_async(&mut self, src: &[T], stream: &HipStream) -> Result<(), String>
+    where
+        T: Copy + 'static,
+    {
         if src.len() != self.len {
             return Err(format!(
                 "copy_from_host_async length mismatch: src={} dst={}",
@@ -1038,8 +1217,9 @@ impl<T> HipBuffer<T> {
                 self.len
             ));
         }
+        let hip = self.binding.bind_stream(stream)?;
         unsafe {
-            self.hip.memcpy_async_raw(
+            hip.memcpy_async_raw(
                 self.ptr as *mut c_void,
                 src.as_ptr() as *const c_void,
                 self.nbytes(),
@@ -1053,15 +1233,19 @@ impl<T> HipBuffer<T> {
         &mut self,
         src: &HipBuffer<T>,
         stream: &HipStream,
-    ) -> Result<(), String> {
+    ) -> Result<(), String>
+    where
+        T: Copy + 'static,
+    {
         if src.len != self.len {
             return Err(format!(
                 "copy_from_device_async length mismatch: src={} dst={}",
                 src.len, self.len
             ));
         }
+        let hip = self.binding.bind_stream(stream)?;
         unsafe {
-            self.hip.memcpy_async_raw(
+            hip.memcpy_async_raw(
                 self.ptr as *mut c_void,
                 src.ptr as *const c_void,
                 self.nbytes(),
@@ -1074,8 +1258,10 @@ impl<T> HipBuffer<T> {
 
 impl<T> Drop for HipBuffer<T> {
     fn drop(&mut self) {
-        if !self.ptr.is_null() {
-            unsafe { self.hip.free_raw(self.ptr as *mut c_void) };
+        if !self.ptr.is_null()
+            && let Ok(hip) = self.binding.bind()
+        {
+            unsafe { hip.free_raw(self.ptr as *mut c_void) };
         }
     }
 }

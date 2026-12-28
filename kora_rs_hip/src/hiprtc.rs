@@ -1,7 +1,11 @@
 //! Native in-process HIPRTC and NVRTC compilers for HSACO and PTX.
 
+use crate::dynlib::discover_gpu_paths;
+use crate::hip::{HipModule, HipRuntime};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::dynlib::{DynLib, GpuBackend};
 
@@ -64,7 +68,18 @@ fn cuda_arch(target: &str) -> Option<i32> {
     major.checked_mul(10)?.checked_add(minor)
 }
 
-fn nvrtc_options(options: &[&str], max_arch: Option<i32>) -> Result<Vec<String>, String> {
+fn select_nvrtc_arch(device: i32, supported: &[i32]) -> i32 {
+    supported
+        .iter()
+        .copied()
+        .filter(|&sm| sm <= device)
+        .max()
+        .or_else(|| supported.iter().copied().min())
+        // NVRTC 11.0/11.1 lack architecture enumeration.
+        .unwrap_or_else(|| device.min(80))
+}
+
+fn nvrtc_options(options: &[&str], supported: &[i32]) -> Result<Vec<String>, String> {
     let mut args = Vec::with_capacity(options.len() + 1);
     for &opt in options {
         match opt {
@@ -75,7 +90,7 @@ fn nvrtc_options(options: &[&str], max_arch: Option<i32>) -> Result<Vec<String>,
                 if let Some(target) = opt.strip_prefix("--offload-arch=") {
                     let arch = cuda_arch(target)
                         .ok_or_else(|| format!("invalid CUDA architecture: {target}"))?;
-                    let arch = max_arch.map_or(arch, |max| arch.min(max));
+                    let arch = select_nvrtc_arch(arch, supported);
                     args.push(format!("--gpu-architecture=compute_{arch}"));
                 } else {
                     args.push(opt.to_owned());
@@ -89,7 +104,7 @@ fn nvrtc_options(options: &[&str], max_arch: Option<i32>) -> Result<Vec<String>,
 
 type FnNvrtcArchs = unsafe extern "C" fn(*mut c_int) -> HiprtcResult;
 
-unsafe fn nvrtc_max_arch(lib: &DynLib) -> Option<i32> {
+unsafe fn nvrtc_supported_archs(lib: &DynLib) -> Option<Vec<i32>> {
     unsafe {
         let count = lib
             .get_fn::<FnNvrtcArchs>("nvrtcGetNumSupportedArchs")
@@ -103,13 +118,14 @@ unsafe fn nvrtc_max_arch(lib: &DynLib) -> Option<i32> {
         if get(archs.as_mut_ptr()) != 0 {
             return None;
         }
-        archs.into_iter().max().filter(|&arch| arch > 0)
+        archs.retain(|&sm| sm > 0);
+        Some(archs)
     }
 }
 
 pub struct HiprtcCompiler {
     backend: GpuBackend,
-    max_arch: Option<i32>,
+    supported_archs: Vec<i32>,
     _lib: DynLib,
     version: FnHiprtcVersion,
     get_error_string: FnHiprtcGetErrorString,
@@ -138,7 +154,11 @@ impl HiprtcCompiler {
         unsafe {
             Ok(Self {
                 backend,
-                max_arch: if cuda { nvrtc_max_arch(&lib) } else { None },
+                supported_archs: if cuda {
+                    nvrtc_supported_archs(&lib).unwrap_or_default()
+                } else {
+                    Vec::new()
+                },
                 version: lib.get_fn(symbol("hiprtcVersion", "nvrtcVersion"))?,
                 get_error_string: lib
                     .get_fn(symbol("hiprtcGetErrorString", "nvrtcGetErrorString"))?,
@@ -214,7 +234,7 @@ impl HiprtcCompiler {
             GpuBackend::Hip => (source, options),
             GpuBackend::Cuda => {
                 cuda_src = cuda_source(source);
-                cuda_args = nvrtc_options(options, self.max_arch)?;
+                cuda_args = nvrtc_options(options, &self.supported_archs)?;
                 refs = cuda_args.iter().map(String::as_str).collect::<Vec<_>>();
                 (cuda_src.as_str(), refs.as_slice())
             }
@@ -344,14 +364,50 @@ impl HiprtcCompiler {
 
         let code = self.compile_image(name, source, options)?;
         if std::fs::create_dir_all(cache_dir).is_ok() {
-            let tmp = cache_dir.join(format!("{safe_name}_{h:016x}_{}.tmp", std::process::id()));
-            if std::fs::write(&tmp, &code).is_ok() {
-                let _ = std::fs::rename(&tmp, &path);
+            static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+            let id = NEXT_FILE.fetch_add(1, Ordering::Relaxed);
+            let tmp = path.with_extension(format!("{extension}.{}.{id}.tmp", std::process::id()));
+            if std::fs::write(&tmp, &code)
+                .and_then(|_| std::fs::rename(&tmp, &path))
+                .is_err()
+            {
                 let _ = std::fs::remove_file(&tmp);
             }
         }
         Ok(code)
     }
+}
+
+/// Compile without the disk cache and resolve a symbol to verify driver JIT compatibility.
+pub fn probe_jit_smoke(rt: &Arc<HipRuntime>, arch: &str) -> Result<String, String> {
+    const SOURCE: &str = r#"extern "C" __global__ void kora_probe_noop(float* x) {
+        if (threadIdx.x == 0 && blockIdx.x == 0 && x) x[0] = x[0];
+    }"#;
+    let paths = discover_gpu_paths(rt.backend().into())?;
+    let compiler = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, rt.backend())?;
+    let (major, minor) = compiler.version()?;
+    let target = match rt.backend() {
+        GpuBackend::Hip => arch.to_owned(),
+        GpuBackend::Cuda => {
+            let device =
+                cuda_arch(arch).ok_or_else(|| format!("invalid CUDA architecture: {arch}"))?;
+            format!(
+                "compute_{}",
+                select_nvrtc_arch(device, &compiler.supported_archs)
+            )
+        }
+    };
+    let label = format!("{} {major}.{minor} target={target}", compiler.label());
+    let image = compiler
+        .compile("kora_probe", SOURCE, &[&format!("--offload-arch={arch}")])
+        .map_err(|err| format!("{label}: {err}"))?;
+    let module = HipModule::load_data(rt, &image).map_err(|err| {
+        format!("{label} module load failed (check compiler/driver compatibility): {err}")
+    })?;
+    module
+        .function("kora_probe_noop")
+        .map_err(|err| format!("{label}: {err}"))?;
+    Ok(format!("{label} bytes={}", image.len()))
 }
 
 // None preserves the original HIPRTC key byte for byte. CUDA also tracks the
@@ -415,14 +471,14 @@ mod tests {
 
     #[test]
     fn nvrtc_targets_ptx_without_forcing_fast_math() {
-        for (target, cap, expected) in [
-            ("sm_120", Some(90), 90),
-            ("compute_100", None, 100),
-            ("sm_89", Some(120), 89),
-            ("sm_80", None, 80),
-            ("compute_90", Some(90), 90),
-            ("gfx1200", None, 120),
-            ("gfx809", None, 89),
+        for (target, supported, expected) in [
+            ("sm_120", &[90][..], 90),
+            ("compute_100", &[], 80),
+            ("sm_89", &[80, 89, 120], 89),
+            ("sm_80", &[], 80),
+            ("compute_90", &[90], 90),
+            ("gfx1200", &[90, 120], 120),
+            ("gfx809", &[89], 89),
         ] {
             let args = nvrtc_options(
                 &[
@@ -433,7 +489,7 @@ mod tests {
                     "-std=c++17",
                     "-DTEST=2",
                 ],
-                cap,
+                supported,
             )
             .unwrap();
             assert_eq!(
@@ -446,14 +502,28 @@ mod tests {
                 ]
             );
         }
-        assert!(nvrtc_options(&["--offload-arch=sm_bad"], None).is_err());
+        assert!(nvrtc_options(&["--offload-arch=sm_bad"], &[]).is_err());
+    }
+
+    #[test]
+    fn nvrtc_uses_highest_compatible_supported_arch() {
+        let devices = [80, 89, 90, 100, 120];
+        for (list, expected) in [
+            (&[75, 80, 86, 89, 90][..], [80, 89, 90, 90, 90]),
+            (&[80, 90, 100, 120], [80, 80, 90, 100, 120]),
+            (&[120, 90, 100], [90, 90, 90, 100, 120]),
+            (&[], [80; 5]),
+        ] {
+            assert_eq!(devices.map(|sm| select_nvrtc_arch(sm, list)), expected);
+        }
+        assert_eq!(select_nvrtc_arch(75, &[]), 75);
     }
 
     #[test]
     fn only_explicit_fast_math_is_enabled() {
-        assert_eq!(nvrtc_options(&[], None).unwrap(), ["-DKORA_CUDA=1"]);
+        assert_eq!(nvrtc_options(&[], &[]).unwrap(), ["-DKORA_CUDA=1"]);
         assert_eq!(
-            nvrtc_options(&["-ffast-math", "-DKORA_CUDA=1"], None).unwrap(),
+            nvrtc_options(&["-ffast-math", "-DKORA_CUDA=1"], &[]).unwrap(),
             ["--use_fast_math", "-DKORA_CUDA=1"]
         );
     }

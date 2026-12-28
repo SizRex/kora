@@ -1,5 +1,5 @@
 //! Kora v3.0 Post-Training Stages in Burn 0.22.1 (zero external crates beyond `burn` + `std`):
-//! - Stage 2: `KoraFlash` (`koraflash_masked_block_v1` 5-tap masked block adapter) + `MtpHead` (causal joint MTP)
+//! - Stage 2: `KoraFlash` (`koraflash_masked_block_v1` multi-tap masked block adapter) + `MtpHead` (causal joint MTP)
 //! - Stage 3: assistant-only ChatML SFT with DualCopyDoc, base anchor and optional z-loss
 //! - Stage 4: group-filtered Dr.GRPO with FP32 replay, asymmetric clipping and policy KL
 //! - CPU Verification: `run_posttrain_cpu_audit()` on `Device::flex().autodiff()` (0% GPU)
@@ -244,7 +244,7 @@ impl FlashTransformerBlock {
 /// checkpoint layout and remain untouched (zero gradients) during Stage 2 draft training.
 #[derive(Module, Debug)]
 pub struct KoraFlash {
-    pub fuse: AmpLinear,              // [5*d -> d], no bias
+    pub fuse: AmpLinear,              // [n_taps*d -> d], no bias
     pub slot: Param<Tensor<2>>,       // [9, d]
     pub mask: Param<Tensor<1>>,       // [d]
     pub block: FlashTransformerBlock, // 1-layer GQA Transformer(2*d)
@@ -252,6 +252,7 @@ pub struct KoraFlash {
     pub hint_gate: AmpLinear,         // [10 -> 1], weight=0, bias=-2 (spec layout, unused in q)
     pub survival: AmpLinear,          // [d+16 -> 1], bias=0 (spec layout, unused in q)
     pub d_model: usize,
+    pub n_taps: usize,
     pub history: usize,
     pub theta: f32,
 }
@@ -259,14 +260,12 @@ pub struct KoraFlash {
 impl KoraFlash {
     pub fn new(cfg: &KoraConfig, device: &Device) -> Self {
         cfg.validate();
-        assert_eq!(
-            cfg.anchors().len(),
-            5,
-            "KoraFlash requires exactly five pre-route RMS anchors"
-        );
+        let n_taps = cfg.anchors().len();
+        assert!(n_taps > 0, "KoraFlash requires pre-route RMS anchors");
         let d = cfg.d;
         Self {
-            fuse: amp_linear_xavier(5 * d, d, false, device),
+            n_taps,
+            fuse: amp_linear_xavier(n_taps * d, d, false, device),
             slot: Initializer::Normal {
                 mean: 0.0,
                 std: 0.02,
@@ -297,7 +296,7 @@ impl KoraFlash {
         let d = cfg.d;
         let hd = cfg.head();
         let g = cfg.kv * hd;
-        let fuse = 5 * d * d;
+        let fuse = cfg.anchors().len() * d * d;
         let slot_mask = 9 * d + d;
         let block = 2 * d + 2 * hd + 2 * d * d + 2 * d * g + 2 * d * (2 * d);
         let final_n = d;
@@ -306,7 +305,7 @@ impl KoraFlash {
         fuse + slot_mask + block + final_n + hint_gate + survival
     }
 
-    /// Project detached 5-tap pre-route RMS anchors into rotary KV history `[B, T, kv, hd]`.
+    /// Project detached pre-route RMS anchors into rotary KV history `[B, T, kv, hd]`.
     /// No gradients flow into `taps`, while `fuse`, `block.kv`, and `block.kn` stay trainable.
     pub fn project_history(
         &self,
@@ -316,17 +315,21 @@ impl KoraFlash {
     ) -> (Tensor<4>, Tensor<4>) {
         assert_eq!(
             taps.len(),
-            5,
-            "KoraFlash project_history requires exactly 5 pre-route RMS taps"
+            self.n_taps,
+            "KoraFlash pre-route RMS tap count mismatch"
         );
         let [b, t, d] = taps[0].dims();
         assert_eq!(d, self.d_model, "KoraFlash tap hidden dimension mismatch");
+        assert!(
+            taps.iter().all(|tap| tap.dims() == [b, t, d]),
+            "KoraFlash tap shape mismatch"
+        );
         let kv = self.block.n_kv;
         let hd = self.block.head_dim;
         let kv_w = kv * hd;
 
         let detached: Vec<Tensor<3>> = taps.iter().map(|tap| tap.clone().detach()).collect();
-        let fused_in = Tensor::cat(detached, 2); // [B, T, 5*d]
+        let fused_in = Tensor::cat(detached, 2); // [B, T, n_taps*d]
         let z = layers::rms_norm_unit_3d(self.fuse.forward_3d(fused_in, amp_f16)); // [B, T, d]
         let kv_all = self.block.kv.forward_3d(z, amp_f16); // [B, T, 2*kv*hd]
 
@@ -2079,8 +2082,8 @@ pub fn verify_koraflash_mtp_parity(ref_path: &Path) {
         .collect();
     assert_eq!(anchors.len(), 56);
     assert_eq!(indices, archive.get("input:anchors").as_i32());
-    let taps = fixture.tensor("ref:taps", [b, t, 5, d]);
-    let taps: Vec<_> = (0..5)
+    let taps = fixture.tensor("ref:taps", [b, t, flash.n_taps, d]);
+    let taps: Vec<_> = (0..flash.n_taps)
         .map(|i| {
             taps.clone()
                 .slice([0..b, 0..t, i..i + 1, 0..d])
@@ -2435,7 +2438,7 @@ pub fn run_posttrain_cpu_audit() {
 
         let emb_weight =
             Tensor::<2>::random([cfg.vocab, cfg.d], Distribution::Normal(0.0, 0.25), &dev);
-        let taps: Vec<Tensor<3>> = (0..5)
+        let taps: Vec<Tensor<3>> = (0..flash.n_taps)
             .map(|_| {
                 layers::rms_norm_unit_3d(Tensor::<3>::random(
                     [b, t, cfg.d],

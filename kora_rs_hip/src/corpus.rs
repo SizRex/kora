@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -427,6 +428,24 @@ pub struct ShardManifest {
     pub sha256_u64: String,
 }
 
+impl ShardManifest {
+    // Include both file digests and accounting metadata so reusing a stem
+    // cannot silently change the meaning of an existing cursor.
+    fn cursor_id(&self) -> String {
+        let id = format!(
+            "{}:{}:{}:{}:{}:{}:{}",
+            self.stem,
+            self.documents,
+            self.tokens,
+            self.bytes,
+            self.sha256_u16.len(),
+            self.sha256_u16,
+            self.sha256_u64
+        );
+        crate::kbin::sha256_hex(id.as_bytes())
+    }
+}
+
 fn read_text(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -566,7 +585,10 @@ pub fn parse_corpus_v2_manifest_str(json: &str) -> Result<CorpusV2Manifest, Stri
         vocab_size,
         bos_id,
         eos_id,
-        tokenizer_sha256: string(&root, "tokenizer_sha256")?,
+        tokenizer_sha256: match root.get("tokenizer_sha256") {
+            None | Some(Json::Null) => String::new(),
+            Some(value) => value.string()?.to_owned(),
+        },
         decay_start_frac,
         domains,
     })
@@ -662,6 +684,8 @@ pub struct DomainCursor {
     pub doc_idx: usize,
     pub token_offset: usize,
     pub epochs: u64,
+    /// Sum of actual epoch sizes at wrap time, before any subsequent appends.
+    pub completed_epoch_bytes: u64,
     pub tokens_emitted: u64,
     pub bytes_emitted: f64,
     pub deficit: f64,
@@ -672,12 +696,65 @@ pub struct CorpusV2Cursor {
     pub domains: Vec<DomainCursor>,
     pub total_tokens_emitted: u64,
     pub total_bytes_emitted: f64,
+    pub tokenizer_sha256: Option<String>,
+    pub domain_names: Vec<String>,
+    pub shard_prefix_ids: Vec<Vec<String>>,
+}
+
+fn json_string(value: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\0'..='\x1f' => write!(out, "\\u{:04x}", ch as u32).unwrap(),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn json_strings(values: &[String]) -> String {
+    let items = values.iter().map(|s| json_string(s)).collect::<Vec<_>>();
+    format!("[{}]", items.join(","))
+}
+
+fn read_strings(value: &Json) -> Result<Vec<String>, String> {
+    value
+        .array()?
+        .iter()
+        .map(|v| v.string().map(str::to_owned))
+        .collect()
 }
 
 impl CorpusV2Cursor {
+    pub fn total_tokens_emitted(&self) -> u64 {
+        self.total_tokens_emitted
+    }
+
     /// Lossless JSON encoding preserving exact `u64` counters and IEEE-754 `f64` bit patterns.
     pub fn to_json(&self) -> String {
         let mut out = String::from("{\n");
+        if let Some(hash) = &self.tokenizer_sha256 {
+            writeln!(out, "  \"tokenizer_sha256\": {},", json_string(hash)).unwrap();
+        }
+        if !self.domain_names.is_empty() {
+            writeln!(
+                out,
+                "  \"domain_names\": {},",
+                json_strings(&self.domain_names)
+            )
+            .unwrap();
+        }
+        if !self.shard_prefix_ids.is_empty() {
+            let rows = self
+                .shard_prefix_ids
+                .iter()
+                .map(|ids| json_strings(ids))
+                .collect::<Vec<_>>();
+            writeln!(out, "  \"shard_prefix_ids\": [{}],", rows.join(",")).unwrap();
+        }
         out.push_str(&format!(
             "  \"total_tokens_emitted\": {},\n  \"total_bytes_bits\": {},\n  \"domains\": [\n",
             self.total_tokens_emitted,
@@ -685,8 +762,18 @@ impl CorpusV2Cursor {
         ));
         for (i, d) in self.domains.iter().enumerate() {
             let comma = if i + 1 < self.domains.len() { "," } else { "" };
+            // A legacy cursor may be reserialized before a manifest is available.
+            out.push_str("    {");
+            if d.epochs == 0 || d.completed_epoch_bytes != 0 {
+                write!(
+                    out,
+                    "\"completed_epoch_bytes\": {}, ",
+                    d.completed_epoch_bytes
+                )
+                .unwrap();
+            }
             out.push_str(&format!(
-                "    {{\"shard_idx\": {}, \"doc_idx\": {}, \"token_offset\": {}, \"epochs\": {}, \"tokens_emitted\": {}, \"bytes_bits\": {}, \"deficit_bits\": {}}}{comma}\n",
+                "\"shard_idx\": {}, \"doc_idx\": {}, \"token_offset\": {}, \"epochs\": {}, \"tokens_emitted\": {}, \"bytes_bits\": {}, \"deficit_bits\": {}}}{comma}\n",
                 d.shard_idx,
                 d.doc_idx,
                 d.token_offset,
@@ -706,6 +793,29 @@ impl CorpusV2Cursor {
             number(root.field("total_tokens_emitted")?, "total_tokens_emitted")?;
         let total_bytes_bits: u64 = number(root.field("total_bytes_bits")?, "total_bytes_bits")?;
         let arr = root.field("domains")?.array()?;
+        let tokenizer_sha256 = match root.get("tokenizer_sha256") {
+            None | Some(Json::Null) => None,
+            Some(v) => Some(v.string()?.to_owned()),
+        };
+        let domain_names = root.get("domain_names").map(read_strings).transpose()?;
+        let shard_prefix_ids = root
+            .get("shard_prefix_ids")
+            .map(|v| {
+                v.array()?
+                    .iter()
+                    .map(read_strings)
+                    .collect::<Result<Vec<_>, String>>()
+            })
+            .transpose()?;
+        if domain_names
+            .as_ref()
+            .is_some_and(|names| names.len() != arr.len())
+            || shard_prefix_ids
+                .as_ref()
+                .is_some_and(|rows| rows.len() != arr.len() || rows.iter().any(Vec::is_empty))
+        {
+            return Err("invalid cursor domain metadata".into());
+        }
         let mut domains = Vec::with_capacity(arr.len());
         for row in arr {
             let bytes_bits: u64 = number(row.field("bytes_bits")?, "bytes_bits")?;
@@ -715,11 +825,25 @@ impl CorpusV2Cursor {
             if !bytes_emitted.is_finite() || !deficit.is_finite() {
                 return Err("non-finite cursor float field".into());
             }
+            let epochs = field(row, "epochs")?;
+            // Every shard has positive bytes. Zero with nonzero epochs can
+            // therefore mark an absent legacy counter until restore_cursor.
+            let completed_epoch_bytes = match row.get("completed_epoch_bytes") {
+                None => 0,
+                Some(v) => {
+                    let bytes = number(v, "completed_epoch_bytes")?;
+                    if (epochs == 0) != (bytes == 0) {
+                        return Err("inconsistent completed_epoch_bytes".into());
+                    }
+                    bytes
+                }
+            };
             domains.push(DomainCursor {
                 shard_idx: number(row.field("shard_idx")?, "shard_idx")?,
                 doc_idx: number(row.field("doc_idx")?, "doc_idx")?,
                 token_offset: number(row.field("token_offset")?, "token_offset")?,
-                epochs: number(row.field("epochs")?, "epochs")?,
+                epochs,
+                completed_epoch_bytes,
                 tokens_emitted: number(row.field("tokens_emitted")?, "tokens_emitted")?,
                 bytes_emitted,
                 deficit,
@@ -733,6 +857,9 @@ impl CorpusV2Cursor {
             domains,
             total_tokens_emitted,
             total_bytes_emitted,
+            tokenizer_sha256,
+            domain_names: domain_names.unwrap_or_default(),
+            shard_prefix_ids: shard_prefix_ids.unwrap_or_default(),
         })
     }
 }
@@ -757,15 +884,11 @@ impl DomainStorage {
         }
     }
 
-    fn counts(&self, d: &DomainCursor, pos: usize) -> (u128, f64) {
-        let &(epoch_tokens, epoch_bytes) = self.prefix.last().unwrap();
+    fn bytes_emitted(&self, d: &DomainCursor, pos: usize) -> f64 {
         let (tokens, bytes) = self.prefix[d.shard_idx];
         let (next_tokens, next_bytes) = self.prefix[d.shard_idx + 1];
-        let full = u128::from(d.epochs) * u128::from(epoch_bytes) + u128::from(bytes);
-        (
-            u128::from(d.epochs) * u128::from(epoch_tokens) + u128::from(tokens) + pos as u128,
-            full as f64 + pos as f64 * (next_bytes - bytes) as f64 / (next_tokens - tokens) as f64,
-        )
+        let full = u128::from(d.completed_epoch_bytes) + u128::from(bytes);
+        full as f64 + pos as f64 * (next_bytes - bytes) as f64 / (next_tokens - tokens) as f64
     }
 }
 
@@ -802,12 +925,20 @@ impl ShardedCorpusV2 {
                 .parent()
                 .ok_or("missing manifest directory")?
                 .to_owned(),
-            manifest,
             state: CorpusV2Cursor {
                 domains: vec![DomainCursor::default(); storage.len()],
                 total_tokens_emitted: 0,
                 total_bytes_emitted: 0.0,
+                tokenizer_sha256: (!manifest.tokenizer_sha256.is_empty())
+                    .then(|| manifest.tokenizer_sha256.clone()),
+                domain_names: manifest.domains.iter().map(|d| d.name.clone()).collect(),
+                shard_prefix_ids: manifest
+                    .domains
+                    .iter()
+                    .map(|d| d.shards.iter().map(ShardManifest::cursor_id).collect())
+                    .collect(),
             },
+            manifest,
             corpus_tokens: storage.iter().map(|d| d.prefix.last().unwrap().0).sum(),
             corpus_bytes: storage.iter().map(|d| d.prefix.last().unwrap().1).sum(),
             tie_order: (0..storage.len()).collect(),
@@ -850,6 +981,27 @@ impl ShardedCorpusV2 {
     pub fn total_corpus_tokens(&self) -> u64 {
         self.corpus_tokens
     }
+
+    pub fn total_tokens_emitted(&self) -> u64 {
+        self.state.total_tokens_emitted()
+    }
+
+    /// Opt in to a full disk scan, including shards outside the active cache.
+    pub fn verify_shards_sha256(&self) -> Result<(), String> {
+        for shard in self.manifest.domains.iter().flat_map(|d| &d.shards) {
+            for (ext, expected) in [("u16", &shard.sha256_u16), ("u64", &shard.sha256_u64)] {
+                let path = self.dir.join(format!("{}.{ext}", shard.stem));
+                let actual = crate::kbin::sha256_file(&path)?;
+                if !actual.eq_ignore_ascii_case(expected) {
+                    return Err(format!(
+                        "{}: SHA-256 mismatch (expected {expected}, got {actual})",
+                        path.display()
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn loaded_shards_count(&self) -> usize {
         self.storage.iter().filter(|s| s.loaded.is_some()).count()
     }
@@ -871,13 +1023,48 @@ impl ShardedCorpusV2 {
 
     /// Validate and restore a saved cursor, loading each domain's active shard.
     /// Safely supports manifests that have grown by appending new shards.
-    pub fn restore_cursor(&mut self, cursor: CorpusV2Cursor) -> Result<(), String> {
+    pub fn restore_cursor(&mut self, mut cursor: CorpusV2Cursor) -> Result<(), String> {
         if cursor.domains.len() != self.storage.len() {
             return Err(format!(
                 "cursor domain count {} does not match manifest {}",
                 cursor.domains.len(),
                 self.storage.len()
             ));
+        }
+        if let (Some(saved), Some(current)) =
+            (&cursor.tokenizer_sha256, &self.state.tokenizer_sha256)
+            && !saved.eq_ignore_ascii_case(current)
+        {
+            return Err("cursor tokenizer_sha256 mismatch".into());
+        }
+        if !cursor.domain_names.is_empty() && cursor.domain_names != self.state.domain_names {
+            return Err("cursor domain names or order changed".into());
+        }
+        if !cursor.shard_prefix_ids.is_empty() {
+            if cursor.shard_prefix_ids.len() != cursor.domains.len() {
+                return Err("cursor shard prefix domain count mismatch".into());
+            }
+            for (i, saved) in cursor.shard_prefix_ids.iter().enumerate() {
+                if cursor.domains[i].shard_idx >= saved.len()
+                    || !self.state.shard_prefix_ids[i].starts_with(saved)
+                {
+                    return Err(format!(
+                        "{}: cursor shard prefix changed",
+                        self.state.domain_names[i]
+                    ));
+                }
+            }
+        }
+        let total_tokens = cursor
+            .domains
+            .iter()
+            .try_fold(0u64, |sum, d| sum.checked_add(d.tokens_emitted));
+        if total_tokens != Some(cursor.total_tokens_emitted) {
+            return Err("cursor token total mismatch".into());
+        }
+        if cursor.domains.iter().map(|d| d.bytes_emitted).sum::<f64>() != cursor.total_bytes_emitted
+        {
+            return Err("cursor byte total mismatch".into());
         }
         let active_count = cursor
             .domains
@@ -889,7 +1076,7 @@ impl ShardedCorpusV2 {
                 "invalid cursor: {active_count} domains have non-zero token_offset"
             ));
         }
-        for (i, d) in cursor.domains.iter().enumerate() {
+        for (i, d) in cursor.domains.iter_mut().enumerate() {
             let n_shards = self.manifest.domains[i].shards.len();
             if d.shard_idx >= n_shards {
                 return Err(format!(
@@ -912,8 +1099,26 @@ impl ShardedCorpusV2 {
                     self.manifest.domains[i].name, d.token_offset
                 ));
             }
+            let pos = shard.offsets[d.doc_idx] + d.token_offset;
+            let storage = &self.storage[i];
+            if d.epochs != 0 && d.completed_epoch_bytes == 0 {
+                // Legacy files did not record historical epoch sizes.
+                d.completed_epoch_bytes = d
+                    .epochs
+                    .checked_mul(storage.prefix.last().unwrap().1)
+                    .ok_or("legacy epoch byte counter overflow")?;
+                d.bytes_emitted = storage.bytes_emitted(d, pos);
+            } else if d.bytes_emitted != storage.bytes_emitted(d, pos) {
+                return Err(format!(
+                    "{}: cursor byte count mismatch",
+                    self.state.domain_names[i]
+                ));
+            }
         }
-        self.state = cursor;
+        // Keep this manifest's complete identity, including newly appended shards.
+        self.state.domains = cursor.domains;
+        self.state.total_tokens_emitted = cursor.total_tokens_emitted;
+        self.state.total_bytes_emitted = self.state.domains.iter().map(|d| d.bytes_emitted).sum();
         Ok(())
     }
 
@@ -932,8 +1137,10 @@ impl ShardedCorpusV2 {
         }
         // Commit only after every read succeeds. A failed transition may
         // evict a cached file but cannot silently skip targets on retry.
-        let mut state = self.cursor();
-        state.total_tokens_emitted = state
+        // Only copy mutable positions, never the full shard identity lists.
+        let mut domains = self.state.domains.clone();
+        let total_tokens_emitted = self
+            .state
             .total_tokens_emitted
             .checked_add(size as u64)
             .ok_or("token counter overflow")?;
@@ -943,7 +1150,7 @@ impl ShardedCorpusV2 {
         y.try_reserve_exact(size).map_err(|e| e.to_string())?;
         let bos = u32::from(self.manifest.bos_id);
         let weights = self.wsd_weights(progress);
-        let mut active = state.domains.iter().position(|d| d.token_offset != 0);
+        let mut active = domains.iter().position(|d| d.token_offset != 0);
         for lane in 1..=batch {
             let end = lane * seq_len;
             while y.len() < end {
@@ -952,7 +1159,7 @@ impl ShardedCorpusV2 {
                     let mut best = f64::NEG_INFINITY;
                     let mut chosen = 0;
                     for &j in &self.tie_order {
-                        let d = &state.domains[j];
+                        let d = &domains[j];
                         if weights[j] > 0.0 && d.deficit > best {
                             best = d.deficit;
                             chosen = j;
@@ -960,7 +1167,7 @@ impl ShardedCorpusV2 {
                     }
                     chosen
                 });
-                let d = &mut state.domains[i];
+                let d = &mut domains[i];
                 let shard = self.ensure_shard(i, d.shard_idx)?;
                 let start = shard.offsets[d.doc_idx];
                 let doc = &shard.tokens[start..shard.offsets[d.doc_idx + 1]];
@@ -979,24 +1186,29 @@ impl ShardedCorpusV2 {
                         d.shard_idx += 1;
                         if d.shard_idx == self.manifest.domains[i].shards.len() {
                             d.shard_idx = 0;
-                            d.epochs += 1;
+                            d.epochs = d.epochs.checked_add(1).ok_or("epoch counter overflow")?;
+                            d.completed_epoch_bytes = d
+                                .completed_epoch_bytes
+                                .checked_add(self.storage[i].prefix.last().unwrap().1)
+                                .ok_or("epoch byte counter overflow")?;
                         }
                         self.ensure_shard(i, d.shard_idx)?;
                     }
                 } else {
                     active = Some(i);
                 }
-                d.bytes_emitted = self.storage[i].counts(d, pos).1;
+                d.bytes_emitted = self.storage[i].bytes_emitted(d, pos);
                 // Integrate over emitted tokens, even when progress changes
                 // mid-document. Never switch domains until that doc ends.
-                for (other, &w) in state.domains.iter_mut().zip(&weights) {
+                for (other, &w) in domains.iter_mut().zip(&weights) {
                     other.deficit += w * n as f64;
                 }
-                state.domains[i].deficit -= n as f64;
+                domains[i].deficit -= n as f64;
             }
         }
-        state.total_bytes_emitted = state.domains.iter().map(|d| d.bytes_emitted).sum();
-        self.state = state;
+        self.state.total_bytes_emitted = domains.iter().map(|d| d.bytes_emitted).sum();
+        self.state.total_tokens_emitted = total_tokens_emitted;
+        self.state.domains = domains;
         Ok(BatchData::from_cpu(
             x,
             y,
@@ -1201,14 +1413,75 @@ pub struct Val510mReport {
     pub ood_wiki_bpb: f64,
 }
 
+/// Pack one domain's equal-length single-row windows in order. The first
+/// input of a domain is its BOS. Only extra rows in the last batch are masked.
+///
+/// # Panics
+/// Requires a positive batch size and well-formed windows of the same shape.
+pub fn pack_domain_windows(windows: &[BatchData], batch: usize) -> Vec<BatchData> {
+    let Some(first) = windows.first() else {
+        return Vec::new();
+    };
+    let seq = first.seq;
+    let bos = first.x[0];
+    let size = batch.checked_mul(seq).expect("validation batch overflow");
+    windows
+        .chunks(batch)
+        .map(|rows| {
+            let mut packed = BatchData {
+                x: Vec::with_capacity(size),
+                y: Vec::with_capacity(size),
+                doc_id: Vec::with_capacity(size),
+                rel_pos: Vec::with_capacity(size),
+                valid: Vec::with_capacity(size),
+                batch,
+                seq,
+            };
+            for row in rows {
+                assert_eq!((row.batch, row.seq), (1, seq));
+                packed.x.extend_from_slice(&row.x);
+                packed.y.extend_from_slice(&row.y);
+                packed.doc_id.extend_from_slice(&row.doc_id);
+                packed.rel_pos.extend_from_slice(&row.rel_pos);
+                packed.valid.extend_from_slice(&row.valid);
+            }
+            packed.x.resize(size, bos);
+            packed.y.resize(size, bos);
+            packed.doc_id.resize(size, 0);
+            packed.rel_pos.resize(size, 0);
+            packed.valid.resize(size, 0.0);
+            packed
+        })
+        .collect()
+}
+
 /// The callback returns the sum of natural-log losses over valid targets in one window.
 pub fn evaluate_val_510m(
     docs: &[Val510mDoc],
     bos: u32,
     seq: usize,
+    nll: impl FnMut(&BatchData) -> Result<f64, String>,
+) -> Result<Val510mReport, String> {
+    evaluate_val_510m_packed(docs, bos, seq, 1, nll)
+}
+
+/// The callback sums losses over all valid targets in a runtime-sized batch.
+pub fn evaluate_val_510m_packed(
+    docs: &[Val510mDoc],
+    bos: u32,
+    seq: usize,
+    batch: usize,
     mut nll: impl FnMut(&BatchData) -> Result<f64, String>,
 ) -> Result<Val510mReport, String> {
-    if seq == 0 || seq > i32::MAX as usize || bos >= 8 || bos == 1 {
+    if seq == 0
+        || seq > i32::MAX as usize
+        || batch == 0
+        || batch
+            .checked_mul(seq)
+            .is_none_or(|n| n > isize::MAX as usize / 4)
+        || bos >= 8
+        || bos == 1
+    {
         return Err("invalid evaluation layout".into());
     }
     let mut total_bytes = [0u64; 4];
@@ -1233,13 +1506,20 @@ pub fn evaluate_val_510m(
         if total_bytes[i] == 0 {
             return Err(format!("{name}: no valid bytes"));
         }
-        for (inputs, targets) in x.chunks(seq).zip(y.chunks(seq)) {
-            let mut row_x = inputs.to_vec();
-            let mut row_y = targets.to_vec();
-            row_x.resize(seq, bos);
-            row_y.resize(seq, bos);
-            let row = BatchData::from_cpu(row_x, row_y, 1, seq, 32768, bos);
-            total_nll[i] += nll(&row)?;
+        // Build directly from contiguous content. from_cpu restarts the
+        // document layout on each row, including a leading continuation.
+        let size = batch * seq;
+        for (inputs, targets) in x.chunks(size).zip(y.chunks(size)) {
+            let mut batch_x = Vec::with_capacity(size);
+            let mut batch_y = Vec::with_capacity(size);
+            batch_x.extend_from_slice(inputs);
+            batch_y.extend_from_slice(targets);
+            batch_x.resize(size, bos);
+            batch_y.resize(size, bos);
+            let mut packed = BatchData::from_cpu(batch_x, batch_y, batch, seq, 32768, bos);
+            let rows_end = inputs.len().next_multiple_of(seq);
+            packed.doc_id[rows_end..].fill(0);
+            total_nll[i] += nll(&packed)?;
         }
         if !total_nll[i].is_finite() {
             return Err(format!("{name}: non-finite loss"));
@@ -1613,6 +1893,138 @@ mod tests {
     }
 
     #[test]
+    fn append_shards_at_epochs_0_1_3_preserves_history() {
+        let tmp = Scratch::new();
+        let path = tmp.manifest(false);
+        tmp.write_ids("a2.u16", &[50, 51, 52, 53, 54]);
+        tmp.write_offsets("a2", &[0, 5]);
+        // At progress zero all tokens come from web. Its size grows from 25 to 42 bytes.
+        let original = fixture(false)
+            .replace("0.75", "1.00")
+            .replace("0.25", "0.00");
+        let grown = original.replacen("]},",
+            r#",{"stem":"a2","documents":1,"tokens":5,"bytes":17,"sha256_u16":"u","sha256_u64":"v"}]},"#, 1);
+        let open = || ShardedCorpusV2::open(&path, 32768, 0).unwrap();
+        for epochs in [0u64, 1, 3] {
+            fs::write(&path, &original).unwrap();
+            let mut initial = open();
+            let tokens = epochs * 10 + 7;
+            initial.next_batch(1, tokens as usize, 0.).unwrap();
+            let saved = initial.cursor();
+            assert_eq!(saved.domains[0].epochs, epochs);
+            assert_eq!(saved.domains[0].completed_epoch_bytes, epochs * 25);
+            assert_eq!(saved.total_tokens_emitted(), tokens);
+            let json = saved.to_json();
+            fs::write(&path, &grown).unwrap();
+            let mut resumed = open();
+            resumed
+                .restore_cursor(CorpusV2Cursor::from_json(&json).unwrap())
+                .unwrap();
+            assert_eq!(resumed.cursor().domains, saved.domains);
+            assert_eq!(resumed.cursor().shard_prefix_ids[0].len(), 3);
+            assert_eq!(resumed.next_batch(1, 3, 0.).unwrap().y, [22, 23, 24]);
+            assert_eq!(
+                resumed.cursor().total_bytes_emitted,
+                (epochs * 25 + 25) as f64
+            );
+            assert_eq!(
+                resumed.next_batch(1, 5, 0.).unwrap().y,
+                [50, 51, 52, 53, 54]
+            );
+            let wrapped = resumed.cursor();
+            assert_eq!(wrapped.domains[0].epochs, epochs + 1);
+            assert_eq!(wrapped.domains[0].completed_epoch_bytes, epochs * 25 + 42);
+            assert_eq!(wrapped.total_bytes_emitted, (epochs * 25 + 42) as f64);
+            assert_eq!(resumed.total_tokens_emitted(), tokens + 8);
+            let mut again = open();
+            again
+                .restore_cursor(CorpusV2Cursor::from_json(&wrapped.to_json()).unwrap())
+                .unwrap();
+            assert_eq!(again.next_batch(1, 2, 0.).unwrap().y, [10, 11]);
+            assert_eq!(
+                again.cursor().total_bytes_emitted,
+                (epochs * 25 + 42) as f64 + 4.4
+            );
+            fs::write(&path, &original).unwrap();
+            assert!(open().restore_cursor(wrapped).is_err());
+        }
+    }
+
+    #[test]
+    fn legacy_cursor_and_manifest_identity() {
+        let tmp = Scratch::new();
+        let path = tmp.manifest(false);
+        let mut corpus = ShardedCorpusV2::open(&path, 32768, 0).unwrap();
+        corpus.next_batch(3, 17, 0.).unwrap();
+        let saved = corpus.cursor();
+        assert!(saved.domains.iter().all(|d| d.epochs > 0));
+        let mut legacy = saved.clone();
+        legacy.tokenizer_sha256 = None;
+        legacy.domain_names.clear();
+        legacy.shard_prefix_ids.clear();
+        for d in &mut legacy.domains {
+            d.completed_epoch_bytes = 0;
+        }
+        let text = legacy.to_json();
+        assert!(!text.contains("completed_epoch_bytes"));
+        let parsed = CorpusV2Cursor::from_json(&text).unwrap();
+        assert_eq!(legacy, parsed);
+        corpus.restore_cursor(parsed).unwrap();
+        assert_eq!(corpus.cursor(), saved);
+        for change in 0..6 {
+            let mut bad = saved.clone();
+            match change {
+                0 => bad.domain_names.swap(0, 1),
+                1 => bad.shard_prefix_ids[0].swap(0, 1),
+                2 => bad.shard_prefix_ids[1][1].push('x'),
+                3 => bad.tokenizer_sha256 = Some("different".into()),
+                4 => bad.total_tokens_emitted += 1,
+                _ => bad.domains[0].completed_epoch_bytes += 1,
+            }
+            assert!(corpus.restore_cursor(bad).is_err());
+            assert_eq!(corpus.cursor(), saved);
+        }
+        let mut escaped = saved.clone();
+        escaped.domain_names[0] = "quote\"\\\n\t\u{1f680}".into();
+        assert_eq!(
+            CorpusV2Cursor::from_json(&escaped.to_json()).unwrap(),
+            escaped
+        );
+        fs::write(
+            &path,
+            fixture(false).replace("\"sha256_u64\":\"v\"", "\"sha256_u64\":\"z\""),
+        )
+        .unwrap();
+        let mut changed = ShardedCorpusV2::open(&path, 32768, 0).unwrap();
+        assert!(changed.restore_cursor(saved).is_err());
+    }
+
+    #[test]
+    fn verify_shards_checks_tokens_and_offsets_outside_cache() {
+        let tmp = Scratch::new();
+        let path = tmp.manifest(false);
+        let mut text = fixture(false);
+        for stem in ["a0", "a1", "b0", "b1"] {
+            for (ext, marker) in [("u16", "\"u\""), ("u64", "\"v\"")] {
+                let bytes = fs::read(tmp.0.join(format!("{stem}.{ext}"))).unwrap();
+                text = text.replacen(marker, &json_string(&crate::kbin::sha256_hex(&bytes)), 1);
+            }
+        }
+        fs::write(&path, text).unwrap();
+        let corpus = ShardedCorpusV2::open(&path, 32768, 0).unwrap();
+        corpus.verify_shards_sha256().unwrap();
+        for file in ["b1.u16", "a1.u64"] {
+            let path = tmp.0.join(file);
+            let original = fs::read(&path).unwrap();
+            let mut corrupt = original.clone();
+            corrupt[0] ^= 1;
+            fs::write(&path, corrupt).unwrap();
+            assert!(corpus.verify_shards_sha256().unwrap_err().contains(file));
+            fs::write(&path, original).unwrap();
+        }
+    }
+
+    #[test]
     fn heldout_windows_and_exact_bpb() {
         let tmp = Scratch::new();
         tmp.frames();
@@ -1647,6 +2059,81 @@ mod tests {
     }
 
     #[test]
+    fn packed_val_b4_b8_matches_single_windows() {
+        const SEQ: usize = 4;
+        let docs: Vec<_> = HELDOUT_DOMAINS
+            .iter()
+            .enumerate()
+            .map(|(i, name)| {
+                let mut tokens: Vec<_> = (8..(43 + i as u32)).collect();
+                tokens.insert(3, 0);
+                tokens.insert(13, 0);
+                Val510mDoc {
+                    domain: name.to_string(),
+                    tokens,
+                    byte_len: 111 + i as u64,
+                }
+            })
+            .collect();
+        let score = |b: &BatchData| {
+            b.y.iter()
+                .zip(&b.valid)
+                .map(|(&y, &valid)| f64::from(valid) * f64::from(y))
+                .sum::<f64>()
+        };
+        let mut single = Vec::new();
+        let reference = evaluate_val_510m(&docs, 0, SEQ, |row| {
+            single.push(row.clone());
+            Ok(score(row))
+        })
+        .unwrap();
+        assert_eq!(reference.total_bytes, [111, 112, 113, 114]);
+        for batch in [4, 8] {
+            let mut rows = single.as_slice();
+            let mut repacked = Vec::new();
+            for doc in &docs {
+                let count = doc.tokens.iter().filter(|&&id| id != 0).count();
+                let (domain, rest) = rows.split_at(count.div_ceil(SEQ));
+                repacked.extend(pack_domain_windows(domain, batch));
+                rows = rest;
+            }
+            assert!(rows.is_empty());
+            let mut expected = single.iter();
+            let mut calls = 0;
+            let mut valid = 0.0;
+            let report = evaluate_val_510m_packed(&docs, 0, SEQ, batch, |b| {
+                assert_eq!(b, &repacked[calls]);
+                assert_eq!((b.batch, b.seq), (batch, SEQ));
+                assert_eq!(b.valid.len(), batch * SEQ);
+                valid += b.valid.iter().sum::<f32>();
+                calls += 1;
+                for start in (0..batch * SEQ).step_by(SEQ) {
+                    let r = start..start + SEQ;
+                    if b.valid[r.clone()].iter().all(|&v| v == 0.) {
+                        assert!(b.valid[start..].iter().all(|&v| v == 0.));
+                        break;
+                    }
+                    let row = expected.next().unwrap();
+                    assert_eq!(b.x[r.clone()], row.x);
+                    assert_eq!(b.y[r.clone()], row.y);
+                    assert_eq!(b.doc_id[r.clone()], row.doc_id);
+                    assert_eq!(b.rel_pos[r.clone()], row.rel_pos);
+                    assert_eq!(b.valid[r], row.valid);
+                }
+                Ok(score(b))
+            })
+            .unwrap();
+            assert!(expected.next().is_none());
+            assert_eq!(valid, single.iter().flat_map(|b| &b.valid).sum::<f32>());
+            assert_eq!(calls, repacked.len());
+            assert_eq!(report.total_bytes, reference.total_bytes);
+            assert_eq!(report.total_nll, reference.total_nll);
+            assert_eq!(report.bpb, reference.bpb);
+            assert_eq!(report.mix_bpb, reference.mix_bpb);
+        }
+    }
+
+    #[test]
     fn production_heldout_when_present() {
         let dir = Path::new(file!())
             .parent()
@@ -1668,6 +2155,17 @@ mod tests {
         let p = evaluate_val_510m(&prefix, 0, 1024, |b| Ok(b.valid.iter().sum::<f32>() as f64))
             .unwrap();
         assert_eq!(p.total_nll, [8192.; 4]);
+        for batch in [4, 8] {
+            let mut calls = 0;
+            let packed = evaluate_val_510m_packed(&prefix, 0, 1024, batch, |b| {
+                calls += 1;
+                Ok(b.valid.iter().sum::<f32>() as f64)
+            })
+            .unwrap();
+            assert_eq!(calls, 32 / batch);
+            assert_eq!(packed.total_bytes, p.total_bytes);
+            assert_eq!(packed.bpb, p.bpb);
+        }
         eprintln!(
             "Production validation: {} docs, bytes {:?}, prefix bytes {:?}",
             docs.len(),

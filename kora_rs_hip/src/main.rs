@@ -1,4 +1,4 @@
-//! Pure-Rust native ROCm/HIP CLI and Milestone 1 RX 7900 XTX qualification benchmark.
+//! Native CUDA/HIP CLI and Milestone 1 qualification benchmark.
 
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -6,15 +6,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kora_rs_hip::arena::GpuArena;
-use kora_rs_hip::dynlib::{BackendPreference, GpuBackend, discover_gpu_paths};
+use kora_rs_hip::dynlib::{self, BackendPreference, GpuBackend, discover_gpu_paths};
 use kora_rs_hip::hip::{HipMemcpyKind, HipRuntime, HipStreamCaptureMode};
-use kora_rs_hip::hiprtc::HiprtcCompiler;
+use kora_rs_hip::hiprtc::{self, HiprtcCompiler};
 use kora_rs_hip::kernels_attn::{profile_attn_150m, verify_attn_kernels_gpu};
 use kora_rs_hip::kernels_core::verify_core_kernels_gpu;
 use kora_rs_hip::kernels_moe_ce_optim::verify_moe_ce_optim_gpu;
 use kora_rs_hip::model::verify_model_gpu_smoke;
 use kora_rs_hip::optim::verify_optim_gpu;
 use kora_rs_hip::rocblas::{RocblasDatatype, RocblasRuntime};
+use kora_rs_hip::sft::{SftArgs, run_sft};
 use kora_rs_hip::train::{TrainArgs, run_profile, run_train};
 
 // Wave32 gfx1100 fused Zero-Centered RMSNorm (BF16 in -> BF16 out, FP32 reduction + 1.0 + delta).
@@ -145,6 +146,21 @@ fn cmd_probe(pref: BackendPreference) -> Result<(), String> {
     let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
     let (rmaj, rmin) = hiprtc.version()?;
     let n_dev = hip.device_count()?;
+    if n_dev <= 0 {
+        return Err(format!("{}: no visible devices", hip.backend_label()));
+    }
+    hip.set_device(0)?;
+    let arch = hip.device_arch();
+    if arch.is_empty() {
+        return Err("cannot determine device architecture".into());
+    }
+    println!(
+        "  Backend={} driver={} arch={arch}",
+        hip.backend_label(),
+        hip.driver_version()
+            .map_or_else(|| "unavailable".into(), |v| v.to_string())
+    );
+    println!("  JIT smoke: {}", hiprtc::probe_jit_smoke(&hip, &arch)?);
     println!(
         "  {rtc} version: {}.{}, {drv} devices: {}",
         rmaj, rmin, n_dev
@@ -170,6 +186,15 @@ fn cmd_probe(pref: BackendPreference) -> Result<(), String> {
     let _handle = rocblas.create_handle()?;
     println!("  {blas_name} handle initialized cleanly.");
     Ok(())
+}
+
+fn checked_abs_error(expected: f32, actual: f32) -> Result<f32, String> {
+    if !expected.is_finite() || !actual.is_finite() {
+        return Err(format!(
+            "nonfinite parity input: reference={expected}, device={actual}"
+        ));
+    }
+    Ok((expected - actual).abs())
 }
 
 fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
@@ -239,15 +264,15 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
                 }
                 let ref_v = bf16_to_f32(f32_to_bf16(acc));
                 let got_v = bf16_to_f32(out_bf[i * n + j]);
-                max_err = max_err.max((ref_v - got_v).abs());
+                max_err = max_err.max(checked_abs_error(ref_v, got_v)?);
             }
         }
-        println!(
-            "[PASS] rocBLAS BF16 row-major GEMM parity ({m}x{n}x{k}): max_abs_err = {max_err:.3e}"
-        );
         if max_err > 1e-2 {
-            return Err(format!("rocBLAS parity error too large: {max_err}"));
+            return Err(format!("{blas_name} parity error too large: {max_err}"));
         }
+        println!(
+            "[PASS] {blas_name} BF16 row-major GEMM parity ({m}x{n}x{k}): max_abs_err = {max_err:.3e}"
+        );
 
         // Also verify mixed BF16 x BF16 -> F32 accumulation (for backward dW += dY^T @ X).
         let mut d_f32 = hip.alloc::<f32>(m * n)?;
@@ -281,23 +306,23 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
                 for p in 0..k {
                     acc += bf16_to_f32(a_bf[i * k + p]) * bf16_to_f32(b_bf[p * n + j]);
                 }
-                max_mixed_err = max_mixed_err.max((acc - out_f32[i * n + j]).abs());
+                max_mixed_err = max_mixed_err.max(checked_abs_error(acc, out_f32[i * n + j])?);
             }
         }
-        println!(
-            "[PASS] rocBLAS mixed BF16xBF16+F32->F32 parity ({m}x{n}x{k}): max_abs_err = {max_mixed_err:.3e}"
-        );
         if max_mixed_err > 1e-4 {
             return Err(format!(
-                "rocBLAS mixed F32 acc parity error: {max_mixed_err}"
+                "{blas_name} mixed F32 acc parity error: {max_mixed_err}"
             ));
         }
+        println!(
+            "[PASS] {blas_name} mixed BF16xBF16+F32->F32 parity ({m}x{n}x{k}): max_abs_err = {max_mixed_err:.3e}"
+        );
     }
 
     // ------------------------------------------------------------------
     // 2. rocBLAS GEMM TFLOP/s Sweep (Exact Kora-150M & Flagship-510M shapes)
     // ------------------------------------------------------------------
-    println!("\n--- rocBLAS GEMM Sweep (FP32 accum, RX 7900 XTX) ---");
+    println!("\n--- {blas_name} GEMM Sweep (FP32 accum, {arch}) ---");
     let shapes = [
         ("Kora-150M QKV/FFN (M=8192, N=2048, K=512)", 8192, 2048, 512),
         (
@@ -347,6 +372,7 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     let ev_start = hip.create_event()?;
     let ev_end = hip.create_event()?;
 
+    let mut sweep_output = vec![0u16; 1 << 20];
     for (dtype, dname, init_pat) in [
         (RocblasDatatype::Bf16, "BF16", &init_bf),
         (RocblasDatatype::F16, "FP16", &init_f16),
@@ -410,6 +436,32 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
             ev_end.record(&stream)?;
             ev_end.synchronize()?;
             let ms = ev_end.elapsed_ms_since(&ev_start)? / (iters as f32);
+            // Check every output after timing, without allocating a host mirror of the largest GEMM.
+            let elements = (m as usize) * (n as usize);
+            for offset in (0..elements).step_by(sweep_output.len()) {
+                let len = (elements - offset).min(sweep_output.len());
+                let chunk = &mut sweep_output[..len];
+                // SAFETY: all sweep shapes fit d_c and the end event is complete.
+                unsafe {
+                    hip.memcpy_raw(
+                        chunk.as_mut_ptr().cast(),
+                        d_c.as_ptr().add(offset).cast(),
+                        std::mem::size_of_val(chunk),
+                        HipMemcpyKind::DeviceToHost,
+                    )?;
+                }
+                if let Some(i) = chunk.iter().position(|&bits| match dtype {
+                    RocblasDatatype::Bf16 => !bf16_to_f32(bits).is_finite(),
+                    // All-ones binary16 exponent denotes infinity or NaN.
+                    RocblasDatatype::F16 => bits & 0x7c00 == 0x7c00,
+                    _ => unreachable!(),
+                }) {
+                    return Err(format!(
+                        "{dname} {label}: nonfinite GEMM output at {}",
+                        offset + i
+                    ));
+                }
+            }
             let flops = 2.0 * (m as f64) * (n as f64) * (k as f64);
             let tflops = flops / ((ms as f64) * 1e9);
             println!("  [{dname}] {label:<44} -> {ms:6.3} ms | {tflops:6.2} TFLOP/s");
@@ -432,7 +484,7 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     let module = hip.load_module_data(&hsaco)?;
     let rms_fn = module.function("zc_rmsnorm_bf16_kernel")?;
     println!(
-        "  Compiled & loaded HSACO ({} bytes) in {:.1} ms",
+        "  Compiled & loaded {rtc} module ({} bytes) in {:.1} ms",
         hsaco.len(),
         jit_ms
     );
@@ -472,7 +524,7 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     let mut h_y = vec![0u16; rows * cols];
     d_y.copy_to_host(&mut h_y)?;
     let mut max_rms_err = 0.0f32;
-    for r in 0..32 {
+    for r in 0..rows {
         let mut s2 = 0.0f32;
         for c in 0..cols {
             let v = bf16_to_f32(h_x[r * cols + c]);
@@ -483,15 +535,15 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
             let v = bf16_to_f32(h_x[r * cols + c]);
             let ref_v = bf16_to_f32(f32_to_bf16(v * inv * (1.0 + h_delta[c])));
             let got_v = bf16_to_f32(h_y[r * cols + c]);
-            max_rms_err = max_rms_err.max((ref_v - got_v).abs());
+            max_rms_err = max_rms_err.max(checked_abs_error(ref_v, got_v)?);
         }
     }
-    println!(
-        "[PASS] HIPRTC zc_rmsnorm_bf16 parity ({rows}x{cols}): max_abs_err = {max_rms_err:.3e}"
-    );
     if max_rms_err > 1e-2 {
         return Err(format!("zc_rmsnorm parity error too large: {max_rms_err}"));
     }
+    println!(
+        "[PASS] {rtc} zc_rmsnorm_bf16 parity ({rows}x{cols}): max_abs_err = {max_rms_err:.3e}"
+    );
 
     let rms_iters = 100;
     ev_start.record(&stream)?;
@@ -511,11 +563,9 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     );
 
     // ------------------------------------------------------------------
-    // 4. Static GpuArena + hipGraph_t Capture & Replay (24-op Kora-150M micro-block)
+    // 4. Static GpuArena + graph Capture & Replay (24-op Kora-150M micro-block)
     // ------------------------------------------------------------------
-    println!(
-        "\n--- Static GpuArena + hipGraph_t Capture & Replay (12x RMSNorm + 12x BF16 GEMM) ---"
-    );
+    println!("\n--- Static GpuArena + graph Capture & Replay (12x RMSNorm + 12x BF16 GEMM) ---");
     let (gm, gd) = (8192i32, 512i32);
     let act_bytes = (gm as usize) * (gd as usize) * 2;
     let w_bytes = (gd as usize) * (gd as usize) * 2;
@@ -639,7 +689,7 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     let eager_gpu_ms = ev_end.elapsed_ms_since(&ev_start)? / (reps as f32);
     let eager_wall_ms = (t_eager_wall.elapsed().as_secs_f64() * 1000.0) / (reps as f64);
 
-    // Capture hipGraph_t on the stream!
+    // Capture graph on the stream!
     unsafe {
         hip.memcpy_raw(
             s_in.ptr,
@@ -650,11 +700,13 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
     }
     stream.synchronize()?;
     stream.begin_capture(HipStreamCaptureMode::Global)?;
-    run_24_ops()?;
-    let graph = stream.end_capture()?;
+    let captured = run_24_ops();
+    let graph = stream.end_capture();
+    captured?;
+    let graph = graph?;
     let graph_exec = graph.instantiate()?;
 
-    // Verify exact parity between eager and hipGraph replay!
+    // Verify exact parity between eager and graph replay!
     unsafe {
         hip.memcpy_raw(
             s_in.ptr,
@@ -674,19 +726,16 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
             HipMemcpyKind::DeviceToHost,
         )?;
     }
-    let mismatches = eager_out
-        .iter()
-        .zip(graph_out.iter())
-        .filter(|(a, b)| a != b)
-        .count();
+    for (i, (&a, &b)) in eager_out.iter().zip(&graph_out).enumerate() {
+        checked_abs_error(bf16_to_f32(a), bf16_to_f32(b))?;
+        if a != b {
+            return Err(format!("graph parity mismatch at element {i}"));
+        }
+    }
     println!(
-        "[{}] hipGraph_t vs eager bit-exact parity: {mismatches}/{} mismatches",
-        if mismatches == 0 { "PASS" } else { "FAIL" },
+        "[PASS] graph vs eager bit-exact parity: {} elements",
         eager_out.len()
     );
-    if mismatches != 0 {
-        return Err(format!("hipGraph parity mismatches: {mismatches}"));
-    }
 
     let t_graph_wall = Instant::now();
     ev_start.record(&stream)?;
@@ -700,7 +749,7 @@ fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
 
     println!("  Eager   24-op replay: gpu={eager_gpu_ms:.3} ms | wall={eager_wall_ms:.3} ms");
     println!(
-        "  Graph   24-op replay: gpu={graph_gpu_ms:.3} ms | wall={graph_wall_ms:.3} ms (speedup {:.2}x, WDDM TDR safe <45ms: {})",
+        "  Graph   24-op replay: gpu={graph_gpu_ms:.3} ms | wall={graph_wall_ms:.3} ms (speedup {:.2}x, GPU time <45ms: {})",
         eager_wall_ms / graph_wall_ms.max(1e-6),
         graph_gpu_ms < 45.0
     );
@@ -793,10 +842,14 @@ fn cmd_audit_model_optim(pref: BackendPreference) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_train_args(
+fn parse_training(
     args: &[String],
     default_backend: BackendPreference,
-) -> Result<TrainArgs, String> {
+    sft: bool,
+) -> Result<SftArgs, String> {
+    let mut ksft = Vec::new();
+    let mut explicit_seq = false;
+    let mut val_ksft = None;
     let mut cfg = TrainArgs {
         backend: default_backend,
         ..TrainArgs::default()
@@ -806,6 +859,7 @@ fn parse_train_args(
         let next = |i: &mut usize, flag: &str| -> Result<String, String> {
             *i += 1;
             args.get(*i)
+                .filter(|s| !s.starts_with("--") && !s.is_empty())
                 .cloned()
                 .ok_or_else(|| format!("missing value for {flag}"))
         };
@@ -818,6 +872,7 @@ fn parse_train_args(
                     .map_err(|e| format!("--batch: {e}"))?
             }
             "--seq" => {
+                explicit_seq = true;
                 cfg.seq = next(&mut i, "--seq")?
                     .parse()
                     .map_err(|e| format!("--seq: {e}"))?
@@ -840,9 +895,11 @@ fn parse_train_args(
                 )
             }
             "--warmup" => {
-                cfg.warmup = next(&mut i, "--warmup")?
-                    .parse()
-                    .map_err(|e| format!("--warmup: {e}"))?
+                cfg.warmup = Some(
+                    next(&mut i, "--warmup")?
+                        .parse()
+                        .map_err(|e| format!("--warmup: {e}"))?,
+                )
             }
             "--ce-chunk" => {
                 cfg.ce_chunk = next(&mut i, "--ce-chunk")?
@@ -878,6 +935,33 @@ fn parse_train_args(
             "--load-ckpt" => cfg.load_ckpt = Some(PathBuf::from(next(&mut i, "--load-ckpt")?)),
             "--save-ckpt" => cfg.save_ckpt = Some(PathBuf::from(next(&mut i, "--save-ckpt")?)),
             "--resume" => cfg.resume = true,
+            "--resume-if-exists" => cfg.resume_if_exists = true,
+            "--ksft" if sft => ksft.push(PathBuf::from(next(&mut i, "--ksft")?)),
+            "--val-ksft" if sft => val_ksft = Some(PathBuf::from(next(&mut i, "--val-ksft")?)),
+            "--metrics-jsonl" => {
+                cfg.metrics_jsonl = Some(PathBuf::from(next(&mut i, "--metrics-jsonl")?))
+            }
+            "--save-every-mins" => {
+                cfg.save_every_mins = next(&mut i, "--save-every-mins")?
+                    .parse()
+                    .map_err(|e| format!("--save-every-mins: {e}"))?
+            }
+            "--verify-shards-sha256" => cfg.verify_shards_sha256 = true,
+            "--adaptive-prior-beta" => {
+                cfg.adaptive_prior_beta = next(&mut i, "--adaptive-prior-beta")?
+                    .parse()
+                    .map_err(|e| format!("--adaptive-prior-beta: {e}"))?
+            }
+            "--adaptive-prior-tau" => {
+                cfg.adaptive_prior_tau = next(&mut i, "--adaptive-prior-tau")?
+                    .parse()
+                    .map_err(|e| format!("--adaptive-prior-tau: {e}"))?
+            }
+            "--adaptive-exit-threshold" => {
+                cfg.adaptive_exit_threshold = next(&mut i, "--adaptive-exit-threshold")?
+                    .parse()
+                    .map_err(|e| format!("--adaptive-exit-threshold: {e}"))?
+            }
             "--log-every" => {
                 cfg.log_every = next(&mut i, "--log-every")?
                     .parse()
@@ -897,11 +981,27 @@ fn parse_train_args(
         }
         i += 1;
     }
-    Ok(cfg)
+    if !explicit_seq && cfg.preset == "mini" {
+        cfg.seq =
+            kora_rs_hip::config::KoraConfig::mini(kora_rs_hip::config::KoraArch::Full).context;
+    }
+    cfg.validate()?;
+    if sft && ksft.is_empty() {
+        return Err("train-sft requires --ksft".into());
+    }
+    Ok(SftArgs {
+        train: cfg,
+        ksft,
+        val_ksft,
+    })
+}
+
+fn parse_train_args(args: &[String], backend: BackendPreference) -> Result<TrainArgs, String> {
+    Ok(parse_training(args, backend, false)?.train)
 }
 
 fn extract_global_backend(args: &[String]) -> Result<(BackendPreference, Vec<String>), String> {
-    let mut pref = BackendPreference::from_env();
+    let mut pref = dynlib::parse_backend_env()?;
     let mut rest = Vec::with_capacity(args.len());
     let mut i = 0;
     while i < args.len() {
@@ -922,36 +1022,122 @@ fn extract_global_backend(args: &[String]) -> Result<(BackendPreference, Vec<Str
     Ok((pref, rest))
 }
 
+const USAGE: &str = "kora-rs-hip [--backend auto|hip|cuda] COMMAND [OPTIONS]
+Commands: probe | bench-m1 | audit-kernels | audit-model | audit-all | train | train-sft | profile | profile-attn
+train: --corpus-v2 MANIFEST [--verify-shards-sha256] [--val-510m DIR] (synthetic if omitted)
+train-sft: --ksft FILE [--ksft FILE ...] [--val-ksft FILE] (assistant targets, default LR 2e-5)
+Training options:
+  --preset mini|arena25m|kora150m|flagship510m --steps N --stop-at-step N --seed N
+  --batch N --seq N --accum N --ce-chunk N --lr RATE --warmup N (default 3%, SFT 5%)
+  --loop-passes N --adaptive-loop --adaptive-prior-beta X --adaptive-prior-tau X
+  --adaptive-exit-threshold X --fp32 --no-graph --grad-ckpt --no-polar-express
+  --load-ckpt FILE --save-ckpt FILE [--resume | --resume-if-exists]
+  --save-every N --save-every-mins MIN --metrics-jsonl FILE --log-every N --eval-every N";
+
+fn dispatch(pref: BackendPreference, rest: &[String]) -> Result<(), String> {
+    let arg = rest.first().map(|s| s.as_str()).unwrap_or("probe");
+    let tail = if rest.len() > 1 { &rest[1..] } else { &[] };
+    if matches!(arg, "--help" | "-h" | "help")
+        || tail.iter().any(|v| matches!(v.as_str(), "--help" | "-h"))
+    {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    if !matches!(arg, "train" | "train-sft" | "profile") && !tail.is_empty() {
+        return Err(format!("unexpected argument '{}' for {arg}", tail[0]));
+    }
+    match arg {
+        "probe" => cmd_probe(pref),
+        "bench-m1" => cmd_bench_m1(pref),
+        "audit-kernels" => cmd_audit_kernels(pref),
+        "audit-model" => cmd_audit_model_optim(pref),
+        "audit-all" => cmd_audit_kernels(pref).and_then(|()| cmd_audit_model_optim(pref)),
+        "train-sft" => parse_training(tail, pref, true).and_then(|a| run_sft(&a)),
+        "train" => parse_train_args(tail, pref).and_then(|a| run_train(&a)),
+        "profile" => parse_train_args(tail, pref).and_then(|a| run_profile(&a)),
+        "profile-attn" => discover_gpu_paths(pref).and_then(|p| {
+            let hip = HipRuntime::load_for_backend(&p.hip_lib, p.backend)?;
+            let info = hip.query_device(0)?;
+            let arch = info.arch_string();
+            let stream = hip.create_stream()?;
+            let hiprtc = HiprtcCompiler::load_for_backend(&p.hiprtc_lib, p.backend)?;
+            let out = profile_attn_150m(&hip, &hiprtc, &stream, &arch)?;
+            println!("{out}");
+            Ok(())
+        }),
+        other => Err(format!(
+            "unknown command '{other}' (expected: probe | bench-m1 | audit-kernels | audit-model | audit-all | train | train-sft | profile | profile-attn; optional --backend auto|hip|cuda)"
+        )),
+    }
+}
+
 fn main() {
-    let argv: Vec<String> = std::env::args().collect();
-    let res = extract_global_backend(&argv[1..]).and_then(|(pref, rest)| {
-        let arg = rest.first().map(|s| s.as_str()).unwrap_or("probe");
-        let tail = if rest.len() > 1 { &rest[1..] } else { &[] };
-        match arg {
-            "probe" => cmd_probe(pref),
-            "bench-m1" => cmd_bench_m1(pref),
-            "audit-kernels" => cmd_audit_kernels(pref),
-            "audit-model" => cmd_audit_model_optim(pref),
-            "audit-all" => cmd_audit_kernels(pref).and_then(|()| cmd_audit_model_optim(pref)),
-            "train" => parse_train_args(tail, pref).and_then(|a| run_train(&a)),
-            "profile" => parse_train_args(tail, pref).and_then(|a| run_profile(&a)),
-            "profile-attn" => discover_gpu_paths(pref).and_then(|p| {
-                let hip = HipRuntime::load_for_backend(&p.hip_lib, p.backend)?;
-                let info = hip.query_device(0)?;
-                let arch = info.arch_string();
-                let stream = hip.create_stream()?;
-                let hiprtc = HiprtcCompiler::load_for_backend(&p.hiprtc_lib, p.backend)?;
-                let out = profile_attn_150m(&hip, &hiprtc, &stream, &arch)?;
-                println!("{out}");
-                Ok(())
-            }),
-            other => Err(format!(
-                "unknown command '{other}' (expected: probe | bench-m1 | audit-kernels | audit-model | audit-all | train | profile | profile-attn; optional --backend auto|hip|cuda)"
-            )),
-        }
-    });
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    let res = extract_global_backend(&argv).and_then(|(pref, rest)| dispatch(pref, &rest));
     if let Err(e) = res {
         eprintln!("ERROR: {e}");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn finite_parity_rejects_bad_device_and_reference_values() {
+        assert_eq!(checked_abs_error(2., -1.).unwrap(), 3.);
+        for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert!(checked_abs_error(0., bad).is_err());
+            assert!(checked_abs_error(bad, 0.).is_err());
+            assert!(checked_abs_error(bad, bad).is_err());
+        }
+    }
+
+    fn parse(flags: &str, sft: bool) -> Result<SftArgs, String> {
+        parse_training(
+            &flags
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+            BackendPreference::Auto,
+            sft,
+        )
+    }
+
+    #[test]
+    fn strict_training_flags() {
+        for preset in ["mini", "arena25m", "kora150m", "flagship510m"] {
+            let args = parse(&format!("--preset {preset} --ksft input.ksft"), true).unwrap();
+            kora_rs_hip::train::build_v50_config(&args.train).unwrap();
+        }
+        for flags in [
+            "--accum 0",
+            "--loop-passes 0",
+            "--resume",
+            "--resume-if-exists",
+            "--lr NaN",
+            "--save-every-mins inf",
+            "--save-ckpt --resume",
+            "--ksft data.ksft",
+        ] {
+            assert!(parse(flags, false).is_err(), "{flags}");
+        }
+        let a=parse("--no-graph --adaptive-loop --adaptive-prior-beta 0.1 --adaptive-prior-tau 0.8 --adaptive-exit-threshold 0.3 --corpus-v2 train.json --verify-shards-sha256",false).unwrap().train;
+        assert!(a.verify_shards_sha256 && !a.use_hip_graph);
+        assert_eq!(a.warmup, None);
+        assert_eq!(
+            (
+                a.adaptive_prior_beta,
+                a.adaptive_prior_tau,
+                a.adaptive_exit_threshold
+            ),
+            (0.1, 0.8, 0.3)
+        );
+        let s=parse("--ksft a --ksft b --val-ksft c --warmup 0 --save-ckpt out.kbin --resume-if-exists --save-every-mins 0.5 --metrics-jsonl run.jsonl",true).unwrap();
+        assert_eq!(s.ksft, [PathBuf::from("a"), PathBuf::from("b")]);
+        assert_eq!(s.val_ksft, Some(PathBuf::from("c")));
+        assert!(s.train.resume_if_exists);
+        assert_eq!(s.train.warmup, Some(0));
+        assert_eq!(s.train.save_every_mins, 0.5);
     }
 }

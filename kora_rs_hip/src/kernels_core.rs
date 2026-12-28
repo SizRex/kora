@@ -1,4 +1,4 @@
-//! Lean-A, native BSHD and packed two-stream kernels for gfx1100.
+//! Lean-A, native BSHD and packed two-stream kernels for HIP and CUDA.
 //!
 //! Launches enqueue work on the supplied stream. Keep allocations and the module
 //! alive through completion (including graph replay). Sizes count elements.
@@ -815,6 +815,9 @@ KERNEL void segment_init(int* first,int count) {
     if(IDX<count) first[IDX]=-1;
 }
 KERNEL void segment_build(const int* keys,int* first,int* next,int m,int vocab,int bi,int tri) {
+    // Keep a single writer per range. Reverse insertion gives the consumer
+    // ascending token order, including repeated IDs. Splitting a column over
+    // blocks would require an ordered merge before the FP32 reduction.
     int j=TX;
     if(j>=9) return;
     int lo=j==0?0:(j<5?vocab+(j-1)*bi:vocab+4*bi+(j-5)*tri);
@@ -977,7 +980,9 @@ macro_rules! kernels {
         }
         impl CoreKernels {
             pub fn new(hip:&Arc<HipRuntime>,compiler:&HiprtcCompiler)->ResultOf<Self>{
-                Self::compile(hip,compiler,"gfx1100")
+                let arch=hip.device_arch();
+                if arch.is_empty(){return Err("cannot determine core kernel architecture".into());}
+                Self::compile(hip,compiler,&arch)
             }
             pub fn compile(hip:&Arc<HipRuntime>,compiler:&HiprtcCompiler,arch:&str)->ResultOf<Self>{
                 let target=format!("--offload-arch={arch}");
@@ -1800,7 +1805,7 @@ fn norm_reference(x: &[f32], zc: i32) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
     (y, dx, dw)
 }
 
-/// Explicit, synchronous verification on an already selected gfx1100 device.
+/// Explicit, synchronous verification on an already selected device.
 /// Run outside graph capture. No device discovery or implicit training launch.
 pub fn verify_core_kernels_gpu(
     hip: &Arc<HipRuntime>,

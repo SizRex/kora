@@ -2,6 +2,7 @@
 name = "kora-rs-hip"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.88"
 description = "Pure-Rust native ROCm/HIP + rocBLAS + HIPRTC + hipGraph training engine for Kora v5.0"
 
 [dependencies]

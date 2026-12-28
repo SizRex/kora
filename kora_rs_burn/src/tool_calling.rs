@@ -265,6 +265,14 @@ fn extract(raw: &str) -> (String, Option<&str>, Vec<Call>) {
 
 /// Extract calls in generation order. Invalid blocks remain visible verbatim.
 pub fn parse_assistant_tool_calls(raw_output: &str) -> ParsedAssistantOutput {
+    parse_tool_calls_for_turn(raw_output, None)
+}
+
+/// HTTP responses use the completion serial. Standalone parsing stays deterministic.
+pub(crate) fn parse_tool_calls_for_turn(
+    raw_output: &str,
+    turn: Option<u64>,
+) -> ParsedAssistantOutput {
     let (visible_text, thought, calls) = extract(raw_output);
     ParsedAssistantOutput {
         visible_text,
@@ -273,7 +281,10 @@ pub fn parse_assistant_tool_calls(raw_output: &str) -> ParsedAssistantOutput {
             .into_iter()
             .enumerate()
             .map(|(i, call)| ParsedToolCall {
-                id: format!("call_kora_{i}"),
+                id: match turn {
+                    Some(seq) => format!("call_kora_{seq}_{i}"),
+                    None => format!("call_kora_{i}"),
+                },
                 name: call.name,
                 arguments_json: compact(&Json::Object(call.arguments)),
             })

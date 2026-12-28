@@ -866,12 +866,10 @@ fn chat_messages(fields: &Object) -> Parsed<(Vec<ChatMessage>, bool)> {
             continue;
         }
         let content_opt = field(message, "content").map(|v| v.as_str()).transpose()?;
-        let content = if let Some(text) = content_opt
-            && !text.is_empty()
-        {
-            text.to_owned()
-        } else if role == "assistant"
+        let mut content = content_opt.unwrap_or_default().to_owned();
+        if role == "assistant"
             && let Some(Json::Array(calls)) = field(message, "tool_calls")
+            && !calls.is_empty()
         {
             let mut rendered = Vec::with_capacity(calls.len());
             for call in calls {
@@ -889,10 +887,13 @@ fn chat_messages(fields: &Object) -> Parsed<(Vec<ChatMessage>, bool)> {
                     Json::parse(args.as_bytes()).map_err(|_| "invalid tool_calls arguments")?;
                 rendered.push(object([("name", string(name)), ("arguments", parsed_args)]));
             }
-            format!("<tool_call>{}</tool_call>", Json::Array(rendered))
-        } else {
-            content_opt.ok_or("missing message content")?.to_owned()
-        };
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            write!(content, "<tool_call>{}</tool_call>", Json::Array(rendered)).unwrap();
+        } else if content_opt.is_none() {
+            return Err("missing message content");
+        }
         result.push(ChatMessage {
             role: role.into(),
             content,
@@ -918,7 +919,7 @@ fn chat_messages(fields: &Object) -> Parsed<(Vec<ChatMessage>, bool)> {
     Ok((result, !tools.is_empty()))
 }
 
-fn completion_id(chat: bool) -> (String, u64) {
+fn completion_id(chat: bool) -> (String, u64, u64) {
     static SERIAL: AtomicU64 = AtomicU64::new(1);
     let created = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -926,11 +927,11 @@ fn completion_id(chat: bool) -> (String, u64) {
         .as_secs();
     let serial = SERIAL.fetch_add(1, Ordering::Relaxed);
     let prefix = if chat { "chatcmpl" } else { "cmpl" };
-    (format!("{prefix}-{created:x}-{serial:x}"), created)
+    (format!("{prefix}-{created:x}-{serial:x}"), created, serial)
 }
 
 fn completion_response(model: &str, reply: CompletionResult, chat: bool, has_tools: bool) -> Json {
-    let (id, created) = completion_id(chat);
+    let (id, created, serial) = completion_id(chat);
     let kind = if chat {
         "chat.completion"
     } else {
@@ -946,7 +947,7 @@ fn completion_response(model: &str, reply: CompletionResult, chat: bool, has_too
     let mut finish_reason = reply.finish_reason;
     let content = if chat {
         if has_tools {
-            let parsed = crate::tool_calling::parse_assistant_tool_calls(&reply.text);
+            let parsed = crate::tool_calling::parse_tool_calls_for_turn(&reply.text, Some(serial));
             if !parsed.tool_calls.is_empty() {
                 finish_reason = "tool_calls".into();
                 let calls_json =
@@ -1263,7 +1264,7 @@ fn write_sse(
     has_tools: bool,
 ) -> io::Result<()> {
     let chat = matches!(prompt, Prompt::Chat(_));
-    let (id, created) = completion_id(chat);
+    let (id, created, serial) = completion_id(chat);
     let (kind, key) = if chat {
         ("chat.completion.chunk", "delta")
     } else {
@@ -1326,7 +1327,8 @@ fn write_sse(
     match result {
         Ok(mut reply) => {
             if chat && has_tools {
-                let parsed = crate::tool_calling::parse_assistant_tool_calls(&buffered);
+                let parsed =
+                    crate::tool_calling::parse_tool_calls_for_turn(&buffered, Some(serial));
                 if !parsed.visible_text.trim().is_empty() {
                     emit(object([("content", string(&parsed.visible_text))]), None)?;
                 }
@@ -2372,6 +2374,26 @@ mod tests {
             first_choice(&response)["text"],
             string("<think>private</think>\nanswer: caf\u{e9}")
         );
+    }
+
+    #[test]
+    fn assistant_history_keeps_text_and_calls_and_scopes_ids_to_turns() {
+        let request = Json::parse(br#"{"messages":[
+            {"role":"user","content":"Time?"},
+            {"role":"assistant","content":"Checking.","tool_calls":[{"function":{"name":"now","arguments":"{}"}}]},
+            {"role":"tool","content":"12:34"}
+        ]}"#).unwrap();
+        let (messages, _) = chat_messages(request.as_object().unwrap()).unwrap();
+        let body = &messages[1].content;
+        assert!(body.starts_with("Checking.\n<tool_call>["));
+        assert!(body.ends_with("]</tool_call>"));
+        let parse = || {
+            let (_, _, turn) = completion_id(true);
+            crate::tool_calling::parse_tool_calls_for_turn(body, Some(turn)).tool_calls
+        };
+        let calls = parse();
+        assert_eq!(calls[0].name, "now");
+        assert_ne!(calls[0].id, parse()[0].id);
     }
 
     #[test]

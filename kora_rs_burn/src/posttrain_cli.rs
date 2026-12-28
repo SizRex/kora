@@ -27,6 +27,7 @@ use burn::module::{Module, ModuleVisitor, Param, ParamGroup};
 use burn::optim::{AdamWConfig, GradientsParams, ModuleOptimizer};
 use burn::tensor::{Device, FloatDType, Int, Tensor, TensorData};
 
+use crate::arch_flags::{ArchFlags, default_seq, parse_preset};
 use crate::config::{ArchMode, KoraConfig};
 use crate::dynamics::KoraLoadStates;
 use crate::generate::{BpeTokenizer, GenerateConfig, Json, Sampler};
@@ -37,7 +38,7 @@ use crate::model::KoraModel;
 use crate::optim_kora::{KoraSchedule, Optim510M, accumulate_grads};
 use crate::posttrain::{DrGrpoConfig, KoraFlash, SftSample};
 use crate::telemetry::{RunLogger, RunSummary, StepMetric};
-use crate::train::paths_collide;
+use crate::train::{Preset, paths_collide};
 
 use crate::generate::CONTROLS;
 use crate::posttrain::{
@@ -48,6 +49,7 @@ use crate::generate::{mixture_rows, token_tensor};
 use crate::kbin::{load_pytorch_weights_strict, save_pytorch_weights};
 use crate::kora2_posttrain_export::{
     export_kora2_with_posttrain, load_koraflash_kbin, save_koraflash_kbin,
+    validate_kora2_architecture,
 };
 use crate::posttrain::{
     FORBIDDEN_RESPONSE_IDS, ReplayPointer, drgrpo_filter_active_groups, drgrpo_policy_loss_global,
@@ -68,7 +70,7 @@ pub enum RlvrRewardKind {
 pub struct PosttrainArgs {
     pub cfg: KoraConfig,
     pub checkpoint: PathBuf,
-    pub data: PathBuf,
+    pub data: Vec<PathBuf>,
     pub output: PathBuf,
     pub log_dir: Option<PathBuf>,
     /// Stage 2 weights only. The frozen target still comes from checkpoint.
@@ -81,6 +83,8 @@ pub struct PosttrainArgs {
     pub steps: usize,
     /// Optional total LR schedule horizon across resumed SFT runs.
     pub schedule_steps: Option<usize>,
+    /// Publish the latest SFT weights and optimizer every N completed steps.
+    pub save_every: Option<usize>,
     pub lr: Option<f64>,
     pub seed: u64,
     pub ce_chunk: usize,
@@ -112,7 +116,7 @@ impl PosttrainArgs {
         Self {
             cfg,
             checkpoint: checkpoint.into(),
-            data: data.into(),
+            data: vec![data.into()],
             output: output.into(),
             log_dir: None,
             flash_checkpoint: None,
@@ -121,6 +125,7 @@ impl PosttrainArgs {
             tokenizer: None,
             steps: 1,
             schedule_steps: None,
+            save_every: None,
             lr: None,
             seed: 4829,
             ce_chunk: 64,
@@ -139,6 +144,15 @@ impl PosttrainArgs {
         }
     }
 
+    fn conflicts_with_data(&self, path: &Path) -> Result<bool, String> {
+        for input in &self.data {
+            if paths_collide(path, input)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn codec(&self) -> Result<BpeTokenizer, String> {
         if self.steps == 0
             || self.ce_chunk == 0
@@ -149,7 +163,7 @@ impl PosttrainArgs {
                 "steps, chunk size and learning rate must be positive, context >= 2".into(),
             );
         }
-        if paths_collide(&self.output, &self.data)?
+        if self.conflicts_with_data(&self.output)?
             || self
                 .tokenizer
                 .as_ref()
@@ -158,7 +172,10 @@ impl PosttrainArgs {
             return Err("output would overwrite the training data or tokenizer".into());
         }
         if let Some(log_dir) = &self.log_dir {
-            for p in [&self.checkpoint, &self.data, &self.output] {
+            for p in [&self.checkpoint, &self.output]
+                .into_iter()
+                .chain(&self.data)
+            {
                 if paths_collide(log_dir, p)? {
                     return Err("log directory collides with input or output file".into());
                 }
@@ -357,7 +374,6 @@ impl PosttrainLog {
         };
         for path in [
             Some(&args.checkpoint),
-            Some(&args.data),
             Some(&args.output),
             args.tokenizer.as_ref(),
             args.flash_checkpoint.as_ref(),
@@ -365,6 +381,7 @@ impl PosttrainLog {
         ]
         .into_iter()
         .flatten()
+        .chain(&args.data)
         {
             if [
                 "config.json",
@@ -513,10 +530,8 @@ impl JsonLines {
         Ok(())
     }
 
-    /// Roll over only at a pack boundary. Empty lines do not count as examples.
-    fn next(&mut self, rollover: bool) -> Result<Option<Json>, String> {
+    fn next(&mut self) -> Result<Option<Json>, String> {
         let mut line = String::new();
-        let mut rewind = rollover && self.offset != 0;
         loop {
             line.clear();
             let start = self.offset;
@@ -525,16 +540,7 @@ impl JsonLines {
                 .read_line(&mut line)
                 .map_err(|e| e.to_string())?;
             if n == 0 {
-                if rewind {
-                    self.seek(0)?;
-                    rewind = false;
-                    continue;
-                }
-                return if rollover {
-                    Err("empty JSONL dataset".into())
-                } else {
-                    Ok(None)
-                };
+                return Ok(None);
             }
             self.offset += n as u64;
             // Account for the original bytes in the resume cursor. A BOM
@@ -552,17 +558,118 @@ impl JsonLines {
             }
         }
     }
+}
+
+/// Interleave files one row at a time without oversampling shorter inputs.
+/// Rewind the whole dataset only between packs or RLVR attempts.
+struct Dataset {
+    files: Vec<JsonLines>,
+    index: usize,
+}
+
+impl Dataset {
+    fn open(paths: &[PathBuf]) -> Result<Self, String> {
+        if paths.is_empty() {
+            return Err("supply at least one --data path".into());
+        }
+        let files = paths
+            .iter()
+            .map(|p| JsonLines::open(p))
+            .collect::<Result<_, _>>()?;
+        Ok(Self { files, index: 0 })
+    }
+
+    fn next(&mut self, rollover: bool) -> Result<Option<(usize, u64, Json)>, String> {
+        for pass in 0..=usize::from(rollover) {
+            if pass != 0 {
+                for file in &mut self.files {
+                    file.seek(0)?;
+                }
+                self.index = 0;
+            }
+            for _ in 0..self.files.len() {
+                let i = self.index;
+                self.index = (i + 1) % self.files.len();
+                let file = &mut self.files[i];
+                if file.offset == file.length {
+                    continue;
+                }
+                let start = file.offset;
+                if let Some(row) = file.next()? {
+                    return Ok(Some((i, start, row)));
+                }
+            }
+        }
+        if rollover {
+            Err("empty JSONL dataset".into())
+        } else {
+            Ok(None)
+        }
+    }
 
     fn row(&mut self) -> Result<Json, String> {
-        self.next(true)?.ok_or_else(|| "empty JSONL dataset".into())
+        self.next(true)?
+            .map(|(_, _, row)| row)
+            .ok_or_else(|| "empty JSONL dataset".into())
+    }
+
+    // Hash each input once at SFT startup. Length prefixes bind file boundaries
+    // and order even if two different lists concatenate to the same bytes.
+    fn fingerprint(&mut self) -> Result<[i32; 8], String> {
+        let mut hash = crate::kora2_posttrain_export::Sha256::new();
+        for file in &mut self.files {
+            hash.update(&file.length.to_le_bytes());
+            file.seek(0)?;
+            loop {
+                let buf = file.reader.fill_buf().map_err(|e| e.to_string())?;
+                if buf.is_empty() {
+                    break;
+                }
+                hash.update(buf);
+                let len = buf.len();
+                file.reader.consume(len);
+            }
+            file.seek(0)?;
+        }
+        let digest = hash.finalize();
+        Ok(std::array::from_fn(|i| {
+            i32::from_le_bytes(digest[4 * i..4 * i + 4].try_into().unwrap())
+        }))
+    }
+
+    fn cursor(&self, context: usize, digest: &[i32; 8]) -> Vec<i32> {
+        let mut cursor = Vec::with_capacity(2 * self.files.len() + 10);
+        for file in &self.files {
+            cursor.extend([file.offset as i32, (file.offset >> 32) as i32]);
+        }
+        cursor.extend([self.index as i32, context as i32]);
+        cursor.extend_from_slice(digest);
+        cursor
+    }
+
+    fn restore(&mut self, cursor: &[i32], context: usize, digest: &[i32; 8]) -> Result<(), String> {
+        if cursor.len() == 5 {
+            return Err("legacy SFT cursor has no dataset SHA-256. Omit --resume to start a new optimizer from these weights.".into());
+        }
+        let n = 2 * self.files.len();
+        if cursor.len() != n + 10 || cursor[n + 2..] != *digest {
+            return Err("SFT dataset SHA-256 mismatch. Restore the original --data files in the same order.".into());
+        }
+        if cursor[n] as usize >= self.files.len() || cursor[n + 1] as usize != context {
+            return Err("invalid SFT input index or changed packing context".into());
+        }
+        self.index = cursor[n] as usize;
+        for (file, pair) in self.files.iter_mut().zip(cursor[..n].as_chunks::<2>().0) {
+            file.seek((pair[0] as u32 as u64) | ((pair[1] as u32 as u64) << 32))?;
+        }
+        Ok(())
     }
 
     fn pack(&mut self, tok: &BpeTokenizer, context: usize) -> Result<SftSample, String> {
         let mut samples = Vec::new();
         let mut used = 0;
         while used < context {
-            let start = self.offset;
-            let Some(row) = self.next(samples.is_empty())? else {
+            let Some((index, start, row)) = self.next(samples.is_empty())? else {
                 break;
             };
             let sample = conversation(&row, tok).map_err(|e| format!("JSONL byte {start}: {e}"))?;
@@ -573,7 +680,8 @@ impl JsonLines {
                 ));
             }
             if used + n > context {
-                self.seek(start)?;
+                self.files[index].seek(start)?;
+                self.index = index;
                 break;
             }
             used += n;
@@ -789,25 +897,20 @@ fn draft_optimizer(flash: &KoraFlash) -> ModuleOptimizer {
 
 pub fn run_train_koraflash(base: Device, args: PosttrainArgs) -> Result<PosttrainReport, String> {
     if args.cfg.arch == ArchMode::Dense
-        || args.cfg.anchors().len() != 5
         || args.resume
         || paths_collide(&args.output, &args.checkpoint)?
         || !(0.0..=1.0).contains(&args.distill)
     {
         return Err(
-            "KoraFlash needs five trunk taps, distill in [0,1] and a separate draft output. Use --flash-checkpoint to initialize draft weights instead of --resume.".into(),
+            "KoraFlash needs a non-dense trunk, distill in [0,1] and a separate draft output. Use --flash-checkpoint to initialize draft weights instead of --resume.".into(),
         );
     }
     if let Some(path) = &args.export_kora2 {
-        if args.cfg.arch != ArchMode::Full || args.cfg.vstack {
-            return Err(
-                "KORA2 v2 draft export requires the Full architecture without --vstack".into(),
-            );
-        }
+        validate_kora2_architecture(&args.cfg)?;
         if path.as_os_str().is_empty()
             || paths_collide(path, &args.checkpoint)?
             || paths_collide(path, &args.output)?
-            || paths_collide(path, &args.data)?
+            || args.conflicts_with_data(path)?
             || args
                 .tokenizer
                 .as_ref()
@@ -821,7 +924,7 @@ pub fn run_train_koraflash(base: Device, args: PosttrainArgs) -> Result<Posttrai
         }
     }
     let tok = args.codec()?;
-    let mut data = JsonLines::open(&args.data)?;
+    let mut data = Dataset::open(&args.data)?;
     let dev = train_device(base);
     let cfg = &args.cfg;
     let (model, loads) = args.load(&dev)?;
@@ -929,7 +1032,8 @@ pub fn run_train_sft(base: Device, args: PosttrainArgs) -> Result<PosttrainRepor
     let tok = args.codec()?;
     let state = state_path(&args.output);
     let ckpt_state = state_path(&args.checkpoint);
-    if paths_collide(&state, &args.data)?
+    if state.is_dir()
+        || args.conflicts_with_data(&state)?
         || paths_collide(&state, &args.checkpoint)?
         || args
             .tokenizer
@@ -940,7 +1044,8 @@ pub fn run_train_sft(base: Device, args: PosttrainArgs) -> Result<PosttrainRepor
     {
         return Err("invalid or conflicting SFT checkpoint paths".into());
     }
-    let mut data = JsonLines::open(&args.data)?;
+    let mut data = Dataset::open(&args.data)?;
+    let digest = data.fingerprint()?;
     let cfg = &args.cfg;
     let dev = train_device(base);
     let (mut model, mut loads) = args.load(&dev)?;
@@ -965,14 +1070,7 @@ pub fn run_train_sft(base: Device, args: PosttrainArgs) -> Result<PosttrainRepor
             saved_horizon = Some(saved_steps as usize);
         }
         let cursor = optim.load_state_from_archive(state_archive, &dev, None)?;
-        let &[lo, hi, size_lo, size_hi, context] = cursor.as_slice() else {
-            return Err("missing SFT cursor".into());
-        };
-        let join = |a: i32, b: i32| (a as u32 as u64) | ((b as u32 as u64) << 32);
-        if join(size_lo, size_hi) != data.length || context as usize != cfg.context {
-            return Err("dataset size or packing context changed since checkpoint".into());
-        }
-        data.seek(join(lo, hi))?;
+        data.restore(&cursor, cfg.context, &digest)?;
         let min_horizon = optim
             .completed
             .checked_add(args.steps)
@@ -1036,14 +1134,29 @@ pub fn run_train_sft(base: Device, args: PosttrainArgs) -> Result<PosttrainRepor
                 ],
             )?;
         }
+        if report.updates == args.steps
+            || args
+                .save_every
+                .is_some_and(|n| n > 0 && optim.completed.is_multiple_of(n))
+        {
+            let cursor = data.cursor(cfg.context, &digest);
+            save_sft_checkpoint(&model, &loads, &optim, &cursor, &args.output)?;
+        }
     }
-    let cursor = [
-        data.offset as i32,
-        (data.offset >> 32) as i32,
-        data.length as i32,
-        (data.length >> 32) as i32,
-        cfg.context as i32,
-    ];
+    if let Some(log) = log {
+        log.finish()?;
+    }
+    Ok(report)
+}
+
+fn save_sft_checkpoint(
+    model: &KoraModel,
+    loads: &KoraLoadStates,
+    optim: &Optim510M,
+    cursor: &[i32],
+    output: &Path,
+) -> Result<(), String> {
+    let state = state_path(output);
     // Stage both weights and optimizer state before publishing either, with
     // backup/rollback if the second rename fails.
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1053,53 +1166,56 @@ pub fn run_train_sft(base: Device, args: PosttrainArgs) -> Result<PosttrainRepor
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     );
-    let mut staged_w = args.output.as_os_str().to_owned();
+    let mut staged_w = output.as_os_str().to_owned();
     staged_w.push(&tag);
     let staged_w = PathBuf::from(staged_w);
     let mut staged_o = state.as_os_str().to_owned();
     staged_o.push(&tag);
     let staged_o = PathBuf::from(staged_o);
     let mut backup_o = state.as_os_str().to_owned();
-    backup_o.push(".prev");
+    backup_o.push(format!("{tag}.prev"));
     let backup_o = PathBuf::from(backup_o);
 
-    let write_res = save_pytorch_weights(&model, &loads, &staged_w)
-        .and_then(|_| optim.save_state(&staged_o, &cursor).map(|_| ()));
+    let write_res = save_pytorch_weights(model, loads, &staged_w)
+        .and_then(|_| optim.save_state(&staged_o, cursor).map(|_| ()));
     if let Err(err) = write_res {
         let _ = fs::remove_file(&staged_w);
         let _ = fs::remove_file(&staged_o);
         return Err(err);
     }
     let had_prev_o = state.exists();
-    if had_prev_o {
-        let _ = fs::remove_file(&backup_o);
-        fs::rename(&state, &backup_o).map_err(|e| format!("backup {}: {e}", state.display()))?;
+    if had_prev_o && let Err(e) = fs::rename(&state, &backup_o) {
+        let _ = fs::remove_file(&staged_w);
+        let _ = fs::remove_file(&staged_o);
+        return Err(format!("backup {}: {e}", state.display()));
     }
     let published = fs::rename(&staged_o, &state)
         .map_err(|e| format!("publish {}: {e}", state.display()))
         .and_then(|_| {
-            fs::rename(&staged_w, &args.output)
-                .map_err(|e| format!("publish {}: {e}", args.output.display()))
+            fs::rename(&staged_w, output).map_err(|e| {
+                let _ = fs::remove_file(&state);
+                format!("publish {}: {e}", output.display())
+            })
         });
     if published.is_err() {
         let _ = fs::remove_file(&staged_w);
         let _ = fs::remove_file(&staged_o);
         if had_prev_o {
-            let _ = fs::remove_file(&state);
             let _ = fs::rename(&backup_o, &state);
         }
     } else if had_prev_o {
         let _ = fs::remove_file(&backup_o);
     }
-    published?;
-    if let Some(log) = log {
-        log.finish()?;
-    }
-    Ok(report)
+    published
 }
 
 /// A verifier receives the decoded completion and the task's reference answer.
 pub trait RewardFn {
+    /// Custom verifiers may support Python tasks. The built-in math verifiers do not.
+    fn validate_python_task(&self) -> Result<(), String> {
+        Ok(())
+    }
+
     fn validate_gold(&self, _gold: &str) -> Result<(), String> {
         Ok(())
     }
@@ -1474,10 +1590,37 @@ pub fn verify_math_answer(response: &str, gold: &str) -> f32 {
     }
 }
 
+const PYTHON_TASK_ERROR: &str = "Python code tasks are unsupported in Rust Stage 4. Use --reward math with stage4_rlvr_v2_math_rust.jsonl, --reward tool-call with stage4_rlvr_tools_v2.jsonl, or --reward auto (math + tool-call) with both --data files.";
+
+fn python_task(row: &Json) -> bool {
+    let labeled = |obj: &Json| {
+        ["domain", "source", "task_type", "task", "type", "kind", "language", "verify_mode"]
+            .iter()
+            .any(|key| matches!(obj.get(key), Some(Json::Str(value)) if value.to_ascii_lowercase().contains("python")))
+    };
+    labeled(row)
+        || ["metadata", "meta", "task"]
+            .iter()
+            .any(|key| row.get(key).is_some_and(labeled))
+        || matches!(row.get("answer").or_else(|| row.get("gold")), Some(Json::Str(value)) if python_answer(value))
+}
+
+fn python_answer(answer: &str) -> bool {
+    let text = answer.trim_start();
+    !text.starts_with(['[', '{']) && (text.contains("def ") || text.starts_with("```python"))
+}
+
 struct MathReward;
 
 impl RewardFn for MathReward {
+    fn validate_python_task(&self) -> Result<(), String> {
+        Err(PYTHON_TASK_ERROR.into())
+    }
+
     fn validate_gold(&self, gold: &str) -> Result<(), String> {
+        if python_answer(gold) {
+            return self.validate_python_task();
+        }
         math_value(gold, true)
             .map(|_| ())
             .ok_or_else(|| "unverifiable numeric gold answer".into())
@@ -1704,7 +1847,11 @@ fn online_features(
             && i + 1 == loop_end
         {
             let extra_passes = model.loop_passes.saturating_sub(1).max(1);
+            let mut candidates = Vec::new();
             for pass in 1..=extra_passes {
+                if model.ouro_halt.is_some() {
+                    candidates.push(Tensor::stack(vec![s0.clone(), s1.clone()], 2));
+                }
                 let cue = (le.val() * (pass as f32)).reshape([1, 1, d]);
                 s0 = s0 + cue.clone();
                 s1 = s1 + cue;
@@ -1732,6 +1879,11 @@ fn online_features(
                     s0 = ns0;
                     s1 = ns1;
                 }
+            }
+            if model.ouro_halt.is_some() {
+                candidates.push(Tensor::stack(vec![s0, s1], 2));
+                let (mixed, _) = model.mix_exits(candidates, layout);
+                (s0, s1) = crate::model::unpack_streams(mixed);
             }
         }
     }
@@ -2102,6 +2254,10 @@ impl Replay {
 struct AutoReward;
 
 impl RewardFn for AutoReward {
+    fn validate_python_task(&self) -> Result<(), String> {
+        Err(PYTHON_TASK_ERROR.into())
+    }
+
     fn validate_gold(&self, gold: &str) -> Result<(), String> {
         let trimmed = gold.trim();
         if trimmed == "NO_TOOL" || trimmed.starts_with('[') || trimmed.starts_with('{') {
@@ -2150,7 +2306,7 @@ pub fn run_train_rlvr_with_reward(
         return Err("invalid Dr.GRPO options (resume applies only to SFT)".into());
     }
     let tok = args.codec()?;
-    let mut data = JsonLines::open(&args.data)?;
+    let mut data = Dataset::open(&args.data)?;
     let dev = train_device(base);
     let (mut model, mut loads) = args.load(&dev)?;
     let rope = RopeTable::new(&args.cfg);
@@ -2180,6 +2336,9 @@ pub fn run_train_rlvr_with_reward(
             break;
         }
         let row = data.row()?;
+        if python_task(&row) {
+            reward.validate_python_task()?;
+        }
         let prompt = prompt(&row, &tok)?;
         let group = {
             let source = RolloutSource {
@@ -2337,20 +2496,41 @@ pub fn run_posttrain_cli(
     base: Device,
     flags: &[String],
 ) -> Result<PosttrainReport, String> {
+    let command = if command == "train-flash" {
+        "train-koraflash"
+    } else {
+        command
+    };
+    let args = parse_posttrain_args(command, flags)?;
+    match command {
+        "train-koraflash" => run_train_koraflash(base, args),
+        "train-sft" => run_train_sft(base, args),
+        "train-rlvr" => run_train_rlvr(base, args),
+        _ => Err(format!("unknown post-training command {command}")),
+    }
+}
+
+fn parse_posttrain_args(command: &str, flags: &[String]) -> Result<PosttrainArgs, String> {
     let mut args = PosttrainArgs::new(KoraConfig::mini(ArchMode::Full), "", "", "");
+    args.data.clear();
     let mut context = None;
     let mut max_tokens = None;
     let mut export_mode = None;
-    let mut vstack = false;
-    let mut hybrid_deltanet = false;
-    let mut deltanet_kda = false;
-    let mut shared_global_kv = false;
-    let mut zero_centered_rms = false;
-    let mut no_sembank = false;
-    let mut loop_passes = 1usize;
-    let mut it = flags.iter();
-    while let Some(flag) = it.next() {
-        let mut next = || it.next().ok_or_else(|| format!("missing value for {flag}"));
+    let mut preset = Preset::Mini;
+    let mut arch = ArchFlags::default();
+    let mut i = 0;
+    while i < flags.len() {
+        let flag = &flags[i];
+        if arch.try_parse(flag, flags, &mut i)? {
+            i += 1;
+            continue;
+        }
+        let mut next = || {
+            i += 1;
+            flags
+                .get(i)
+                .ok_or_else(|| format!("missing value for {flag}"))
+        };
         macro_rules! value {
             () => {
                 next()?
@@ -2359,27 +2539,7 @@ pub fn run_posttrain_cli(
             };
         }
         match flag.as_str() {
-            "--preset" => {
-                args.cfg = match next()?.as_str() {
-                    "mini" => KoraConfig::mini(ArchMode::Full),
-                    "510m" | "flagship510m" => KoraConfig::flagship_510m(ArchMode::Full, 4096),
-                    _ => return Err("post-training preset must be mini or 510m".into()),
-                }
-            }
-            "--vstack" => vstack = true,
-            "--hybrid-deltanet" => hybrid_deltanet = true,
-            "--deltanet-kda" => {
-                deltanet_kda = true;
-                hybrid_deltanet = true;
-            }
-            "--shared-global-kv" => {
-                shared_global_kv = true;
-                hybrid_deltanet = true;
-            }
-            "--zero-centered-rms" => zero_centered_rms = true,
-            "--no-sembank" | "--lean-v5" => no_sembank = true,
-            "--loop-core" => loop_passes = loop_passes.max(2),
-            "--loop-passes" => loop_passes = value!(),
+            "--preset" => preset = parse_preset(next()?)?,
             "--rlvr-deltanet-lr-scale" if command == "train-rlvr" => {
                 args.rlvr_deltanet_lr_scale = value!()
             }
@@ -2396,8 +2556,8 @@ pub fn run_posttrain_cli(
                 };
             }
             "--context" | "--seq" => context = Some(value!()),
-            "--checkpoint" | "--resume-ckpt" => args.checkpoint = next()?.into(),
-            "--data" | "--jsonl" => args.data = next()?.into(),
+            "--checkpoint" | "--ckpt" | "--resume-ckpt" => args.checkpoint = next()?.into(),
+            "--data" | "--jsonl" => args.data.push(next()?.into()),
             "--tokenizer" => args.tokenizer = Some(next()?.into()),
             "--output" | "--save-ckpt" => args.output = next()?.into(),
             "--log-dir" => args.log_dir = Some(next()?.into()),
@@ -2411,6 +2571,13 @@ pub fn run_posttrain_cli(
                 export_mode = Some(Kora2Mode::parse(next()?)?)
             }
             "--steps" => args.steps = value!(),
+            "--save-every" if command == "train-sft" => {
+                let n = value!();
+                if n == 0 {
+                    return Err("--save-every must be positive".into());
+                }
+                args.save_every = Some(n);
+            }
             "--schedule-steps" if command == "train-sft" => args.schedule_steps = Some(value!()),
             "--lr" => args.lr = Some(value!()),
             "--seed" => args.seed = value!(),
@@ -2435,21 +2602,26 @@ pub fn run_posttrain_cli(
             "--kl-beta" => args.grpo.kl_beta = value!(),
             _ => return Err(format!("unknown {command} option {flag}")),
         }
+        i += 1;
     }
-    if [&args.checkpoint, &args.data, &args.output]
-        .iter()
-        .any(|p| p.as_os_str().is_empty())
+    if args.data.is_empty()
+        || [&args.checkpoint, &args.output]
+            .into_iter()
+            .chain(&args.data)
+            .any(|p| p.as_os_str().is_empty())
     {
         let options = match command {
             "train-koraflash" => {
                 " [--sampler greedy|sample] [--flash-checkpoint DRAFT.kbin] [--export-kora2 IMAGE [--export-kora2-mode fp32|bf16|q8_0|q4_0]]"
             }
-            "train-sft" => " [--resume] [--freeze-router]",
-            "train-rlvr" => " [--group-size N] [--max-tokens N] [--kl-beta BETA]",
+            "train-sft" => " [--resume] [--save-every N] [--freeze-router]",
+            "train-rlvr" => {
+                " [--reward math|tool-call|auto] [--group-size N] [--max-tokens N] [--kl-beta BETA]"
+            }
             _ => "",
         };
         return Err(format!(
-            "usage: {command} --checkpoint IN.kbin --data DATA.jsonl --output OUT.kbin [--preset mini|510m] [--tokenizer PATH] [--steps N] [--lr LR] [--log-dir DIR]{options}"
+            "usage: {command} --checkpoint IN.kbin --data DATA.jsonl [--data MORE.jsonl ...] --output OUT.kbin [--preset mini|arena25m|kora150m|510m] [--tokenizer PATH] [--steps N] [--lr LR] [--log-dir DIR]{options}"
         ));
     }
     if let Some(mode) = export_mode {
@@ -2458,33 +2630,13 @@ pub fn run_posttrain_cli(
         }
         args.export_kora2_mode = mode;
     }
-    args.cfg = args.cfg.with_vstack(vstack);
-    if hybrid_deltanet {
-        args.cfg = args.cfg.with_hybrid_deltanet(true);
+    let seq = context.unwrap_or_else(|| default_seq(preset, 1024));
+    args.cfg = arch.build(preset, ArchMode::Full, seq);
+    if let Some(context) = context {
+        args.cfg.context = context;
     }
-    if deltanet_kda {
-        args.cfg = args.cfg.with_deltanet_kda(true);
-    }
-    if shared_global_kv {
-        args.cfg = args.cfg.with_shared_global_kv(true);
-    }
-    if zero_centered_rms {
-        args.cfg = args.cfg.with_zero_centered_rms(true);
-    }
-    if no_sembank {
-        args.cfg = args.cfg.with_no_sembank(true);
-    }
-    if loop_passes > 1 {
-        args.cfg = args.cfg.with_loop_passes(loop_passes);
-    }
-    args.cfg.context = context.unwrap_or(args.cfg.context);
     args.grpo.max_completion_tokens = max_tokens.unwrap_or(256.min(args.cfg.context / 2));
-    match command {
-        "train-koraflash" => run_train_koraflash(base, args),
-        "train-sft" => run_train_sft(base, args),
-        "train-rlvr" => run_train_rlvr(base, args),
-        _ => Err(format!("unknown post-training command {command}")),
-    }
+    Ok(args)
 }
 
 struct Scratch(PathBuf);
@@ -2630,15 +2782,20 @@ pub fn run_posttrain_cli_cpu_smoke() {
     assert_eq!(
         adapter
             .tensors
-            .values()
-            .map(|t| t.as_f32().len())
+            .iter()
+            .filter(|(name, _)| name.starts_with("weight:"))
+            .map(|(_, t)| t.as_f32().len())
             .sum::<usize>(),
         KoraFlash::expected_param_count(&cfg)
     );
-    assert_eq!(adapter.tensors.len(), 17);
+    assert_eq!(adapter.tensors.len(), 18);
+    assert_eq!(
+        adapter.get("meta:n_taps").as_i32(),
+        [cfg.anchors().len() as i32]
+    );
     assert_eq!(
         adapter.get("weight:flash.fuse.weight").shape,
-        [cfg.d, 5 * cfg.d]
+        [cfg.d, cfg.anchors().len() * cfg.d]
     );
     assert!(!adapter.tensors.contains_key("weight:emb.weight"));
     assert_ne!(
@@ -2806,7 +2963,7 @@ mod tests {
             "--checkpoint",
             args.checkpoint.to_str().unwrap(),
             "--data",
-            args.data.to_str().unwrap(),
+            args.data[0].to_str().unwrap(),
             "--output",
             args.output.to_str().unwrap(),
             "--log-dir",
@@ -2873,7 +3030,7 @@ mod tests {
 
         let scratch = scratch_dir();
         let mut args = mini_run(&scratch.0);
-        fs::write(&args.data, r#"{"text":"abc"}"#).unwrap();
+        fs::write(&args.data[0], r#"{"text":"abc"}"#).unwrap();
         let init = scratch.0.join("draft.kbin");
         save_koraflash_kbin(&KoraFlash::new(&args.cfg, &Device::flex()), &init).unwrap();
         let init = init.to_str().unwrap();
@@ -2928,10 +3085,31 @@ mod tests {
     }
 
     #[test]
+    fn periodic_sft_checkpoint_survives_a_later_bad_record() {
+        let scratch = scratch_dir();
+        let mut args = mini_run(&scratch.0);
+        let row = r#"{"prompt":"1+1","response":"2"}"#;
+        args.cfg.context = parse_sft_jsonl_line(row, &BpeTokenizer::mini_ascii())
+            .unwrap()
+            .input_ids
+            .len();
+        fs::write(&args.data[0], format!("{row}\ninvalid\n")).unwrap();
+        args.steps = 2;
+        args.save_every = Some(1);
+        let output = args.output.clone();
+        let err = run_train_sft(Device::flex(), args).unwrap_err();
+        assert!(err.contains("JSONL byte"), "{err}");
+        assert!(output.is_file());
+        let state = KbinArchive::load(&state_path(&output)).unwrap();
+        assert_eq!(state.get("meta:completed").as_i32(), [1]);
+        assert_eq!(state.get("meta:cursor").as_i32()[0] as usize, row.len() + 1);
+    }
+
+    #[test]
     fn sft_commits_router_bias_unless_frozen() {
         let scratch = scratch_dir();
         let mut args = mini_run(&scratch.0);
-        fs::write(&args.data, r#"{"prompt":"1+1","response":"2"}"#).unwrap();
+        fs::write(&args.data[0], r#"{"prompt":"1+1","response":"2"}"#).unwrap();
         let bias = "weight:layers.2.experts.bias";
         let ema = "weight:layers.2.experts.ema";
         let base = KbinArchive::load(&args.checkpoint).unwrap();
@@ -2967,7 +3145,7 @@ mod tests {
         let mut args = mini_run(&scratch.0);
         let skipped = r#"{"prompt":"1+1","answer":2,"responses":["1","3"]}"#;
         let active = r#"{"prompt":"1+1","answer":2,"responses":["1","2"]}"#;
-        fs::write(&args.data, format!("{skipped}\n{active}\n")).unwrap();
+        fs::write(&args.data[0], format!("{skipped}\n{active}\n")).unwrap();
         args.steps = 2;
         let report = run_train_rlvr(Device::flex(), args.clone()).unwrap();
         assert_eq!(report.updates, 2);
@@ -2979,7 +3157,7 @@ mod tests {
             [0., 3e-6, 0., 3e-6 * 0.05]
         );
 
-        fs::write(&args.data, skipped).unwrap();
+        fs::write(&args.data[0], skipped).unwrap();
         args.steps = 1;
         args.log_dir = Some(scratch.0.join("skipped"));
         args.output = scratch.0.join("skipped.kbin");
@@ -2999,7 +3177,7 @@ mod tests {
 
         // Even a partially completed run must leave the destination untouched.
         fs::write(
-            &args.data,
+            &args.data[0],
             format!("{active}\n{}", format!("{skipped}\n").repeat(17)),
         )
         .unwrap();
@@ -3040,6 +3218,108 @@ mod tests {
     }
 
     #[test]
+    fn posttrain_arch_flags_and_repeated_data() {
+        for command in ["train-koraflash", "train-sft", "train-rlvr"] {
+            for preset in ["kora150m", "150m", "510m", "flagship510m"] {
+                let mut flags = vec![
+                    "--checkpoint",
+                    "base.kbin",
+                    "--output",
+                    "out.kbin",
+                    "--data",
+                    "first.jsonl",
+                    "--preset",
+                    preset,
+                    "--lean-v5-isoparam",
+                    "--vstack",
+                    "--deltanet-kda",
+                    "--shared-global-kv",
+                    "--zero-centered-rms",
+                    "--loop-passes",
+                    "2",
+                    "--adaptive-loop",
+                    "--adaptive-prior-beta",
+                    "0.12",
+                    "--adaptive-prior-tau",
+                    "0.7",
+                    "--adaptive-exit-threshold",
+                    "0.8",
+                    "--data",
+                    "second.jsonl",
+                ];
+                if command == "train-sft" {
+                    flags.extend(["--save-every", "10"]);
+                }
+                let flags: Vec<_> = flags.into_iter().map(String::from).collect();
+                let args = parse_posttrain_args(command, &flags).unwrap();
+                assert_eq!(
+                    args.data,
+                    [PathBuf::from("first.jsonl"), PathBuf::from("second.jsonl")]
+                );
+                assert_eq!(args.save_every, (command == "train-sft").then_some(10));
+                let c = args.cfg;
+                assert_eq!(c.context, 4096);
+                assert_eq!(c.d, if preset.contains("150") { 512 } else { 768 });
+                assert!(c.lean_isoparam && c.no_sembank && c.vstack && c.hybrid_deltanet);
+                assert!(c.deltanet_kda && c.shared_global_kv && c.zero_centered_rms);
+                assert!(c.loop_core && c.adaptive_loop);
+                assert_eq!(c.loop_passes, 2);
+                assert_eq!(c.adaptive_prior_beta, 0.12);
+                assert_eq!(c.adaptive_prior_tau, 0.7);
+                assert_eq!(c.adaptive_exit_threshold, 0.8);
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_data_resume_tracks_each_file_and_checks_content() {
+        let scratch = scratch_dir();
+        let paths = [scratch.0.join("one"), scratch.0.join("two")];
+        fs::write(&paths[0], "1\n3").unwrap();
+        fs::write(&paths[1], "\u{feff}2\n").unwrap();
+        let mut data = Dataset::open(&paths).unwrap();
+        let hash = data.fingerprint().unwrap();
+        assert!(matches!(data.row().unwrap(), Json::Number(v) if v == "1"));
+        let cursor = data.cursor(128, &hash);
+        drop(data);
+        let mut resumed = Dataset::open(&paths).unwrap();
+        let hash = resumed.fingerprint().unwrap();
+        resumed.restore(&cursor, 128, &hash).unwrap();
+        for expected in ["2", "3", "1"] {
+            assert!(matches!(resumed.row().unwrap(), Json::Number(v) if v == expected));
+        }
+        drop(resumed);
+        fs::write(&paths[1], "\u{feff}9\n").unwrap();
+        let mut altered = Dataset::open(&paths).unwrap();
+        let hash = altered.fingerprint().unwrap();
+        assert!(
+            altered
+                .restore(&cursor, 128, &hash)
+                .unwrap_err()
+                .contains("SHA-256")
+        );
+    }
+
+    #[test]
+    fn python_tasks_have_actionable_diagnostics() {
+        for raw in [
+            r#"{"answer":"def f(x): return x"}"#,
+            r#"{"verify_mode":"python","answer":"1"}"#,
+            r#"{"source":"python_code"}"#,
+            r#"{"metadata":{"domain":"Python"}}"#,
+        ] {
+            assert!(python_task(&Json::parse(raw).unwrap()));
+        }
+        for verifier in [&MathReward as &dyn RewardFn, &AutoReward] {
+            let error = verifier.validate_gold("def f(): pass").unwrap_err();
+            assert!(error.contains("stage4_rlvr_v2_math_rust.jsonl"));
+            assert!(error.contains("stage4_rlvr_tools_v2.jsonl"));
+            assert!(error.contains("--reward auto"));
+        }
+        assert!(!python_task(&Json::parse(r#"{"answer":"123"}"#).unwrap()));
+    }
+
+    #[test]
     fn invalid_cli_options_fail_before_io() {
         let run = |cmd: &str, extra: &[&str]| {
             let flags: Vec<_> = [
@@ -3056,6 +3336,7 @@ mod tests {
             .collect();
             run_posttrain_cli(cmd, Device::flex(), &flags).unwrap_err()
         };
+        assert!(run("train-sft", &["--save-every", "0"]).contains("positive"));
         let invalid = run("train-koraflash", &["--export-kora2-mode", "q3"]);
         assert!(invalid.contains("unsupported KORA2 mode"));
         assert!(run("train-koraflash", &["--sampler", "invalid"]).contains("greedy or sample"));
@@ -3188,14 +3469,14 @@ mod tests {
         let line = "\u{feff}{\"prompt\":\"a\",\"response\":\"b\"}\n";
         fs::write(&path, format!("{line}{line}")).unwrap();
         let tok = BpeTokenizer::mini_ascii();
-        let mut data = JsonLines::open(&path).unwrap();
+        let mut data = Dataset::open(std::slice::from_ref(&path)).unwrap();
         assert_eq!(
             conversation(&data.row().unwrap(), &tok).unwrap(),
             parse_sft_jsonl_line(line, &tok).unwrap()
         );
-        assert_eq!(data.offset, line.len() as u64);
+        assert_eq!(data.files[0].offset, line.len() as u64);
         assert!(data.row().is_err());
-        data.seek(0).unwrap();
+        data.files[0].seek(0).unwrap();
         assert!(data.row().is_ok());
         drop(data);
         let metrics = [StepMetric {
@@ -3610,12 +3891,13 @@ mod tests {
     #[test]
     fn online_features_and_replay_match_hybrid_loop2_and_loop3() {
         let dev = Device::flex();
-        for passes in [2usize, 3] {
+        for (passes, adaptive) in [(2usize, false), (3, false), (2, true), (3, true)] {
             dev.seed(4829);
             let cfg = KoraConfig::mini(ArchMode::Full)
                 .with_vstack(true)
                 .with_hybrid_deltanet(true)
-                .with_loop_passes(passes);
+                .with_loop_passes(passes)
+                .with_adaptive_loop(adaptive);
             let model = KoraModel::new(&cfg, &dev);
             let loads = KoraLoadStates::new(&cfg, &dev);
             let rope = RopeTable::new(&cfg);

@@ -27,6 +27,8 @@ use std::{
 
 const BASE_WD: f32 = 0.03;
 const SINK_GAMMA: f64 = 0.98;
+// Keep in sync with the device zclip kernel (bucket order is part of the ABI).
+const ZCLIP_CAPS: [f32; 4] = [0.85, 0.65, 0.90, 0.55];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScheduleKind {
@@ -50,8 +52,12 @@ fn cosine_remaining(x: f64) -> f64 {
 }
 
 impl KoraSchedule {
-    /// Pass a floor of 0.020 for D3 or 0.045 for J3. Step zero is the
-    /// pre-warmup boundary. Values beyond the horizon hold the last rate.
+    pub fn default_warmup(steps: usize) -> usize {
+        (((steps as f64) * 0.03).round().max(1.0) as usize).min(steps.saturating_sub(1).max(1))
+    }
+
+    /// Step zero is the pre-warmup boundary. Translate the legacy WSD default
+    /// passed by older trainers without changing custom floors or J3.
     pub fn new(
         kind: ScheduleKind,
         total_steps: usize,
@@ -67,7 +73,11 @@ impl KoraSchedule {
             total_steps,
             warmup_steps: warmup_steps.min(total_steps),
             peak_lr,
-            min_lr_ratio,
+            min_lr_ratio: if kind == ScheduleKind::Wsd && min_lr_ratio == 0.045 {
+                0.020
+            } else {
+                min_lr_ratio
+            },
             batch_tokens: 32_768,
         }
     }
@@ -107,6 +117,22 @@ impl KoraSchedule {
             floor + (1.0 - floor) * cosine_remaining(u)
         };
         self.peak_lr * factor
+    }
+
+    /// Cosine regularizer cooldown matching Burn `optim_kora.rs::at` (`remaining`).
+    pub fn remaining_at(&self, step: usize) -> f64 {
+        let start = self.stable_end();
+        let u = step.min(self.total_steps).saturating_sub(start) as f64
+            / (self.total_steps - start).max(1) as f64;
+        cosine_remaining(u)
+    }
+
+    pub fn base_anchor_at(&self, step: usize) -> f32 {
+        (0.01 + 0.07 * self.remaining_at(step)) as f32
+    }
+
+    pub fn drop_scale_at(&self, step: usize) -> f32 {
+        self.remaining_at(step) as f32
     }
 
     /// Burn leaves group WD constant. Its remaining-fraction cooldown applies
@@ -191,6 +217,7 @@ impl KoraSchedule {
 
 #[derive(Clone, Debug)]
 pub struct Optim510MConfig {
+    pub use_graph: bool,
     pub peak_lr: f64,
     pub weight_decay: f32,
     pub beta1: f32,
@@ -206,11 +233,10 @@ pub struct Optim510MConfig {
     pub router_bias_clip: f32,
 }
 
-impl Optim510MConfig {
-    /// All pretraining sizes share the Adam peak. The registry supplies the
-    /// full per-role multiplier (including the Muon aspect ratio) and decay.
-    pub fn default_for_config(_cfg: &KoraConfig) -> Self {
+impl Default for Optim510MConfig {
+    fn default() -> Self {
         Self {
+            use_graph: true,
             peak_lr: 4e-4,
             weight_decay: BASE_WD,
             beta1: 0.9,
@@ -225,6 +251,17 @@ impl Optim510MConfig {
             router_bias_gamma: 0.025,
             router_bias_clip: 6.0,
         }
+    }
+}
+
+impl Optim510MConfig {
+    /// The registry supplies the full per-role multiplier and decay.
+    pub fn default_for_config(_cfg: &KoraConfig) -> Self {
+        Self::default()
+    }
+
+    pub fn set_use_graph(&mut self, enabled: bool) {
+        self.use_graph = enabled;
     }
 
     fn validate(&self) -> Result<(), String> {
@@ -255,7 +292,8 @@ struct StepControl { double lr, taper; Rate common; float bias_rate; };
 static_assert(sizeof(StepControl)==48,"router step control ABI");
 extern "C" __global__ void moe_router_bias_update_kernel(
     float *bias, float *ema, float *counts, int experts,
-    const StepControl *ctrl, float clip) {
+    const StepControl *ctrl, float clip, const unsigned int *nonfinite_flag) {
+    if (nonfinite_flag && nonfinite_flag[0] != 0u) return;
     __shared__ float s[64];
     int e = threadIdx.x;
     float c = e < experts ? counts[e] : 0.f;
@@ -266,6 +304,7 @@ extern "C" __global__ void moe_router_bias_update_kernel(
         __syncthreads();
     }
     float total = s[0];
+    __syncthreads();
     if (e<experts) counts[e] = 0.f;
     if (total <= 0.f) return;
 
@@ -324,13 +363,26 @@ K mask_engram(const float *grad,const float *hits,float *masked,int n,int cols){
     int i=blockIdx.x*blockDim.x+threadIdx.x;
     if(i<n)masked[i]=hits[i/cols]>0.f?grad[i]:0.f;
 }
+// Publish all ZClip words together only after the checked reduction succeeds.
+K commit_zclip(unsigned *dst,const unsigned *src,const unsigned *flag){
+    if(!flag[0])dst[threadIdx.x]=src[threadIdx.x];
+}
+using BF=unsigned short;
+D BF bf(float x) {
+    unsigned v=__float_as_uint(x);
+    return (v&0x7fffffffu)>0x7f800000u ? 0x7fc0u : (v+0x7fffu+((v>>16)&1u))>>16;
+}
+K softcap_shadow(const float *w,BF *out,int n,const unsigned *flag){
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i<n && !flag[0])out[i]=bf(w[i]);
+}
 "#;
 
 #[repr(C)]
 struct StepControl {
     lr: f64,
     taper: f64,
-    common: AdamRate, // common.wd holds the step's decay scale.
+    common: AdamRate, // lr is the control LR, wd is the step's decay scale.
     bias_rate: f32,
 }
 
@@ -359,11 +411,6 @@ impl Recipe {
 
 // Only compiled when an option needs a variant absent from MoeCeOptimKernels.
 const VARIANTS: &str = r#"
-using BF=unsigned short;
-D BF bf(float x) {
-    unsigned v=__float_as_uint(x);
-    return (v&0x7fffffffu)>0x7f800000u ? 0x7fc0u : (v+0x7fffu+((v>>16)&1u))>>16;
-}
 D float fp(BF x){return __uint_as_float(unsigned(x)<<16);}
 D float reduce(float x){
     __shared__ float part[256];
@@ -421,7 +468,8 @@ K polar_add5(BF *x,const BF *y,const float *alpha,int size,int n){
 // The standard fused op fixes row beta at .95. Support overrides without
 // changing the public kernel module or introducing a master/shadow copy pass.
 K custom_rows(float *w,BF *shadow,const BF *x,float *ema,float *inv,
-                 int r,int c,float beta,const Rate *rate,float wd){
+                 int r,int c,float beta,const Rate *rate,float wd,const unsigned *flag){
+    if(flag[0])return;
     float lr=rate->lr;
     int t=threadIdx.x, base=blockIdx.x*r*c;
     float a=0,b=0;
@@ -485,7 +533,8 @@ K table_snr(Tab p){
         p.snr[i]=i==p.bos?1.f:v/(v+tau);
     }
 }
-K table_commit(Tab p,const float *u,int guarded){
+K table_commit(Tab p,const float *u,int guarded,const unsigned *flag){
+    if(flag[0])return;
     int col=blockIdx.x;
     float rate=*p.rate,center=0,relax=0;
     if(guarded && p.bos>=0){
@@ -676,9 +725,39 @@ impl Tile {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Softcap {
+    IdentityLogit,
+    MhcRows { rows: i32, cols: i32 },
+}
+
+impl Softcap {
+    fn for_adam(p: &ParamEntry) -> Result<Option<Self>, String> {
+        let mut parts = p.name.split('.');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some("depth"), Some(_), Some("identity_logit")) if parts.next().is_none() => {
+                Ok(Some(Self::IdentityLogit))
+            }
+            (Some("layers"), Some(_), Some("hc"))
+                if parts.next().is_some() && parts.eq(["proj", "weight"]) =>
+            {
+                let &[rows, cols] = p.shape.as_slice() else {
+                    return Err("Expected a matrix for mHC projection".into());
+                };
+                Ok(Some(Self::MhcRows {
+                    rows: rows as i32,
+                    cols: cols as i32,
+                }))
+            }
+            _ => Ok(None),
+        }
+    }
+}
+
 enum Update {
     Adam {
         rate: usize,
+        softcap: Option<Softcap>,
     },
     Muon {
         tiles: Vec<Tile>,
@@ -784,6 +863,7 @@ impl Plan {
                 extra = aligned(4 * n);
                 Update::Adam {
                     rate: self.rate(group, *mult, *wd)?,
+                    softcap: Softcap::for_adam(p)?,
                 }
             }
             ParamRole::NorMuon2D {
@@ -936,6 +1016,12 @@ impl Plan {
         } else {
             0
         })?;
+        let nonfinite_flag = take(size_of::<u32>())?;
+        let clip_work = take(if self.mask != 0 {
+            size_of::<ZClip4>()
+        } else {
+            0
+        })?;
         let scratch = take(self.scratch)?;
         let rates = take(self.recipes.len() * size_of::<AdamRate>())?;
         let recipes = take(self.recipes.len() * size_of::<Recipe>())?;
@@ -943,6 +1029,8 @@ impl Plan {
         Ok(Layout {
             step_ctrl,
             clip,
+            nonfinite_flag,
+            clip_work,
             scratch,
             rates,
             recipes,
@@ -954,6 +1042,8 @@ impl Plan {
 struct Layout {
     step_ctrl: usize,
     clip: usize,
+    nonfinite_flag: usize,
+    clip_work: usize,
     scratch: usize,
     rates: usize,
     recipes: usize,
@@ -968,12 +1058,14 @@ pub struct Optim510MHip {
     routers: Vec<MoeRouterBiasEntry>,
     mask: i32,
     hip: Arc<HipRuntime>,
-    ops: Arc<MoeCeOptimKernels>,
+    ops: MoeCeOptimKernels,
     blas: Arc<RocblasHandle>,
     stream: *mut c_void,
     arena: GpuArena,
     base: *mut u8,
     clip: *mut ZClip4,
+    nonfinite_flag: *mut u32,
+    clip_work: *mut ZClip4,
     scratch: *mut u8,
     rates: *mut AdamRate,
     recipes: *const Recipe,
@@ -982,6 +1074,8 @@ pub struct Optim510MHip {
     write_step_ctrl: HipFunction,
     set_rates: HipFunction,
     mask_engram: HipFunction,
+    commit_zclip: HipFunction,
+    softcap_shadow: HipFunction,
     variants: Option<Variants>,
     _helpers: HipModule,
     router: HipFunction,
@@ -999,29 +1093,101 @@ fn fnv1a_u64(acc: &mut u64, bytes: &[u8]) {
 }
 
 fn compute_state_signature(
+    cfg: &KoraConfig,
+    opt: &Optim510MConfig,
     params: &[ParamEntry],
     mask: i32,
     routers: &[MoeRouterBiasEntry],
     persistent_bytes: usize,
 ) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
+    // Execution mode and allocation addresses do not affect checkpoint math.
+    fnv1a_u64(&mut h, b"kora-optim-v2-ema-softcaps");
+    fnv1a_u64(&mut h, &opt.peak_lr.to_le_bytes());
+    fnv1a_u64(&mut h, &SINK_GAMMA.to_le_bytes());
+    for x in [
+        opt.weight_decay,
+        opt.beta1,
+        opt.beta2,
+        opt.eps,
+        opt.muon_beta,
+        opt.muon_row_beta,
+        opt.router_bias_gamma,
+        opt.router_bias_clip,
+    ]
+    .into_iter()
+    .chain(ZCLIP_CAPS)
+    {
+        fnv1a_u64(&mut h, &x.to_le_bytes());
+    }
+    fnv1a_u64(
+        &mut h,
+        &[
+            opt.polar_express as u8,
+            opt.enable_zclip4 as u8,
+            opt.enable_d1_sinkhorn as u8,
+            opt.enable_e4_hashguard as u8,
+        ],
+    );
     fnv1a_u64(&mut h, &(params.len() as u64).to_le_bytes());
     fnv1a_u64(&mut h, &mask.to_le_bytes());
     fnv1a_u64(&mut h, &(routers.len() as u64).to_le_bytes());
     fnv1a_u64(&mut h, &(persistent_bytes as u64).to_le_bytes());
+    for router in routers {
+        fnv1a_u64(&mut h, &(router.layer_idx as u64).to_le_bytes());
+        fnv1a_u64(&mut h, &(router.experts as u64).to_le_bytes());
+    }
     for p in params {
+        fnv1a_u64(&mut h, &(p.name.len() as u64).to_le_bytes());
         fnv1a_u64(&mut h, p.name.as_bytes());
         fnv1a_u64(&mut h, &(p.numel as u64).to_le_bytes());
+        fnv1a_u64(&mut h, &(p.shape.len() as u64).to_le_bytes());
         for &d in &p.shape {
             fnv1a_u64(&mut h, &(d as u64).to_le_bytes());
         }
-        let role_tag: u8 = match p.role {
-            ParamRole::NorMuon2D { .. } => 1,
-            ParamRole::NorMuon3D { .. } => 2,
-            ParamRole::Sinkhorn { .. } => 3,
-            ParamRole::AdamW { .. } => 4,
+        fnv1a_u64(&mut h, &[p.zclip_bucket.map_or(u8::MAX, |b| b as u8)]);
+        // Matrix dimensions are already validated against the shape by Plan.
+        let (mult, wd) = match &p.role {
+            ParamRole::NorMuon2D {
+                split, mult, wd, ..
+            } => {
+                fnv1a_u64(&mut h, &[1]);
+                fnv1a_u64(&mut h, &(split.len() as u64).to_le_bytes());
+                for &(copies, rows, cols) in split {
+                    for dim in [copies, rows, cols] {
+                        fnv1a_u64(&mut h, &(dim as u64).to_le_bytes());
+                    }
+                }
+                (mult, wd)
+            }
+            ParamRole::NorMuon3D { mult, wd, .. } => {
+                fnv1a_u64(&mut h, &[2]);
+                (mult, wd)
+            }
+            ParamRole::Sinkhorn {
+                is_vocab,
+                mult,
+                e4_wd,
+            } => {
+                fnv1a_u64(&mut h, &[3, *is_vocab as u8]);
+                if *is_vocab {
+                    let bos = p.bos_row.unwrap_or(cfg.bos_id as usize);
+                    fnv1a_u64(&mut h, &(bos as u64).to_le_bytes());
+                } else {
+                    fnv1a_u64(&mut h, &(p.engram_slices as u64).to_le_bytes());
+                    fnv1a_u64(&mut h, &[p.engram_hits_ptr.is_null() as u8]);
+                }
+                (mult, e4_wd)
+            }
+            ParamRole::AdamW { group, mult, wd } => {
+                fnv1a_u64(&mut h, &[4]);
+                fnv1a_u64(&mut h, &(group.len() as u64).to_le_bytes());
+                fnv1a_u64(&mut h, group.as_bytes());
+                (mult, wd)
+            }
         };
-        fnv1a_u64(&mut h, &[role_tag]);
+        fnv1a_u64(&mut h, &mult.to_le_bytes());
+        fnv1a_u64(&mut h, &wd.to_le_bytes());
     }
     h
 }
@@ -1069,6 +1235,8 @@ impl Optim510MHip {
         let write_step_ctrl = helpers.function("write_step_ctrl")?;
         let set_rates = helpers.function("set_rates")?;
         let mask_engram = helpers.function("mask_engram")?;
+        let commit_zclip = helpers.function("commit_zclip")?;
+        let softcap_shadow = helpers.function("softcap_shadow")?;
         let variants = if plan.variants {
             Some(Variants::new(&helpers)?)
         } else {
@@ -1078,6 +1246,10 @@ impl Optim510MHip {
         blas.set_pointer_mode(RocblasPointerMode::Host)?;
         let mut arena = GpuArena::new(&hip, layout.bytes)?;
         let base = arena.alloc_bytes(layout.bytes)?.ptr.cast::<u8>();
+        let nonfinite_flag = base.wrapping_add(layout.nonfinite_flag).cast::<u32>();
+        // The private view shares compiled kernels and guards every optimizer commit.
+        // Its flag remains allocated for the lifetime of the graph and this view.
+        let ops = unsafe { ops.with_update_nonfinite_flag(nonfinite_flag) };
         let recipes = base.wrapping_add(layout.recipes).cast::<Recipe>();
         // Copy immutable group metadata once. Only persistent state and clip
         // history need clearing. Scratch and rates are overwritten before use.
@@ -1091,8 +1263,14 @@ impl Optim510MHip {
             hip.memset_async_raw(base.cast(), 0, layout.scratch, stream.raw())?;
         }
         let persistent_bytes = plan.persistent;
-        let state_signature =
-            compute_state_signature(params, plan.mask, moe_biases, persistent_bytes);
+        let state_signature = compute_state_signature(
+            cfg,
+            &opt_cfg,
+            params,
+            plan.mask,
+            moe_biases,
+            persistent_bytes,
+        );
         let optimizer = Self {
             opt_graph: None,
             opt: opt_cfg,
@@ -1106,6 +1284,8 @@ impl Optim510MHip {
             arena,
             base,
             clip: base.wrapping_add(layout.clip).cast(),
+            nonfinite_flag,
+            clip_work: base.wrapping_add(layout.clip_work).cast(),
             scratch: base.wrapping_add(layout.scratch),
             rates: base.wrapping_add(layout.rates).cast(),
             recipes,
@@ -1114,6 +1294,8 @@ impl Optim510MHip {
             write_step_ctrl,
             set_rates,
             mask_engram,
+            commit_zclip,
+            softcap_shadow,
             variants,
             _helpers: helpers,
             router,
@@ -1123,6 +1305,8 @@ impl Optim510MHip {
             completed: 0,
         };
         optimizer.tune_polar_gemms(stream)?;
+        // Stream-free telemetry and checkpoint readers may run before step one.
+        stream.synchronize()?;
         Ok(optimizer)
     }
 
@@ -1195,6 +1379,60 @@ impl Optim510MHip {
         self.completed
     }
 
+    pub fn set_use_graph(&mut self, enabled: bool) {
+        self.opt.set_use_graph(enabled);
+        if !enabled {
+            self.opt_graph = None;
+        }
+    }
+
+    pub fn last_step_nonfinite(&self, stream: &HipStream) -> Result<bool, String> {
+        if stream.raw() != self.stream {
+            return Err("Optimizer stream changed".into());
+        }
+        stream.synchronize()?;
+        let mut flag = 0u32;
+        // SAFETY: the arena owns this word and the bound stream is idle.
+        unsafe {
+            self.hip.memcpy_raw(
+                std::ptr::from_mut(&mut flag).cast(),
+                self.nonfinite_flag.cast(),
+                size_of::<u32>(),
+                HipMemcpyKind::DeviceToHost,
+            )?;
+        }
+        Ok(flag != 0)
+    }
+
+    /// The device ABI stores the cumulative fire counts as FP32 values.
+    pub fn read_zclip_fires(&self) -> Result<[u32; 4], String> {
+        if self.mask == 0 {
+            return Ok([0; 4]);
+        }
+        let mut fires = [0.0f32; 4];
+        // SAFETY: construction, restore and step all finish their state writes
+        // before returning. ZClip4 is repr(C) and fires is four contiguous words.
+        unsafe {
+            self.hip.memcpy_raw(
+                fires.as_mut_ptr().cast(),
+                self.clip
+                    .byte_add(std::mem::offset_of!(ZClip4, fires))
+                    .cast(),
+                size_of::<[f32; 4]>(),
+                HipMemcpyKind::DeviceToHost,
+            )?;
+        }
+        Ok(fires.map(|v| v as u32))
+    }
+
+    pub fn save_state_atomic_sha256(&self, path: &Path) -> Result<String, String> {
+        self.state_kbin()?.write_atomic_and_sha256(path)
+    }
+
+    pub fn save_state(&self, path: &Path) -> Result<(), String> {
+        self.state_kbin()?.save(path)
+    }
+
     /// Save full GPU optimizer state (moments, row EMAs, ZClip-4 history, and step counter)
     /// into a self-verifying `KBIN0001` archive for bit-exact `--resume`.
     pub fn save_state_kbin(&self, stream: &HipStream) -> Result<KbinFile, String> {
@@ -1202,6 +1440,10 @@ impl Optim510MHip {
             return Err("Optimizer stream changed".into());
         }
         stream.synchronize()?;
+        self.state_kbin()
+    }
+
+    fn state_kbin(&self) -> Result<KbinFile, String> {
         let mut kbin = KbinFile::new();
         let sig_lo = self.state_signature as u32 as i32;
         let sig_hi = (self.state_signature >> 32) as u32 as i32;
@@ -1335,13 +1577,21 @@ impl Optim510MHip {
                 )?;
             }
         }
+        unsafe {
+            self.hip.memset_async_raw(
+                self.nonfinite_flag.cast(),
+                0,
+                size_of::<u32>(),
+                stream.raw(),
+            )?;
+        }
         self.completed = completed_i32 as usize;
         self.opt_graph = None;
         stream.synchronize()?;
         Ok(self.completed)
     }
 
-    /// Enqueue a complete update using the configured `router_bias_gamma`.
+    /// Apply a complete update using the configured `router_bias_gamma`.
     pub fn step(
         &mut self,
         step_idx: usize,
@@ -1354,7 +1604,7 @@ impl Optim510MHip {
         self.step_with_bias_rate(step_idx, lr, wd_mult, taper, bias_rate, stream)
     }
 
-    /// Enqueue a complete update with an explicit per-step MoE router bias rate.
+    /// Legacy callers cannot handle a skipped step, so report it as an error.
     /// The caller must provide accumulated FP32 gradients and reset them before the next window.
     pub fn step_with_bias_rate(
         &mut self,
@@ -1365,6 +1615,26 @@ impl Optim510MHip {
         bias_rate: f32,
         stream: &HipStream,
     ) -> Result<(), String> {
+        if self.step_with_bias_rate_checked(step_idx, lr, wd_mult, taper, bias_rate, stream)? {
+            Ok(())
+        } else {
+            Err(format!(
+                "Optimizer step {step_idx} skipped due to nonfinite gradients"
+            ))
+        }
+    }
+
+    /// Return false on a rejected gradient window. Retry the same one-based
+    /// index after replacing gradients and resetting accumulated router counts.
+    pub fn step_with_bias_rate_checked(
+        &mut self,
+        step_idx: usize,
+        lr: f64,
+        wd_mult: f64,
+        taper: f64,
+        bias_rate: f32,
+        stream: &HipStream,
+    ) -> Result<bool, String> {
         if stream.raw() != self.stream {
             return Err("Optimizer stream changed".into());
         }
@@ -1376,17 +1646,11 @@ impl Optim510MHip {
         }
         let wd_scale = self.enqueue_control(step_idx, lr, wd_mult, taper, bias_rate, stream)?;
         let key = wd_scale.to_bits();
-        if self.opt_graph.is_none() {
-            // Warm up every kernel and rocBLAS solution once (both cold start
-            // and resumed start), then capture into a single hipGraphExec_t.
+        let use_graph = self.opt.use_graph && (!self.groups.is_empty() || !self.routers.is_empty());
+        if !use_graph || self.opt_graph.is_none() {
+            // Warm up kernels and rocBLAS once before the first capture.
             self.step_body(wd_scale, stream)?;
-            self.completed = step_idx;
-            if !self.groups.is_empty() || !self.routers.is_empty() {
-                self.opt_graph = Some((key, self.capture_step(wd_scale, stream)?));
-            }
-            return Ok(());
-        }
-        if let Some((old_key, graph)) = &self.opt_graph {
+        } else if let Some((old_key, graph)) = &self.opt_graph {
             if *old_key == key {
                 graph.launch(stream)?;
             } else {
@@ -1395,11 +1659,15 @@ impl Optim510MHip {
                 graph.launch(stream)?;
                 self.opt_graph = Some((key, graph));
             }
-        } else {
-            self.step_body(wd_scale, stream)?;
+        }
+        if self.last_step_nonfinite(stream)? {
+            return Ok(false);
         }
         self.completed = step_idx;
-        Ok(())
+        if use_graph && self.opt_graph.is_none() {
+            self.opt_graph = Some((key, self.capture_step(wd_scale, stream)?));
+        }
+        Ok(true)
     }
 
     fn enqueue_control(
@@ -1425,7 +1693,7 @@ impl Optim510MHip {
             return Err("Invalid step rates or control taper".into());
         }
         let common = AdamRate {
-            lr: 0.0,
+            lr: (lr * (8.0 + taper * (1.5 - 8.0))) as f32,
             wd: wd_scale,
             b1: opt.beta1,
             b2: opt.beta2,
@@ -1466,9 +1734,28 @@ impl Optim510MHip {
         // SAFETY: the plan checked every shape, split and optional pointer.
         // Work sharing scratch is serialized on the arena's original stream.
         unsafe {
+            self.hip.memset_async_raw(
+                self.nonfinite_flag.cast(),
+                0,
+                size_of::<u32>(),
+                stream.raw(),
+            )?;
+            // Scan raw inputs before masking Engram rows or updating any history.
+            // This also covers both unbucketed NorMuon roles and disabled ZClip.
+            for g in &self.groups {
+                self.ops
+                    .check_grad_finite_u32(stream, g.grad, g.n, self.nonfinite_flag)?;
+            }
             if self.mask != 0 {
+                self.hip.memcpy_async_raw(
+                    self.clip_work.cast(),
+                    self.clip.cast(),
+                    size_of::<ZClip4>(),
+                    HipMemcpyKind::DeviceToDevice,
+                    stream.raw(),
+                )?;
                 let sq = self
-                    .clip
+                    .clip_work
                     .byte_add(std::mem::offset_of!(ZClip4, sq))
                     .cast::<f32>();
                 self.hip
@@ -1485,8 +1772,21 @@ impl Optim510MHip {
                         )?;
                     }
                 }
-                self.ops
-                    .zclip4_compute_scales(stream, self.clip, self.mask)?;
+                self.ops.zclip4_update_checked(
+                    stream,
+                    self.clip_work,
+                    self.mask,
+                    self.nonfinite_flag,
+                )?;
+                launch!(
+                    self.commit_zclip,
+                    stream,
+                    1,
+                    (size_of::<ZClip4>() / size_of::<u32>()) as u32,
+                    self.clip,
+                    self.clip_work,
+                    self.nonfinite_flag
+                )?;
             }
             if self.rate_count != 0 {
                 launch!(
@@ -1514,14 +1814,18 @@ impl Optim510MHip {
                 let mom = self.base.add(g.state).cast::<f32>();
                 let aux = mom.byte_add(aligned(4 * g.n as usize));
                 match &g.update {
-                    Update::Adam { rate } => {
+                    Update::Adam { rate, softcap } => {
                         self.ops.adamw_bf16_sync(
                             stream,
                             g.w,
                             g.grad,
                             mom,
                             aux,
-                            g.shadow,
+                            if softcap.is_some() {
+                                null_mut()
+                            } else {
+                                g.shadow
+                            },
                             scale,
                             bucket,
                             g.n,
@@ -1529,6 +1833,29 @@ impl Optim510MHip {
                             self.rates.add(*rate),
                             null(),
                         )?;
+                        if let Some(cap) = softcap {
+                            let control_lr = std::ptr::addr_of!((*self.step_ctrl).common.lr);
+                            match *cap {
+                                Softcap::IdentityLogit => self
+                                    .ops
+                                    .identity_logit_softcap(stream, g.w, control_lr, g.n)?,
+                                Softcap::MhcRows { rows, cols } => self
+                                    .ops
+                                    .mhc_rownorm_softcap(stream, g.w, control_lr, rows, cols)?,
+                            }
+                            if !g.shadow.is_null() {
+                                launch!(
+                                    self.softcap_shadow,
+                                    stream,
+                                    (g.n as u32).div_ceil(256),
+                                    256,
+                                    g.w,
+                                    g.shadow,
+                                    g.n,
+                                    self.nonfinite_flag
+                                )?;
+                            }
+                        }
                     }
                     Update::Muon { tiles, wd } => {
                         for &tile in tiles {
@@ -1548,7 +1875,7 @@ impl Optim510MHip {
                             };
                             let ema = aux.add(row_offset);
                             let (_, u, p) = tile.workspace(self.scratch);
-                            self.ops.nesterov_lookahead_f32(
+                            self.ops.nesterov_momentum(
                                 stream,
                                 mom.add(offset),
                                 g.grad.add(offset),
@@ -1560,7 +1887,7 @@ impl Optim510MHip {
                                 r,
                                 c,
                                 opt.muon_beta,
-                                false,
+                                true,
                                 false,
                                 1.0,
                                 null(),
@@ -1604,7 +1931,8 @@ impl Optim510MHip {
                                     c,
                                     opt.muon_row_beta,
                                     self.rates.add(rate),
-                                    decay
+                                    decay,
+                                    self.nonfinite_flag
                                 )?;
                             }
                         }
@@ -1675,7 +2003,8 @@ impl Optim510MHip {
                     b.counts_ptr,
                     b.experts as i32,
                     self.step_ctrl,
-                    opt.router_bias_clip
+                    opt.router_bias_clip,
+                    self.nonfinite_flag
                 )?;
             }
         }
@@ -1727,7 +2056,16 @@ impl Optim510MHip {
             )?;
             self.ops
                 .balance_direction_2d(s, SinkhornTable { g: u, ..p }, out)?;
-            launch!(v.commit, s, p.cols, 256, p, out, guarded as i32)
+            launch!(
+                v.commit,
+                s,
+                p.cols,
+                256,
+                p,
+                out,
+                guarded as i32,
+                self.nonfinite_flag
+            )
         }
     }
 }
@@ -1860,10 +2198,30 @@ fn verification_params() -> Vec<ParamEntry> {
             },
             Some(HcRoute),
         ),
+        entry(
+            "depth.1.identity_logit",
+            &[],
+            AdamW {
+                group: "control",
+                mult: 8.0,
+                wd: 0.0,
+            },
+            Some(HcRoute),
+        ),
+        entry(
+            "layers.0.hc.1.proj.weight",
+            &[4, 64],
+            AdamW {
+                group: "matrix",
+                mult: 1.0,
+                wd: BASE_WD,
+            },
+            Some(HcRoute),
+        ),
     ]
 }
 
-/// Explicit live verification. All readbacks and waits are outside step().
+/// Explicit live verification, including rejected windows and eager replay.
 #[allow(clippy::arc_with_non_send_sync)]
 pub fn verify_optim_gpu(
     hip: &Arc<HipRuntime>,
@@ -1909,6 +2267,15 @@ pub fn verify_optim_gpu(
         } else if matches!(p.role, ParamRole::AdamW { .. }) {
             // Make the first Adam coordinate sensitive to both clipping and eps.
             g[0] = 1e-7;
+            match Softcap::for_adam(p)? {
+                Some(Softcap::IdentityLogit) => initial[0] = 4.0,
+                Some(Softcap::MhcRows { cols, .. }) => {
+                    // A uniform positive row has an analytically known shrink.
+                    initial[..cols as usize].fill(1.0);
+                    g[..cols as usize].fill(1e-7);
+                }
+                None => {}
+            }
         }
         master.copy_from_host(&initial)?;
         grad.copy_from_host(&g)?;
@@ -1994,10 +2361,32 @@ pub fn verify_optim_gpu(
                 HipMemcpyKind::DeviceToHost,
             )?;
         }
-        if clip.steps != [step as i32; 4] || !clip.scale.iter().all(|&x| x > 0.0 && x < 1.0) {
+        if clip.steps != [step as i32; 4]
+            || optimizer.read_zclip_fires()? != [step as u32; 4]
+            || !clip.scale.iter().all(|&x| x > 0.0 && x < 1.0)
+        {
             return Err(format!("ZClip-4 failed at step {step}: {:?}", clip.scale));
         }
-        for (p, (master, shadow, _grad, prev)) in params.iter().zip(&mut storage) {
+        for ((p, (master, shadow, grad, prev)), group) in
+            params.iter().zip(&mut storage).zip(&optimizer.groups)
+        {
+            if step == 1 && matches!(group.update, Update::Muon { .. }) {
+                let mut gradients = vec![0.0f32; p.numel];
+                let mut momentum = vec![0.0f32; p.numel];
+                grad.copy_to_host(&mut gradients)?;
+                // SAFETY: the synchronized group's first state array is its FP32 momentum.
+                unsafe {
+                    hip.memcpy_raw(
+                        momentum.as_mut_ptr().cast(),
+                        optimizer.base.add(group.state).cast(),
+                        p.numel * size_of::<f32>(),
+                        HipMemcpyKind::DeviceToHost,
+                    )?;
+                }
+                if momentum.iter().zip(gradients).any(|(&m, g)| m != 0.05 * g) {
+                    return Err(format!("{}: incorrect first NorMuon EMA", p.name));
+                }
+            }
             let mut next = vec![0.0f32; p.numel];
             let mut bits = vec![0u16; p.numel];
             master.copy_to_host(&mut next)?;
@@ -2030,14 +2419,25 @@ pub fn verify_optim_gpu(
                 // A constant gradient in the hard-cap warmup has corrected
                 // moments g and g^2 at all three steps.
                 let scaled = 1e-7 * clip.scale[p.zclip_bucket.unwrap() as usize];
-                let mult = if group == "canon" {
-                    [10.0, 6.25, 2.5][step - 1]
-                } else {
-                    mult
+                let control = [8.0, 4.75, 1.5][step - 1];
+                let control_lr = (opt.peak_lr * control) as f32;
+                let mult = match group {
+                    "canon" => [10.0, 6.25, 2.5][step - 1],
+                    "control" => control,
+                    _ => mult,
                 };
                 let rate = (opt.peak_lr * mult) as f32;
-                let expected = prev[0] * (1.0 - rate * wd) - rate * scaled / (scaled + opt.eps);
-                if (next[0] - expected).abs() > 5e-8 {
+                let mut expected = prev[0] * (1.0 - rate * wd) - rate * scaled / (scaled + opt.eps);
+                match Softcap::for_adam(p)? {
+                    Some(Softcap::IdentityLogit) => {
+                        expected -= (expected - 2.5) * (0.004 * control_lr)
+                    }
+                    Some(Softcap::MhcRows { cols, .. }) => {
+                        expected -= (expected - 0.5 / (cols as f32).sqrt()) * (0.005 * control_lr)
+                    }
+                    None => {}
+                }
+                if (next[0] - expected).abs() > 5e-8 + f32::EPSILON * expected.abs() {
                     return Err(format!(
                         "{}: AdamW rate or moment mismatch at step {step}",
                         p.name
@@ -2079,7 +2479,7 @@ pub fn verify_optim_gpu(
         (
             "moments and ZClip",
             optimizer.base.cast::<c_void>(),
-            optimizer.scratch.addr() - optimizer.base.addr(),
+            optimizer.nonfinite_flag.addr() - optimizer.base.addr(),
         ),
         (
             "rates",
@@ -2141,7 +2541,33 @@ pub fn verify_optim_gpu(
             }
         }
     }
-    // Verify save_state_kbin -> fresh Optim510MHip::load_state_kbin -> bit-exact resumed step 7!
+    // Poison each role separately, including a masked E4 row and both NorMuon
+    // shapes. The next valid window must reuse step 7 and clear the sticky flag.
+    counts.copy_from_host(&[1.0, 5.0, 4.0, 2.0])?;
+    let before_skip = snapshot()?;
+    for (i, (p, (_, _, grad, _))) in params.iter().zip(&mut storage).enumerate() {
+        let mut values = vec![0.0f32; p.numel];
+        grad.copy_to_host(&mut values)?;
+        let clean = values[0];
+        values[0] = if i % 2 == 0 { f32::NAN } else { f32::INFINITY };
+        grad.copy_from_host(&values)?;
+        let applied =
+            optimizer.step_with_bias_rate_checked(7, opt.peak_lr, 0.5, 0.75, 0.012, stream)?;
+        values[0] = clean;
+        grad.copy_from_host(&values)?;
+        if applied || optimizer.step_count() != 6 || !optimizer.last_step_nonfinite(stream)? {
+            return Err(format!("{}: nonfinite gradient accepted", p.name));
+        }
+        for ((name, _, _), (before, after)) in
+            regions.iter().zip(before_skip.iter().zip(snapshot()?))
+        {
+            if *name != "rates" && *before != after {
+                return Err(format!("{}: rejected step modified {name}", p.name));
+            }
+        }
+    }
+
+    // Compare a graph step with a fresh optimizer restored in eager mode.
     let saved_opt = optimizer.save_state_kbin(stream)?;
     counts.copy_from_host(&[1.0, 5.0, 4.0, 2.0])?;
     let before_resume = snapshot()?;
@@ -2156,7 +2582,10 @@ pub fn verify_optim_gpu(
     }
     let mut resumed_opt = Optim510MHip::new(
         &cfg,
-        opt.clone(),
+        Optim510MConfig {
+            use_graph: false,
+            ..opt.clone()
+        },
         &params,
         &[router],
         hip.clone(),
@@ -2172,11 +2601,16 @@ pub fn verify_optim_gpu(
         return Err(format!("Expected restored step 6, got {restored_step}"));
     }
     resumed_opt.step_with_bias_rate(7, opt.peak_lr * 0.5, 1.0, 0.75, 0.012, stream)?;
-    stream.synchronize()?;
+    if resumed_opt.opt_graph.is_some()
+        || resumed_opt.step_count() != 7
+        || optimizer.step_count() != 7
+    {
+        return Err("Eager optimizer captured a graph or lost the step count".into());
+    }
     let mut resumed_snap = snapshot()?;
     // Refresh optimizer state region from resumed_opt's own arena to compare weights/bias/ema/counts.
     resumed_snap[0] = {
-        let len = resumed_opt.scratch.addr() - resumed_opt.base.addr();
+        let len = resumed_opt.nonfinite_flag.addr() - resumed_opt.base.addr();
         let mut bytes = vec![0u8; len];
         unsafe {
             hip.memcpy_raw(
@@ -2202,7 +2636,7 @@ pub fn verify_optim_gpu(
         }
     }
     Ok(format!(
-        "{arch}: {} steps, bit-exact graph + resume replay, E5, MoE commit_load_1d, D1, E4, AdamW, ZClip-4, BF16 passed ({} state bytes)",
+        "{arch}: {} steps, bit-exact graph/eager resume, nonfinite skip, E5, MoE commit_load_1d, D1, E4, AdamW softcaps, ZClip-4, BF16 passed ({} state bytes)",
         optimizer.step_count(),
         optimizer.state_vram_bytes()
     ))
@@ -2215,6 +2649,32 @@ mod tests {
 
     fn close(x: f64, y: f64) {
         assert!((x - y).abs() < 1e-14, "{x} vs {y}");
+    }
+
+    #[test]
+    fn wsd_defaults_and_cosine_regularizer_cooldown() {
+        for (steps, expected) in [(0, 1), (1, 1), (2, 1), (50, 2), (150, 5), (1000, 30)] {
+            assert_eq!(KoraSchedule::default_warmup(steps), expected);
+        }
+        let s = KoraSchedule::new(Wsd, 1000, 30, 1.0, 0.045);
+        close(s.lr_at(1000), 0.020);
+        close(KoraSchedule::new(Wsd, 1000, 30, 1.0, 0.1).lr_at(1000), 0.1);
+        for (step, remaining) in [
+            (0, 1.0),
+            (15, 1.0),
+            (30, 1.0),
+            (850, 1.0),
+            (880, cosine_remaining(0.2)),
+            (925, 0.5),
+            (970, cosine_remaining(0.8)),
+            (1000, 0.0),
+            (usize::MAX, 0.0),
+        ] {
+            close(s.remaining_at(step), remaining);
+            assert_eq!(s.drop_scale_at(step), remaining as f32);
+            assert_eq!(s.base_anchor_at(step), (0.01 + 0.07 * remaining) as f32);
+        }
+        close(KoraSchedule::new(Wsd, 1, 1, 1.0, 0.02).remaining_at(1), 1.0);
     }
 
     #[test]
@@ -2302,6 +2762,7 @@ mod tests {
         ] {
             let o = Optim510MConfig::default_for_config(&cfg);
             o.validate().unwrap();
+            assert!(o.use_graph && Optim510MConfig::default().use_graph);
             assert_eq!(o.peak_lr, 4e-4);
             assert_eq!(
                 (o.weight_decay, o.beta1, o.beta2, o.eps),
@@ -2360,6 +2821,94 @@ mod tests {
     }
 
     #[test]
+    fn state_signature_tracks_math_and_assignments_but_not_graph_or_addresses() {
+        let cfg = KoraConfig::mini(KoraArch::Full);
+        let opt = Optim510MConfig::default();
+        let params = entries();
+        let signature = |o: &Optim510MConfig, ps: &[ParamEntry]| {
+            let plan = Plan::build(&cfg, o, ps).unwrap();
+            compute_state_signature(&cfg, o, ps, plan.mask, &[], plan.persistent)
+        };
+        let base = signature(&opt, &params);
+        let mut eager = opt.clone();
+        eager.set_use_graph(false);
+        assert!(!eager.use_graph);
+        let mut moved = params.clone();
+        moved[0].grad_ptr = std::ptr::without_provenance_mut(0x5000000);
+        assert_eq!(base, signature(&eager, &moved));
+        for changed in [
+            Optim510MConfig {
+                peak_lr: 0.001,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                weight_decay: 0.02,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                polar_express: false,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                beta2: 0.98,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                muon_beta: 0.9,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                enable_d1_sinkhorn: false,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                enable_e4_hashguard: false,
+                ..opt.clone()
+            },
+            Optim510MConfig {
+                router_bias_clip: 4.0,
+                ..opt.clone()
+            },
+        ] {
+            assert_ne!(base, signature(&changed, &params));
+        }
+        let mut changed = params.clone();
+        changed[5].zclip_bucket = Some(ZClipBucket::PtrVec);
+        assert_ne!(base, signature(&opt, &changed));
+        let mut changed = params.clone();
+        if let ParamRole::AdamW { group, .. } = &mut changed[4].role {
+            *group = "control";
+        }
+        assert_ne!(base, signature(&opt, &changed));
+        let mut changed = params.clone();
+        if let ParamRole::NorMuon2D { split, .. } = &mut changed[0].role {
+            split.reverse();
+        }
+        assert_ne!(base, signature(&opt, &changed));
+        let mut changed = params.clone();
+        changed[2].bos_row = Some(3);
+        assert_ne!(base, signature(&opt, &changed));
+    }
+
+    #[test]
+    fn softcaps_match_only_the_intended_adam_entries() {
+        let mut p = entries();
+        assert_eq!(Softcap::for_adam(&p[4]).unwrap(), None);
+        assert_eq!(
+            Softcap::for_adam(&p[6]).unwrap(),
+            Some(Softcap::IdentityLogit)
+        );
+        assert_eq!(
+            Softcap::for_adam(&p[7]).unwrap(),
+            Some(Softcap::MhcRows { rows: 4, cols: 64 })
+        );
+        p[7].shape = vec![256];
+        assert!(Softcap::for_adam(&p[7]).is_err());
+        p[7].name = "layers.0.hc.1.proj.bias".into();
+        assert_eq!(Softcap::for_adam(&p[7]).unwrap(), None);
+    }
+
+    #[test]
     fn single_workspace_e5_offsets_and_rates() {
         let cfg = KoraConfig::mini(KoraArch::Full);
         let opt = Optim510MConfig::default_for_config(&cfg);
@@ -2385,8 +2934,10 @@ mod tests {
             p.scratch,
             8 * 4 * 96 * 64 + 4 * 4 * 64 * 64 + 256 + 4 * 4 * 96
         );
-        assert_eq!(layout.scratch, p.persistent + 256);
-        assert_eq!(layout.step_ctrl, p.persistent + p.scratch + 3 * 256);
+        assert_eq!(layout.nonfinite_flag, p.persistent + 256);
+        assert_eq!(layout.clip_work, layout.nonfinite_flag + 256);
+        assert_eq!(layout.scratch, layout.clip_work + 256);
+        assert_eq!(layout.step_ctrl, layout.scratch + p.scratch + 2 * 256);
         assert_eq!(layout.bytes, layout.step_ctrl + 256);
         assert_eq!(size_of::<StepControl>(), 48);
         assert_eq!(std::mem::offset_of!(StepControl, common), 16);
@@ -2496,7 +3047,8 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(p.layout().unwrap().scratch, p.persistent);
+        assert_eq!(p.layout().unwrap().nonfinite_flag, p.persistent);
+        assert_eq!(p.layout().unwrap().scratch, p.persistent + 256);
         let t = Plan::build(&cfg, &opt, &params[2..3]).unwrap();
         assert_eq!(t.scratch, 2 * 4 * 128 * 64 + 2 * 4 * 128 + 4 * 64);
     }

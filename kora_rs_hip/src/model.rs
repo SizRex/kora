@@ -686,6 +686,7 @@ struct IO {
     valid: P,
     scale: P,
     metrics: P,
+    reg_ctrl: P,
     rng: P,
     keep: P,
     keep_ptr: P,
@@ -735,6 +736,7 @@ impl GemmShape {
 struct Builder<'a> {
     c: &'a KoraConfig,
     rt: ModelRuntimeConfig,
+    direct_bf16_to_f32: bool,
     r: &'a Registry,
     io: IO,
     m: usize,
@@ -854,16 +856,18 @@ impl Builder<'_> {
         add: bool,
     ) {
         let ty = if bf { Type::Bf16 } else { Type::F32 };
-        // Never ask rocBLAS for the slow BF16-input / FP32-output kernels.
-        // Reuse a single temporary across consecutive dX and dW operations.
+        // cuBLAS accumulates directly into FP32. Keep the faster BF16
+        // scratch + conversion path on rocBLAS, including its rounding.
         let mark = self.tmp.used;
-        let convert = bf && !out_bf;
+        let direct = bf && !out_bf && self.direct_bf16_to_f32;
+        let convert = bf && !out_bf && !direct;
+        let out_ty = if direct { Type::F32 } else { ty };
         let dst = if convert {
             self.tmp.data(m * n, true)
         } else {
             y
         };
-        if bf {
+        if bf && !direct {
             self.gemms.insert(GemmShape {
                 batches: None,
                 m,
@@ -876,7 +880,8 @@ impl Builder<'_> {
         let beta = f32::from(add && !convert);
         self.emit_tagged("rocblas_gemm", move |dev, _| unsafe {
             dev.blas.gemm_row_major_ex(
-                m as i32, n as i32, k as i32, ta, tb, 1., x, ty, w, ty, beta, dst, ty, dst, ty,
+                m as i32, n as i32, k as i32, ta, tb, 1., x, ty, w, ty, beta, dst, out_ty, dst,
+                out_ty,
             )
         });
         if convert {
@@ -1042,8 +1047,8 @@ impl Builder<'_> {
             io.keep_ptr,
             batch,
             m,
-            c.dropout,
-            c.pointer_dropout
+            at(io.reg_ctrl, 1),
+            at(io.reg_ctrl, 2)
         );
         self.train();
         launch!(self, "advance", 1, io.rng);
@@ -1057,8 +1062,8 @@ impl Builder<'_> {
             io.keep_ptr,
             batch,
             m,
-            0f32,
-            0f32
+            NIL,
+            NIL
         );
         self.eval();
         let data = |w: Weight| if bf { w.b } else { w.w };
@@ -2818,12 +2823,14 @@ impl Builder<'_> {
                 logit_scale: 1.,
             };
             self.emit_tagged("copy_ce", move |dev, s| unsafe {
-                dev.moe.fused_copy_ce_chunk_scaled(s, rows as i32, ce)
+                dev.moe
+                    .copy_ce_fwd_bwd_dynamic(s, rows as i32, ce, io.reg_ctrl.cast())
             });
             self.train();
             let eval = CopyCe { zloss: 0., ..ce };
             self.emit_tagged("copy_ce_eval", move |dev, s| unsafe {
-                dev.moe.fused_copy_ce_chunk_scaled(s, rows as i32, eval)
+                dev.moe
+                    .copy_ce_fwd_bwd_dynamic(s, rows as i32, eval, io.reg_ctrl.cast())
             });
             self.eval();
             let backward = self.ops.len();
@@ -2846,21 +2853,30 @@ impl Builder<'_> {
                 op.remat = false;
             }
         }
-        launch!(
-            self,
-            "metrics",
-            1,
-            mix,
-            base,
-            z,
-            halt,
-            io.valid,
-            io.metrics,
-            m,
-            c.loop_passes,
-            c.adaptive_prior_tau,
-            c.adaptive_prior_beta
-        );
+        // In evaluation, reduce each packed window in exactly the same order
+        // as a single-row batch. The host then adds window totals in FP64.
+        for (training, batch, tokens) in [(true, 1, m), (false, self.rt.batch, self.rt.seq)] {
+            launch!(
+                self,
+                "metrics",
+                batch,
+                mix,
+                base,
+                z,
+                halt,
+                io.valid,
+                io.metrics,
+                tokens,
+                c.loop_passes,
+                c.adaptive_prior_tau,
+                c.adaptive_prior_beta
+            );
+            if training {
+                self.train();
+            } else {
+                self.eval();
+            }
+        }
         self.adj(|s| {
             // The CE kernel scales dlogits only. Scale its three pointer VJPs once.
             launch!(s, "scale_pointer", blocks(m), dg, dm, dw, io.scale, m);
@@ -2945,7 +2961,17 @@ struct Plan {
     tapes: [Tape; 2],
 }
 impl Plan {
+    #[cfg(test)]
     fn build(c: &KoraConfig, rt: ModelRuntimeConfig, bases: [P; 3]) -> ResultOf<Self> {
+        Self::build_for_backend(c, rt, bases, false)
+    }
+
+    fn build_for_backend(
+        c: &KoraConfig,
+        rt: ModelRuntimeConfig,
+        bases: [P; 3],
+        direct_bf16_to_f32: bool,
+    ) -> ResultOf<Self> {
         c.validate()?;
         if c.arch != KoraArch::Full
             || !c.no_sembank
@@ -3030,7 +3056,8 @@ impl Plan {
             pos: act.f(m),
             valid: act.f(m),
             scale: act.f(1),
-            metrics: act.f(5),
+            metrics: act.f(METRIC_WORDS * rt.batch),
+            reg_ctrl: act.f(4),
             rng: act.f(2),
             keep: act.f(rt.batch),
             keep_ptr: act.f(m),
@@ -3051,6 +3078,7 @@ impl Plan {
         let mut b = Builder {
             c,
             rt,
+            direct_bf16_to_f32,
             r: &reg,
             io,
             m,
@@ -3316,10 +3344,14 @@ DEV float random01(unsigned a){
     a^=a>>16;a*=0x7feb352du;a^=a>>15;a*=0x846ca68bu;a^=a>>16;
     return float(a>>8)*5.960464477539063e-8f;
 }
-KERNEL void masks(const unsigned*seed,float*keep,float*ptr,int b,int m,float p,float q){
+KERNEL void masks(const unsigned*seed,float*keep,float*ptr,int b,int m,const float*engram,const float*pointer){
     int i=IDX;if(i>=m+b)return;
-    float v=random01(seed[0]^(seed[1]+unsigned(i)*0x9e3779b9u));
-    if(i<b)keep[i]=v>=p;else ptr[i-b]=v>=q;
+    const float*drop_rate_ptr=i<b?engram:pointer;
+    float rate=drop_rate_ptr?*drop_rate_ptr:0.f;
+    // Both consumers expect unscaled binary masks. Null rates select evaluation.
+    float scale=1.f;
+    if(rate>0.f)scale=random01(seed[0]^(seed[1]+unsigned(i)*0x9e3779b9u))>=rate;
+    if(i<b)keep[i]=scale;else ptr[i-b]=scale;
 }
 KERNEL void advance(unsigned*seed){if(!TX)seed[0]+=0x61c88647u;}
 KERNEL void embed_float(const int*ids,const int*rel,const float*emb,const float*a,const float*b,const float*keep,float*x,float*mem,int*keys,int m,int t,int d,int v,int bi,int tri,int sw,int bf){
@@ -3389,7 +3421,7 @@ KERNEL void hit_count(const int*keys,const int*first,const int*next,float*a,floa
     *bin=hits;
 }
 KERNEL void squares(const float*x,float*y,int n){
-    float z=0;for(int i=IDX;i<n;i+=256*1024)z+=x[i]*x[i];
+    float z=0;for(unsigned long long i=IDX;i<unsigned(n);i+=262144ull)z+=x[i]*x[i];
     z=sum(z);if(!TX)y[ROW]=z;
 }
 KERNEL void table_scale(const float*x,float*y,int n,int m){
@@ -3558,7 +3590,9 @@ KERNEL void halt_grad(const float*x,const float*y,const float*w,const float*gate
 }
 KERNEL void metrics(const float*mix,const float*base,const float*z,const float*h,const float*valid,float*out,int m,int passes,float tau,float beta){
     float a=0,b=0,c=0,d=0,kl=0;
-    COL(i,m){
+    out+=5*ROW;
+    COL(j,m){
+        int i=ROW*m+j;
         a+=mix[i];b+=base[i];c+=z[i];
         if(h){
             float p=fminf(.9999999403953552f,fmaxf(1.17549435e-38f,h[i])),q=1.f-p;
@@ -3620,22 +3654,11 @@ KERNEL void pointer_pack(Params src,CW*w,Params dst,const float*back){
     if(!back)flat[j]=k?v:expf(clipv(v,logf(.125f),logf(4.f)))*.1767766952966369f;
     else if(k||(v>=logf(.125f)&&v<=logf(4.f)))dst.p[k][c]+=flat[j];
 }
-DEV float pointer_exp(float x){
-#if MODEL_BF16
-    return __builtin_amdgcn_exp2f(x*1.4426950408889634f);
-#else
-    return expf(x);
-#endif
-}
-DEV float pointer_distance(int d){
-#if MODEL_BF16
-    return __logf(1.f+float(d));
-#else
-    return log1pf(float(d));
-#endif
-}
+// Match the witness forward kernel in both precision modes.
+DEV float copy_exp(float x){return __builtin_amdgcn_exp2f(x*1.4426950408889634f);}
+DEV float distance_log(int d){return __logf(1.f+float(d));}
 DEV float score_grad(const CS&a,float dot,bool hit,float z){
-    float prob=pointer_exp(z-a.peak)/a.den;
+    float prob=copy_exp(z-a.peak)/a.den;
     float v=dot+(hit?a.dm:0.f);
     float tie=fabsf(z-a.peak)<=2e-7f*(1.f+fabsf(a.peak))?1.f/a.ties:0.f;
     float u=prob*(v-a.dot);
@@ -3748,44 +3771,50 @@ KERNEL void pointer_extra(CD p,CG g,CW*partials,float*dc,float*ds,int m){
         tile.stage(p,keys,h,lo,start,end);
         __syncthreads();
         int s=lo+l,j=l+3;
+        int tile_wave=wave_id;
+#ifndef __CUDACC__
+        // Keep LDS dot-product addresses local to this iteration. Hoisting
+        // them across the loop spills scalar registers on gfx1100.
+        asm volatile("" : "+s"(tile_wave));
+#endif
         int token=tile.x[j],prior=tile.x[j-1];
         if(active&&s>start&&s<=i&&tile.doc[j]==doc_i&&tile.doc[j-1]==doc_i&&
            token!=p.bos&&token!=p.missing&&prior!=p.missing){
             bool one=x_i==prior&&prior!=p.bos;
             bool match=one&&tile.doc[j-2]==doc_i&&tile.x[j-2]!=p.missing;
             bool two=match&&prev_x==tile.x[j-2];
-            float dot=pointer_dot(tile.q[wave_id+1],tile.k[l+1])*w.scale[h],raw=dot;
+            float dot=pointer_dot(tile.q[tile_wave+1],tile.k[l+1])*w.scale[h],raw=dot;
             if(one)raw+=w.beta1[h];
             if(two)raw+=w.beta2[h];
-            float distance=pointer_distance(i-s);
+            float distance=distance_log(i-s);
             raw=raw+bias*distance+(i==s?diag:0.f);
-            float prob=pointer_exp(raw-a.l0),cr=0;
+            float prob=copy_exp(raw-a.l0),cr=0;
             if(match){
                 float ratio=0;
                 if(prev_x!=p.bos){
                     const CS&before=p.st[2*prev+h];
-                    float z=pointer_dot(tile.q[wave_id],tile.k[l])*w.scale[h];
+                    float z=pointer_dot(tile.q[tile_wave],tile.k[l])*w.scale[h];
                     if(two){
                         z+=w.beta1[h];
                         if(s>=start+3&&tile.doc[j-3]==doc_i&&tile.x[j-3]!=p.missing&&p.x[i-2]==tile.x[j-3])
                             z+=w.beta2[h];
                     }
                     z=z+p.ctrl[6*prev+2+h]*distance+(i==s?p.ctrl[6*prev+4+h]:0.f);
-                    ratio=pointer_exp(z-before.l0)*before.count;
+                    ratio=copy_exp(z-before.l0)*before.count;
                 }
                 cr=fminf(3.f,log1pf(ratio)-.6931471805599453f);
             }
-            float final=score_grad(a,pointer_dot(tile.dc[wave_id],tile.v[l]),token==target,raw+w.credit[h]*cr);
+            float final=score_grad(a,pointer_dot(tile.dc[tile_wave],tile.v[l]),token==target,raw+w.credit[h]*cr);
             float extra=0;
             if(has_next&&next_x==token&&tile.doc[j+1]==doc_i&&tile.x[j+1]!=p.bos&&tile.x[j+1]!=p.missing){
                 const CS&after=p.st[2*next+h];
                 float ratio=a.count*prob,crn=log1pf(ratio)-.6931471805599453f;
                 float dr=fabsf(log1pf(after.rs)-log1pf(after.hits))<=3.f?after.dlift/(1.f+after.rs):0.f;
                 if(crn<=3.f){
-                    float z=pointer_dot(tile.q[wave_id+2],tile.k[l+2])*w.scale[h]+w.beta1[h];
+                    float z=pointer_dot(tile.q[tile_wave+2],tile.k[l+2])*w.scale[h]+w.beta1[h];
                     if(x_i==prior)z+=w.beta2[h];
                     z=z+p.ctrl[6*next+2+h]*distance+(i==s?p.ctrl[6*next+4+h]:0.f);
-                    float dv=pointer_dot(tile.dc[wave_id+1],tile.v[l+1]);
+                    float dv=pointer_dot(tile.dc[tile_wave+1],tile.v[l+1]);
                     dr+=score_grad(after,dv,tile.x[j+1]==p.y[next],z+w.credit[h]*crn)*w.credit[h]/(1.f+ratio);
                 }
                 extra=a.count*dr;
@@ -3826,7 +3855,52 @@ KERNEL void pointer_extra(CD p,CG g,CW*partials,float*dc,float*ds,int m){
 }
 "#;
 
+// Counts accumulate across microbatches. The optimizer clears them after
+// updating its EMA of (load / mean - 1), so invert that transform on fallback.
+fn router_layer_stats(loads: &mut [f32], relative_ema: bool) -> ResultOf<(f64, usize)> {
+    for value in loads.iter_mut() {
+        if relative_ema {
+            *value += 1.;
+        }
+        if !value.is_finite() || *value < 0. {
+            return Err("invalid MoE router load".into());
+        }
+    }
+    let total: f64 = loads.iter().map(|&x| x as f64).sum();
+    if total == 0. {
+        return Ok((0., loads.len()));
+    }
+    loads.sort_unstable_by(f32::total_cmp);
+    let e = loads.len() as f64;
+    let starved = loads
+        .iter()
+        .filter(|&&x| (x as f64) * e < 0.25 * total)
+        .count();
+    let weighted: f64 = loads
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| (2. * i as f64 + 1. - e) * x as f64)
+        .sum();
+    Ok((weighted / (e * total), starved))
+}
+
+fn regularization(anchor: f32, engram: f32, pointer: f32) -> ResultOf<[f32; 4]> {
+    if !anchor.is_finite()
+        || anchor < 0.
+        || !(0.0..1.0).contains(&engram)
+        || !(0.0..1.0).contains(&pointer)
+    {
+        return Err("expected a finite nonnegative base anchor and dropout rates in [0, 1)".into());
+    }
+    Ok([anchor, engram, pointer, 0.])
+}
+
+const METRIC_WORDS: usize = 5;
+type Telemetry = [f32; METRIC_WORDS];
+
 pub struct KoraHipModel {
+    reg_ctrl_host: [f32; 4],
+    eval_stream: HipStream,
     graphs: Option<[HipGraphExec; 4]>,
     window: Option<HipBuffer<u32>>,
     plan: Plan,
@@ -3849,7 +3923,8 @@ impl KoraHipModel {
         arch: &str,
         seed: u64,
     ) -> ResultOf<Self> {
-        let sizes = Plan::build(&cfg, rt, [NIL; 3])?.sizes;
+        let direct = blas.supports_direct_bf16_to_f32_gemm();
+        let sizes = Plan::build_for_backend(&cfg, rt, [NIL; 3], direct)?.sizes;
         let mut param_arena = GpuArena::new(&hip, sizes[0])?;
         let mut act_arena = GpuArena::new(&hip, sizes[1])?;
         let mut scratch_arena = GpuArena::new(&hip, sizes[2])?;
@@ -3858,7 +3933,7 @@ impl KoraHipModel {
             act_arena.alloc_bytes(sizes[1])?.ptr,
             scratch_arena.alloc_bytes(sizes[2])?.ptr,
         ];
-        let plan = Plan::build(&cfg, rt, bases)?;
+        let plan = Plan::build_for_backend(&cfg, rt, bases, direct)?;
         if sizes != plan.sizes {
             return Err("device plan changed while binding addresses".into());
         }
@@ -3886,6 +3961,7 @@ impl KoraHipModel {
         for &name in plan.names.iter().chain(["f32_to_bf16"].iter()) {
             funcs.insert(name, module.function(name)?);
         }
+        let eval_stream = hip.create_stream()?;
         let dev = Device {
             hip,
             blas,
@@ -3896,6 +3972,8 @@ impl KoraHipModel {
             _module: module,
         };
         let mut model = Self {
+            reg_ctrl_host: [0.08, cfg.dropout, cfg.pointer_dropout, 0.],
+            eval_stream,
             graphs: None,
             window: None,
             dev,
@@ -3919,6 +3997,7 @@ impl KoraHipModel {
             model.upload(r.bias_ptr, &zeros)?;
             model.upload(ema, &zeros)?;
         }
+        model.upload(model.plan.io.reg_ctrl, &model.reg_ctrl_host)?;
         model.upload(model.plan.io.rng, &[seed])?;
         model.sync_all_bf16_weights(stream)?;
         model.zero_grads(stream)?;
@@ -3992,6 +4071,32 @@ impl KoraHipModel {
             )
         }
     }
+    /// Stage the next step's controls. The caller supplies the execution
+    /// stream at batch submission, so enqueue the upload there, outside capture.
+    /// Repeated setters before submission only transfer the last settings.
+    pub fn set_step_regularization(
+        &mut self,
+        base_anchor: f32,
+        engram_drop: f32,
+        ptr_drop: f32,
+    ) -> ResultOf {
+        self.reg_ctrl_host = regularization(base_anchor, engram_drop, ptr_drop)?;
+        Ok(())
+    }
+
+    fn upload_regularization(&self, stream: &HipStream) -> ResultOf {
+        // Each submission drains this stream before releasing the model borrow.
+        unsafe {
+            self.dev.hip.memcpy_async_raw(
+                self.plan.io.reg_ctrl,
+                self.reg_ctrl_host.as_ptr().cast(),
+                size_of::<[f32; 4]>(),
+                HipMemcpyKind::HostToDevice,
+                stream.raw(),
+            )
+        }
+    }
+
     pub fn config(&self) -> &KoraConfig {
         &self.cfg
     }
@@ -4013,6 +4118,41 @@ impl KoraHipModel {
     pub fn moe_bias_entries(&self) -> &[MoeRouterBiasEntry] {
         &self.plan.reg.bias
     }
+    /// Read live counts before the optimizer step, or relative-load EMAs
+    /// after it. Synchronize external optimizer writes before sampling.
+    pub fn read_moe_router_stats(&self) -> ResultOf<(f32, usize, usize)> {
+        let routers = self.moe_bias_entries();
+        let mut loads = vec![0f32; self.cfg.experts];
+        let mut gini = 0.;
+        let mut starved = 0;
+        let mut experts = 0;
+        for r in routers {
+            let read = |ptr: P, dst: &mut [f32]| unsafe {
+                self.dev.hip.memcpy_raw(
+                    dst.as_mut_ptr().cast(),
+                    ptr,
+                    std::mem::size_of_val(dst),
+                    HipMemcpyKind::DeviceToHost,
+                )
+            };
+            let layer = &mut loads[..r.experts];
+            read(r.counts_ptr, layer)?;
+            let fallback = layer.iter().all(|&x| x == 0.);
+            if fallback {
+                read(r.ema_ptr, layer)?;
+            }
+            let (g, n) = router_layer_stats(layer, fallback)?;
+            gini += g;
+            starved += n;
+            experts += r.experts;
+        }
+        Ok((
+            (gini / routers.len().max(1) as f64) as f32,
+            starved,
+            experts,
+        ))
+    }
+
     pub fn total_vram_bytes(&self) -> usize {
         self.param_arena.capacity()
             + self.act_arena.capacity()
@@ -4083,6 +4223,9 @@ impl KoraHipModel {
         // Validate all records before overwriting even the first master weight.
         self.plan.reg.records(false, |name, shape, _| {
             let t = kbin.get(&name).ok_or_else(|| format!("missing {name}"))?;
+            if kbin.get_i32(&name).is_some() {
+                return Err(format!("KBIN tensor {name}: expected F32, found I32"));
+            }
             if t.shape != shape || t.data.len() != shape.iter().product::<usize>() {
                 return Err(format!("bad shape for {name}"));
             }
@@ -4090,7 +4233,7 @@ impl KoraHipModel {
         })?;
         stream.synchronize()?;
         self.plan.reg.records(false, |name, _, p| {
-            self.upload(p, &kbin.get(&name).unwrap().data)
+            self.upload(p, &kbin.get_f32_strict(&name)?)
         })?;
         self.sync_all_bf16_weights(stream)?;
         stream.synchronize()
@@ -4120,6 +4263,11 @@ impl KoraHipModel {
     }
     pub fn save_kbin(&self, stream: &HipStream) -> ResultOf<KbinFile> {
         self.snapshot(stream, false)
+    }
+    /// Finish any external optimizer work before calling this streamless helper.
+    pub fn save_kbin_atomic_sha256(&self, path: &Path) -> ResultOf<String> {
+        self.save_kbin(&self.eval_stream)?
+            .write_atomic_and_sha256(path)
     }
     pub fn export_grads_kbin(&self, stream: &HipStream) -> ResultOf<KbinFile> {
         self.snapshot(stream, true)
@@ -4156,9 +4304,20 @@ impl KoraHipModel {
         Ok([part(0)?, part(1)?, part(2)?, part(3)?])
     }
     fn validate_batch(&self, b: &BatchData, scale: f32) -> ResultOf<u64> {
-        let m = self.rt.batch * self.rt.seq;
-        if b.batch != self.rt.batch
-            || b.seq != self.rt.seq
+        Self::validate_layout(&self.cfg, self.rt, b, scale)
+    }
+
+    fn validate_layout(
+        cfg: &KoraConfig,
+        rt: ModelRuntimeConfig,
+        b: &BatchData,
+        scale: f32,
+    ) -> ResultOf<u64> {
+        // Loss masking is independent of attention. Masked prompt positions
+        // still supply tokens, document IDs and positions to the causal model.
+        let m = rt.batch * rt.seq;
+        if b.batch != rt.batch
+            || b.seq != rt.seq
             || [
                 b.x.len(),
                 b.y.len(),
@@ -4173,9 +4332,9 @@ impl KoraHipModel {
         }
         let mut count = 0u64;
         for i in 0..m {
-            if b.x[i] as usize >= self.cfg.vocab
+            if b.x[i] as usize >= cfg.vocab
                 || !matches!(b.valid[i], 0. | 1.)
-                || (b.valid[i] != 0. && b.y[i] as usize >= self.cfg.output_vocab)
+                || (b.valid[i] != 0. && b.y[i] as usize >= cfg.output_vocab)
                 || b.rel_pos[i] < 0
                 || b.rel_pos[i] as usize > i % b.seq
                 || (i % b.seq != 0 && b.doc_id[i] < b.doc_id[i - 1])
@@ -4201,36 +4360,19 @@ impl KoraHipModel {
     }
 
     fn run_batch(
-        &mut self,
+        &self,
         b: &BatchData,
         scale: f32,
         s: &HipStream,
         training: bool,
-    ) -> ResultOf<StepMetrics> {
+        output: &mut [Telemetry],
+    ) -> ResultOf<u64> {
         let count = self.validate_batch(b, scale)?;
-        let m = self.rt.batch * self.rt.seq;
+        debug_assert_eq!(output.len(), if training { 1 } else { self.rt.batch });
         let io = self.plan.io;
         self.bind(s)?;
-        let mut output = [0f32; 4];
         let work = (|| -> ResultOf {
-            for (dst, src, len) in [
-                (io.x, b.x.as_ptr().cast(), m),
-                (io.y, b.y.as_ptr().cast(), m),
-                (io.doc, b.doc_id.as_ptr().cast(), m),
-                (io.pos, b.rel_pos.as_ptr().cast(), m),
-                (io.valid, b.valid.as_ptr().cast(), m),
-                (io.scale, std::ptr::from_ref(&scale).cast(), 1),
-            ] {
-                unsafe {
-                    self.dev.hip.memcpy_async_raw(
-                        dst,
-                        src,
-                        4 * len,
-                        HipMemcpyKind::HostToDevice,
-                        s.raw(),
-                    )
-                }?;
-            }
+            self.stage_batch(b, &scale, s)?;
             if training {
                 self.forward_backward_microbatch_async(s)?;
             } else {
@@ -4241,7 +4383,7 @@ impl KoraHipModel {
                 self.dev.hip.memcpy_async_raw(
                     output.as_mut_ptr().cast(),
                     io.metrics,
-                    16,
+                    std::mem::size_of_val(output),
                     HipMemcpyKind::DeviceToHost,
                     s.raw(),
                 )
@@ -4251,21 +4393,18 @@ impl KoraHipModel {
         let done = s.synchronize();
         work?;
         done?;
-        if training && self.rt.use_hip_graph && self.graphs.is_none() {
-            // The first real batch warms rocBLAS. Capture records without executing
-            // it a second time, preserving accumulated gradients and dropout state.
-            self.graphs = Some(self.capture(s)?);
-        }
-        Ok(Self::batch_metrics(output, count))
+        Ok(count)
     }
 
-    fn batch_metrics(output: [f32; 4], count: u64) -> StepMetrics {
+    fn batch_metrics(output: &[Telemetry], count: u64) -> StepMetrics {
         let denom = count.max(1) as f64;
+        let mean = |i: usize| output.iter().map(|row| row[i] as f64).sum::<f64>() / denom;
         StepMetrics {
-            mix_nll: output[0] as f64 / denom,
-            base_nll: output[1] as f64 / denom,
-            z_loss: output[2] as f64 / denom,
-            expected_depth: output[3] as f64 / denom,
+            mix_nll: mean(0),
+            base_nll: mean(1),
+            z_loss: mean(2),
+            expected_depth: mean(3),
+            ouro_kl: mean(4) as f32,
             valid_tokens: count,
         }
     }
@@ -4277,7 +4416,13 @@ impl KoraHipModel {
         inv_total_valid: f32,
         stream: &HipStream,
     ) -> ResultOf<StepMetrics> {
-        self.run_batch(batch, inv_total_valid, stream, true)
+        let mut output = [[0.; METRIC_WORDS]];
+        let count = self.run_batch(batch, inv_total_valid, stream, true, &mut output)?;
+        if self.rt.use_hip_graph && self.graphs.is_none() {
+            // Capture only after the first real batch has warmed the BLAS kernels.
+            self.graphs = Some(self.capture(stream)?);
+        }
+        Ok(Self::batch_metrics(&output, count))
     }
 
     /// Accumulate an entire window with one stream wait and one metrics readback.
@@ -4290,7 +4435,7 @@ impl KoraHipModel {
         stream: &HipStream,
     ) -> ResultOf<Vec<StepMetrics>> {
         match batches {
-            [] => return Ok(Vec::new()),
+            [] => return Err("microbatches must be non-empty".into()),
             [b] => {
                 return Ok(vec![self.forward_backward_microbatch(
                     b,
@@ -4307,7 +4452,7 @@ impl KoraHipModel {
         let m = self.rt.batch * self.rt.seq;
         let n = batches.len();
         let words = n
-            .checked_mul(5 * m + 4)
+            .checked_mul(5 * m + METRIC_WORDS)
             .filter(|&v| v <= isize::MAX as usize / 4)
             .ok_or("accumulation window too large")?;
         if self.window.as_ref().is_none_or(|buf| buf.len() < words) {
@@ -4316,9 +4461,10 @@ impl KoraHipModel {
         let base = self.window.as_mut().unwrap().as_mut_void_ptr();
         let metrics = at(base, 5 * m * n);
         let io = self.plan.io;
-        let mut output = vec![[0f32; 4]; n];
+        let mut output = vec![[0f32; METRIC_WORDS]; n];
         self.bind(stream)?;
         let work = (|| -> ResultOf {
+            self.upload_regularization(stream)?;
             let copy = |dst, src, len, kind| unsafe {
                 self.dev
                     .hip
@@ -4362,16 +4508,16 @@ impl KoraHipModel {
                 }
                 self.forward_backward_microbatch_async(stream)?;
                 copy(
-                    at(metrics, 4 * i),
+                    at(metrics, METRIC_WORDS * i),
                     io.metrics,
-                    4,
+                    METRIC_WORDS,
                     HipMemcpyKind::DeviceToDevice,
                 )?;
             }
             copy(
                 output.as_mut_ptr().cast(),
                 metrics,
-                4 * n,
+                METRIC_WORDS * n,
                 HipMemcpyKind::DeviceToHost,
             )
         })();
@@ -4383,9 +4529,9 @@ impl KoraHipModel {
             self.graphs = Some(self.capture(stream)?);
         }
         Ok(output
-            .into_iter()
+            .iter()
             .zip(counts)
-            .map(|(values, count)| Self::batch_metrics(values, count))
+            .map(|(values, count)| Self::batch_metrics(std::slice::from_ref(values), count))
             .collect())
     }
 
@@ -4394,23 +4540,31 @@ impl KoraHipModel {
         batch: &BatchData,
         stream: &HipStream,
     ) -> ResultOf<StepMetrics> {
-        self.run_batch(batch, 0., stream, false)
+        let mut output = vec![[0.; METRIC_WORDS]; self.rt.batch];
+        let count = self.run_batch(batch, 0., stream, false, &mut output)?;
+        Ok(Self::batch_metrics(&output, count))
     }
 
-    /// Profile every single op inside one full forward+backward micro-batch using `hipEvent`.
-    pub fn profile_microbatch(&mut self, b: &BatchData, s: &HipStream) -> ResultOf<String> {
+    /// Sum masked NLL over a runtime-sized batch including any padded rows.
+    /// Finish external writes to weights before using the model's eval stream.
+    pub fn eval_packed_batch_nll(&mut self, batch: &BatchData) -> ResultOf<(f64, usize)> {
+        let mut output = vec![[0.; METRIC_WORDS]; self.rt.batch];
+        let count = self.run_batch(batch, 0., &self.eval_stream, false, &mut output)?;
+        Ok((output.iter().map(|row| row[0] as f64).sum(), count as usize))
+    }
+
+    // The caller must drain the stream even if a later copy or launch fails.
+    fn stage_batch(&self, b: &BatchData, scale: &f32, s: &HipStream) -> ResultOf {
         let m = self.rt.batch * self.rt.seq;
         let io = self.plan.io;
-        let scale = 1.0f32 / (m as f32);
-        self.bind(s)?;
-        self.zero_grads(s)?;
+        self.upload_regularization(s)?;
         for (dst, src, len) in [
             (io.x, b.x.as_ptr().cast(), m),
             (io.y, b.y.as_ptr().cast(), m),
             (io.doc, b.doc_id.as_ptr().cast(), m),
             (io.pos, b.rel_pos.as_ptr().cast(), m),
             (io.valid, b.valid.as_ptr().cast(), m),
-            (io.scale, std::ptr::from_ref(&scale).cast(), 1),
+            (io.scale, std::ptr::from_ref(scale).cast(), 1),
         ] {
             unsafe {
                 self.dev.hip.memcpy_async_raw(
@@ -4422,11 +4576,25 @@ impl KoraHipModel {
                 )
             }?;
         }
-        // Warmup run so rocBLAS Tensile kernels are loaded.
-        for j in 0..4 {
-            self.segment(j, s, true)?;
-        }
-        s.synchronize()?;
+        Ok(())
+    }
+
+    /// Profile every single op inside one full forward+backward micro-batch using hipEvent.
+    pub fn profile_microbatch(&mut self, b: &BatchData, s: &HipStream) -> ResultOf<String> {
+        let scale = 1.0f32 / (self.rt.batch * self.rt.seq) as f32;
+        self.validate_batch(b, scale)?;
+        self.bind(s)?;
+        let warmup = (|| -> ResultOf {
+            self.zero_grads(s)?;
+            self.stage_batch(b, &scale, s)?;
+            for j in 0..4 {
+                self.segment(j, s, true)?;
+            }
+            Ok(())
+        })();
+        let done = s.synchronize();
+        warmup?;
+        done?;
         self.zero_grads(s)?;
 
         let e0 = self.dev.hip.create_event()?;
@@ -4599,8 +4767,16 @@ pub fn verify_model_gpu_smoke(
     let grad = bf.export_grads_kbin(stream)?;
     bf.zero_grads(stream)?;
     let replay = bf.forward_backward_microbatch(&batch, inv, stream)?;
-    let bits =
-        |m: StepMetrics| [m.mix_nll, m.base_nll, m.z_loss, m.expected_depth].map(f64::to_bits);
+    let bits = |m: StepMetrics| {
+        [
+            m.mix_nll,
+            m.base_nll,
+            m.z_loss,
+            m.expected_depth,
+            m.ouro_kl as f64,
+        ]
+        .map(f64::to_bits)
+    };
     if bf.graphs.is_none()
         || !eager.mix_nll.is_finite()
         || bits(eager) != bits(replay)
@@ -4608,6 +4784,15 @@ pub fn verify_model_gpu_smoke(
     {
         return Err("Mini BF16 eager/graph mismatch".into());
     }
+    // Changing only the anchor must change the replayed gradient without
+    // changing the reported loss. Then exercise both masks on the same graphs.
+    bf.set_step_regularization(0., 0., 0.)?;
+    bf.zero_grads(stream)?;
+    let unanchored = bf.forward_backward_microbatch(&batch, inv, stream)?;
+    if bits(unanchored) != bits(eager) || bit_equal(&grad, &bf.export_grads_kbin(stream)?) {
+        return Err("Mini dynamic anchor replay mismatch".into());
+    }
+    bf.set_step_regularization(0.04, 0.15, 0.1)?;
     // The mini layout has padding between input arrays. Compare its staged
     // two-batch replay against individual launches with the same dropout RNG.
     let other = synthetic_batch(rt.batch, rt.seq, bf.cfg.vocab, bf.cfg.bos_id, 102);
@@ -4660,6 +4845,100 @@ mod tests {
             grad_ckpt,
         }
     }
+    #[test]
+    fn direct_fp32_plan_omits_conversion_and_keeps_gemms() {
+        let c = &cases()[0];
+        let mut rt = runtime(1, 48, true);
+        rt.ce_chunk = 17;
+        let hip = Plan::build(c, rt, [NIL; 3]).unwrap();
+        let cuda = Plan::build_for_backend(c, rt, [NIL; 3], true).unwrap();
+        let gemms = |plan: &Plan| {
+            plan.tapes
+                .iter()
+                .flat_map(|t| t.f.iter().chain(&t.b))
+                .filter(|op| op.tag == "rocblas_gemm")
+                .count()
+        };
+        assert_eq!(gemms(&cuda), gemms(&hip));
+        assert!(hip.names.contains(&"bf16_to_f32_scaled_add"));
+        assert!(!cuda.names.contains(&"bf16_to_f32_scaled_add"));
+        assert!(cuda.sizes[2] <= hip.sizes[2]);
+    }
+
+    #[test]
+    fn router_gini_uses_relative_ema_and_strict_threshold() {
+        assert_eq!(router_layer_stats(&mut [0.; 4], true).unwrap(), (0., 0));
+        assert_eq!(
+            router_layer_stats(&mut [0., 4., 0., 0.], false).unwrap(),
+            (0.75, 3)
+        );
+        assert_eq!(
+            router_layer_stats(&mut [-1., 3., -1., -1.], true).unwrap(),
+            (0.75, 3)
+        );
+        assert_eq!(
+            router_layer_stats(&mut [1., 0., 8., 7.], false).unwrap().1,
+            1
+        );
+        assert!(router_layer_stats(&mut [f32::NAN], false).is_err());
+    }
+
+    #[test]
+    fn regularization_layout_and_limits() {
+        assert_eq!(
+            regularization(0.08, 0.15, 0.1).unwrap(),
+            [0.08, 0.15, 0.1, 0.]
+        );
+        assert_eq!(regularization(0., 0., 0.).unwrap(), [0.; 4]);
+        assert!(regularization(f32::NAN, 0., 0.).is_err());
+        assert!(regularization(0., 1., 0.).is_err());
+        assert!(regularization(0., 0., -0.1).is_err());
+    }
+
+    #[test]
+    fn sft_prompt_and_packed_padding_keep_document_layout() {
+        let cfg = &cases()[0];
+        let mut batch = BatchData {
+            batch: 1,
+            seq: 4,
+            x: vec![1, 2, 3, 4],
+            y: vec![2, 0, 4, 5],
+            valid: vec![0., 0., 1., 1.],
+            doc_id: vec![1; 4],
+            rel_pos: vec![0, 1, 2, 3],
+        };
+        let check = |b: &BatchData| {
+            KoraHipModel::validate_layout(cfg, runtime(b.batch, b.seq, false), b, 0.5)
+        };
+        assert_eq!(check(&batch), Ok(2));
+        let packed = crate::corpus::pack_domain_windows(&[batch.clone()], 3);
+        assert_eq!(check(&packed[0]), Ok(2));
+        assert_eq!(packed[0].doc_id[..4], batch.doc_id);
+        assert_eq!(packed[0].rel_pos[..4], batch.rel_pos);
+        batch.y[2] = cfg.output_vocab as u32;
+        assert!(check(&batch).is_err());
+        batch.valid[2] = 0.;
+        assert_eq!(check(&batch), Ok(1));
+        batch.valid[0] = 0.5;
+        assert!(check(&batch).is_err());
+        batch.valid.clear();
+        assert!(check(&batch).is_err());
+    }
+
+    #[test]
+    fn telemetry_preserves_window_sums_and_ouro_kl() {
+        let rows = [
+            [16_777_216., 4., 0., 3., 0.5],
+            [1., 2., 0., 2., 0.25],
+            [0.; METRIC_WORDS],
+        ];
+        let metrics = KoraHipModel::batch_metrics(&rows, 3);
+        assert_eq!(metrics.mix_nll, 16_777_217. / 3.);
+        assert_eq!(metrics.valid_tokens, 3);
+        assert_eq!(metrics.ouro_kl, 0.25);
+        assert_eq!(KoraHipModel::batch_metrics(&rows[2..], 0).ouro_kl, 0.);
+    }
+
     #[test]
     fn census() {
         for c in cases() {

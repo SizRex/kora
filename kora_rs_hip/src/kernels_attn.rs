@@ -163,11 +163,20 @@ DEV FragB column(const U16 panel[][72],int d,int k,unsigned mask) {
     return {pair16((mask>>k)&1?panel[k][d]:0,(mask>>(k+1))&1?panel[k+1][d]:0),
             pair16((mask>>(k+8))&1?panel[k+8][d]:0,(mask>>(k+9))&1?panel[k+9][d]:0)};
 }
-DEV void product(FragC (&acc)[8],const U16 (&a)[2][4],const U16 panel[][72],
-                 int g,int k,unsigned mask) {
+template<bool Mixed> DEV void product(FragC (&acc)[8],const U16 (&a)[2][4],const U16 panel[][72],
+                 int g,int k,unsigned mask,const int (&ids)[2],int doc) {
     FragA w={pair16(a[0]),pair16(a[1]),pair16(a[0]+2),pair16(a[1]+2)};
     #pragma unroll
-    for(int f=0;f<8;++f) mma(acc[f],w,column(panel,f*8+g,k,mask));
+    for(int f=0;f<8;++f) {
+        FragB b=column(panel,f*8+g,k,mask);
+        if constexpr(Mixed) {
+            FragC tmp={};
+            mma(tmp,w,b);
+            #pragma unroll
+            for(int j=0;j<4;++j)
+                if(ids[j/2]==doc) acc[f].d[j]+=tmp.d[j];
+        } else mma(acc[f],w,b);
+    }
 }
 // A mixed owner tile may need a different mask for every row. Broadcast
 // each weight within its four lanes and skip illegal terms altogether.
@@ -302,14 +311,19 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                         }
                     }
                 }
-                bool scalar=begin_doc!=end_doc || (tile==own && nonfinite);
+                bool mixed=begin_doc!=end_doc;
+                bool scalar=(mixed && sm.doc[0]!=sm.doc[15]) || (tile==own && nonfinite);
                 if(scalar) {
                     masked_product<M>(acc,w,M==Fwd?sm.val:sm.key,sm.doc,pos,ids,tile,s.T,k);
                     if constexpr(M==Dkv) masked_product<M>(dv,prob,sm.val,sm.doc,pos,ids,tile,s.T,k);
+                } else if(mixed) {
+                    unsigned mask=__ballot(lane<16 && tile+lane<s.T);
+                    product<true>(acc,w,M==Fwd?sm.val:sm.key,g,k,mask,ids,sm.doc[0]);
+                    if constexpr(M==Dkv) product<true>(dv,prob,sm.val,g,k,mask,ids,sm.doc[0]);
                 } else {
                     unsigned mask=__ballot(lane<16 && tile+lane<s.T && sm.doc[lane]==begin_doc);
-                    product(acc,w,M==Fwd?sm.val:sm.key,g,k,mask);
-                    if constexpr(M==Dkv) product(dv,prob,sm.val,g,k,mask);
+                    product<false>(acc,w,M==Fwd?sm.val:sm.key,g,k,mask,ids,begin_doc);
+                    if constexpr(M==Dkv) product<false>(dv,prob,sm.val,g,k,mask,ids,begin_doc);
                 }
             }
             __syncthreads();
@@ -398,6 +412,9 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
             lse[r]=x.lse[l]; delta[r]=y.delta[l];
         }
     }
+    // A wave stages four rows per half. Publish one flag per wave and
+    // half, avoiding a block-wide atomic reduction on the diagonal.
+    __shared__ unsigned bad[2][4];
     __shared__ float s_lse[M==Dkv?32:1],s_delta[M==Dkv?32:1];
     for(int h=first;h<last;++h) {
         for(int tile=M==Dkv?lo:0;tile<=(M==Dkv?s.T-1:hi);tile+=32) {
@@ -419,6 +436,15 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                 I64 src=row(base+pos,M==Dkv?h:g,M==Dkv?s.H:s.G)+f;
                 stage<uint4>(sm.key[n/8]+f,(M==Dkv?q:k)+src);
                 stage<uint4>(sm.val[n/8]+f,(M==Dkv?go:v)+src);
+                if(tile>=lo && tile<=hi) {
+                    bool poison=false;
+                    #pragma unroll
+                    for(int j=0;j<8;++j)
+                        poison|=(sm.key[n/8][f+j]&0x7f80)==0x7f80 ||
+                                (sm.val[n/8][f+j]&0x7f80)==0x7f80;
+                    unsigned bits=__ballot(poison);
+                    if(!(tid%32)) bad[n/128][w]=bits;
+                }
             }
             __syncthreads();
             bool active=own<s.T && (M==Dkv?end>=own:tile<=own+15)
@@ -488,25 +514,29 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                 #pragma unroll 1
                 for(int j=0;j<2;++j) {
                     int off=j*16;
-                    if(tile+off>end) continue;
+                    if(tile+off>end || (M==Dkv?tile+off<own:tile+off>own)) continue;
+                    bool diagonal_bad=tile+off==own &&
+                        (bad[j][0]|bad[j][1]|bad[j][2]|bad[j][3]);
                     int d_tile=sm.doc[off],d_last=sm.doc[smaller(off+15,end-tile)];
                     if(d_last<d_own || d_tile>d_end) continue;
                     bool tile_uniform=d_tile==d_last;
-                    if(uniform) {
+                    if(uniform && !diagonal_bad) {
                         unsigned valid=__ballot(tile+off+col<s.T && sm.doc[off+col]==d_own);
                         accumulate<M,false>(sm,w*16+col,col,off,valid,0,acc,dv);
-                    } else if(tile_uniform) {
+                    } else if(tile_uniform && !diagonal_bad) {
                         // Each half-wave contributes alternating rows. Only
                         // matching rows accept this single-document product.
                         unsigned valid=__ballot(tile+off+col<s.T);
                         unsigned rows=unsigned(__ballot(own+col<s.T && d_col==d_tile))>>odd;
                         accumulate<M,true>(sm,w*16+col,col,off,valid,rows,acc,dv);
                     } else {
-                        // Both sides cross a boundary. Constant row indices
-                        // let the scalar fallback update registers directly.
+                        // Mixed/mixed or nonfinite diagonal. Exclude masked
+                        // pairs before the MAC, even within a document.
                         #pragma unroll 1
                         for(int i=0;i<16 && tile+off+i<s.T;++i) {
-                            unsigned rows=unsigned(__ballot(own+col<s.T && d_col==sm.doc[off+i]))>>odd;
+                            int src=tile+off+i,dst=own+col;
+                            unsigned rows=unsigned(__ballot(dst<s.T && (M==Dkv?dst<=src:dst>=src)
+                                              && d_col==sm.doc[off+i]))>>odd;
                             #pragma unroll
                             for(int r=0;r<8;++r) {
                                 int a=2*r+odd,row_idx=w*16+a;
@@ -601,6 +631,27 @@ struct Chunk {
     }
 };
 
+// A bit records an adjacent ID change, even if a later document reuses
+// the same ID. Every participating wave computes the same mask.
+struct Segments {
+    unsigned starts;
+    DEV Segments(Chunk c,Kda x) {
+        int i=threadIdx.x%32;
+        starts=__ballot(i<c.n && c.bos(x,i));
+    }
+    DEV bool no_internal_bos() const { return !(starts&~1u); }
+    DEV int first(int i) const {
+        return 31-__clz((starts|1u)&(0xffffffffu>>(31-i)));
+    }
+    // Only [0,prefix) receives the incoming state. Only [suffix,n)
+    // contributes to the outgoing state.
+    DEV int prefix(int n) const { return starts?__ffs(starts)-1:n; }
+    DEV int suffix() const { return 31-__clz(starts|1u); }
+    DEV bool reset_after(Chunk c,Kda x,Shape s) const {
+        return c.t+c.n==s.T || c.bos(x,c.n);
+    }
+};
+
 // One wave per source j. The directional product multiplies K_j on
 // (j,i] inside the dot. Raw products are safe even for an exact zero.
 // An adjacent ID change kills the whole interval, including repeated IDs.
@@ -611,12 +662,25 @@ KERNEL void kda_pairs(Shape s,Kda x,float *buf) {
     if(j>=c.n) return;
     I64 src=I64(c.kv(j))*64+l;
     float k0=x.k[src],k1=x.k[src+32],p0=1,p1=1,r0=1,r1=1;
+    bool incoming=!j && !c.bos(x,0);
     for(int i=j;i<c.n;++i) {
+        if(i>j && c.bos(x,i)) {
+            // These entries are structurally absent. Do not evaluate
+            // products with keys, gates or queries from either segment.
+            for(;i<c.n;++i) {
+                if(!j) c.a->p[i*64+l]=c.a->p[i*64+l+32]=0.f;
+                if(!l) {
+                    c.L(i,j)=0.f;
+                    for(int h=0;h<c.m;++h) c.A(h,i,j)=0.f;
+                }
+            }
+            c.a->r[j*64+l]=c.a->r[j*64+l+32]=0.f;
+            return;
+        }
         I64 u=I64(c.kv(i))*64+l;
-        bool reset=c.bos(x,i);
-        float a0=reset?0.f:x.alpha[u],a1=reset?0.f:x.alpha[u+32];
+        float a0=x.alpha[u],a1=x.alpha[u+32];
         if(!j) {
-            p0*=a0; p1*=a1;
+            p0=incoming?p0*a0:0.f; p1=incoming?p1*a1:0.f;
             c.a->p[i*64+l]=p0; c.a->p[i*64+l+32]=p1;
         }
         if(i>j) { r0*=a0; r1*=a1; }
@@ -644,7 +708,7 @@ KERNEL void kda_pairs(Shape s,Kda x,float *buf) {
 // M^T [Y,Z0] = [R,sum_h A_h^T dO_h], M = I + diag(beta) L.
 // One thread per RHS column. Keep each partial sum in head-major,
 // ascending source order, including for a short final chunk.
-DEV void read_adjoint(Chunk c,Grad y,float *packed,float *rhs) {
+template<bool Mixed> DEV void read_adjoint(Chunk c,Grad y,float *packed,float *rhs,Segments seg) {
     int d=threadIdx.x;
     float sums[32]={};
     __syncthreads(); // Both waves must finish the Y solve before repacking RHS.
@@ -660,9 +724,10 @@ DEV void read_adjoint(Chunk c,Grad y,float *packed,float *rhs) {
         #pragma unroll 1
         for(int j=0;j<c.n;++j) {
             float go=rhs[j*64+d];
+            int lo=Mixed?seg.first(j):0;
             #pragma unroll
             for(int i=0;i<32;++i)
-                if(i<=j) sums[i]+=packed[j*(j+1)/2+i]*go;
+                if(i<=j && i>=lo) sums[i]+=packed[j*(j+1)/2+i]*go;
         }
         __syncthreads();
     }
@@ -673,7 +738,7 @@ DEV void read_adjoint(Chunk c,Grad y,float *packed,float *rhs) {
 // Solve eight adjacent rows together. Each previously solved RHS
 // element feeds up to eight FMAs, in the same descending order as
 // scalar back substitution. The diagonal block stays in registers.
-DEV void solve_adjoint(Chunk c,int d,float *tri,float *rhs,bool second) {
+template<bool Mixed> DEV void solve_adjoint(Chunk c,int d,float *tri,float *rhs,bool second,Segments seg) {
     #pragma unroll 1
     for(int base=24;base>=0;base-=8) {
         if(base>=c.n) continue;
@@ -686,17 +751,19 @@ DEV void solve_adjoint(Chunk c,int d,float *tri,float *rhs,bool second) {
         #pragma unroll 1
         for(int j=c.n-1;j>=base+8;--j) {
             float t=rhs[j*64+d];
+            int lo=Mixed?seg.first(j):0;
             #pragma unroll
-            for(int i=0;i<8;++i) v[i]-=tri[j*(j-1)/2+base+i]*t;
+            for(int i=0;i<8;++i) if(base+i>=lo) v[i]-=tri[j*(j-1)/2+base+i]*t;
         }
         #pragma unroll
         for(int j=7;j>=0;--j) {
             if(base+j>=c.n) continue;
             int off=(base+j)*64+d;
+            int lo=Mixed?seg.first(base+j):0;
             rhs[off]=v[j];
             (second?c.a->u0:c.a->w)[off]=v[j];
             #pragma unroll
-            for(int i=0;i<j;++i) v[i]-=tri[(base+j)*(base+j-1)/2+base+i]*v[j];
+            for(int i=0;i<j;++i) if(base+i>=lo) v[i]-=tri[(base+j)*(base+j-1)/2+base+i]*v[j];
         }
     }
 }
@@ -706,25 +773,37 @@ template<bool Rev> DEV void solve(Shape s,Kda x,float *buf,Grad y,
                                    float *tri,float *rhs,float *packed) {
     Chunk c(s,buf,blockIdx.x);
     int d=threadIdx.x;
+    Segments seg(c,x);
+    bool simple=seg.no_internal_bos();
     for(int r=d;r<c.n*32;r+=64) {
         int i=r/32,j=r%32;
-        if(j<i) tri[Rev?i*(i-1)/2+j:r]=x.beta[c.kv(i)]*c.L(i,j);
+        if(j<i) tri[Rev?i*(i-1)/2+j:r]=(simple || j>=seg.first(i))?
+                                        x.beta[c.kv(i)]*c.L(i,j):0.f;
     }
     __syncthreads();
     #pragma unroll
     for(int half=0;half<2;++half) {
         // Each thread owns its RHS column through the in-place solve.
         if constexpr(Rev) {
-            if(half) read_adjoint(c,y,packed,rhs);
-            solve_adjoint(c,d,tri,rhs,half);
+            if(simple) {
+                if(half) read_adjoint<false>(c,y,packed,rhs,seg);
+                solve_adjoint<false>(c,d,tri,rhs,half,seg);
+            } else {
+                if(half) read_adjoint<true>(c,y,packed,rhs,seg);
+                solve_adjoint<true>(c,d,tri,rhs,half,seg);
+            }
             continue;
         }
         for(int i=0;i<c.n;++i) {
             int off=i*64+d;
             I64 dst=I64(c.kv(i))*64+d;
-            float v=x.beta[c.kv(i)]*(half?x.v[dst]:c.a->p[off]*x.k[dst]);
-            #pragma unroll 4
-            for(int j=0;j<i;++j) v-=tri[i*32+j]*rhs[j*64+d];
+            float v=0.f;
+            if(half || i<seg.prefix(c.n)) {
+                v=x.beta[c.kv(i)]*(half?x.v[dst]:c.a->p[off]*x.k[dst]);
+                int lo=simple?0:seg.first(i);
+                #pragma unroll 4
+                for(int j=lo;j<i;++j) v-=tri[i*32+j]*rhs[j*64+d];
+            }
             rhs[off]=v;
             (half?c.a->u0:c.a->w)[off]=v;
         }
@@ -759,6 +838,7 @@ DEV float kda_sum(float x) {
 }
 
 #endif
+#ifndef __CUDACC__
 // Two 32x64 panels per workgroup. Each thread copies complete vectors,
 // including on the last chunk where only the first n rows exist.
 struct alignas(16) ScanTile {
@@ -785,12 +865,17 @@ template<bool Rev,bool Full> DEV void scan(Shape s,Kda x,float *buf,Grad y,ScanT
     float s0=0,s1=0;
     for(int step=0;step<count;++step) {
         Chunk c(s,buf,Rev?count-1-step:step);
+        Segments seg(c,x);
+        bool reset=Rev?seg.reset_after(c,x,s):bool(seg.starts&1u);
+        if(reset) s0=s1=0.f;
+        int prefix_end=seg.prefix(c.n),suffix=seg.suffix();
+        bool simple=!seg.starts && !reset;
         sm.load<Rev,Full>(c);
         float *saved=Rev?c.a->fs:c.a->sin;
         saved[lane*64+f]=s0; saved[(lane+32)*64+f]=s1;
         int end=(Full?31:c.n-1)*64+lane;
         const float *prefix=Rev?sm.pr:c.a->p;
-        float next0=prefix[end]*s0,next1=prefix[end+32]*s1;
+        float next0=simple?prefix[end]*s0:0.f,next1=simple?prefix[end+32]*s1:0.f;
         // A lane prefetches one token for its whole wave.
         bool live=Full || lane<c.n;
         float rhs=live?c.a->u0[lane*64+f]:0.f;
@@ -803,9 +888,13 @@ template<bool Rev,bool Full> DEV void scan(Shape s,Kda x,float *buf,Grad y,ScanT
             int a=i*64+lane;
             float w0=sm.w[a],w1=sm.w[a+32],base=__shfl(rhs,i,32);
             float p0=sm.pr[a],p1=sm.pr[a+32];
-            float dot=Rev?kda_sum(w0*s0+w1*s1):wave(w0*s0+w1*s1);
-            float u=base+(Rev?dot:-dot);
+            float u=base;
+            if(simple || (!reset && (Rev?i>=suffix:i<prefix_end))) {
+                float dot=Rev?kda_sum(w0*s0+w1*s1):wave(w0*s0+w1*s1);
+                u+=Rev?dot:-dot;
+            }
             if(lane==i) result=u;
+            if(!simple && (Rev?i>=prefix_end:i<suffix)) continue;
             if constexpr(Rev) {
                 I64 kv=I64(c.kv(i))*64;
                 I64 first=I64(c.qh(i,0))*64;
@@ -848,8 +937,14 @@ template<int Heads> DEV void reverse_full(Shape s,Kda x,float *buf,Grad y,Revers
     float s0=0,s1=0;
     for(int chunk=s.T/32-1;chunk>=0;--chunk) {
         Chunk c(s,buf,chunk);
+        Segments seg(c,x);
+        bool reset=seg.reset_after(c,x,s);
+        if(reset) s0=s1=0.f;
+        int prefix_end=seg.prefix(32),suffix=seg.suffix();
+        bool simple=!seg.starts && !reset;
         c.a->fs[lane*64+f]=s0; c.a->fs[(lane+32)*64+f]=s1;
-        float next0=c.a->p[31*64+lane]*s0,next1=c.a->p[31*64+lane+32]*s1;
+        float next0=simple?c.a->p[31*64+lane]*s0:0.f;
+        float next1=simple?c.a->p[31*64+lane+32]*s1:0.f;
         float rhs=c.a->u0[lane*64+f],beta=x.beta[c.kv(lane)],result=0;
         int t=tid/4,v=tid%4;
         #pragma unroll
@@ -871,8 +966,11 @@ template<int Heads> DEV void reverse_full(Shape s,Kda x,float *buf,Grad y,Revers
             #pragma unroll Unroll
             for(int j=0;j<8;++j) {
                 int a=j*64+lane,r=base+j;
-                float z=__shfl(rhs,r,32)+kda_sum(sm.panel[0][a]*s0+sm.panel[0][a+32]*s1);
+                float z=__shfl(rhs,r,32);
+                if(simple || (!reset && r>=suffix))
+                    z+=kda_sum(sm.panel[0][a]*s0+sm.panel[0][a+32]*s1);
                 if(lane==r) result=z;
+                if(!simple && r>=prefix_end) continue;
                 float dv=__shfl(beta,r,32)*z;
                 float t0=-dv*sm.panel[2][a],t1=-dv*sm.panel[2][a+32];
                 #pragma unroll
@@ -897,6 +995,135 @@ KERNEL __launch_bounds__(128) void kda_reverse_scan(Shape s,Kda x,float *buf,Gra
     else scan<true,false>(s,x,buf,y,sm.tail);
 }
 
+#else
+// Eight warps cover 32 adjacent value channels. A warp keeps four
+// columns of the state in registers, split across the 32 key lanes.
+// XOR swizzling permits conflict-free access in either orientation.
+struct CudaScanTile {
+    float w[32][64],pr[32][64],io[32][32],aux[32][32];
+};
+static_assert(sizeof(CudaScanTile)==24*1024,"KDA CUDA shared memory");
+
+template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTile &sm) {
+    int lane=threadIdx.x%32,w=threadIdx.x/32,col=4*w;
+    int f=blockIdx.x*32+lane,count=(s.T+31)/32;
+    float state[4][2]={};
+    for(int step=0;step<count;++step) {
+        Chunk c(s,buf,Rev?count-1-step:step);
+        Segments seg(c,x);
+        bool reset=Rev?seg.reset_after(c,x,s):bool(seg.starts&1u);
+        bool simple=!seg.starts && !reset;
+        int prefix=seg.prefix(c.n),suffix=seg.suffix();
+        float next[4][2]={};
+        #pragma unroll
+        for(int v=0;v<4;++v) {
+            if(reset) state[v][0]=state[v][1]=0.f;
+            sm.io[lane][lane^(col+v)]=state[v][0];
+            sm.aux[lane][lane^(col+v)]=state[v][1];
+        }
+        const float *panel=Rev?c.a->p:c.a->r;
+        for(int i=w;i<c.n;i+=8) {
+            #pragma unroll
+            for(int j=lane;j<64;j+=32) {
+                sm.w[i][j]=c.a->w[i*64+j];
+                sm.pr[i][j]=panel[i*64+j];
+            }
+        }
+        __syncthreads();
+        float *saved=Rev?c.a->fs:c.a->sin;
+        #pragma unroll
+        for(int i=w;i<32;i+=8) {
+            saved[i*64+f]=sm.io[i][i^lane];
+            saved[(i+32)*64+f]=sm.aux[i][i^lane];
+        }
+        __syncthreads();
+        for(int i=w;i<c.n;i+=8) sm.io[i][i^lane]=c.a->u0[i*64+f];
+        __syncthreads();
+        if(simple) {
+            int end=(c.n-1)*64+lane;
+            float p0=c.a->p[end],p1=c.a->p[end+32];
+            #pragma unroll
+            for(int v=0;v<4;++v) {
+                next[v][0]=p0*state[v][0]; next[v][1]=p1*state[v][1];
+            }
+        }
+        // Keep one token per lane in registers. The same thread reads
+        // and replaces each swizzled cell, including on partial chunks.
+        float rhs[4];
+        #pragma unroll
+        for(int v=0;v<4;++v) rhs[v]=lane<c.n?sm.io[lane][lane^(col+v)]:0.f;
+        for(int i=0;i<c.n;++i) {
+            float u[4];
+            #pragma unroll
+            for(int v=0;v<4;++v) {
+                u[v]=__shfl(rhs[v],i,32);
+                if(simple || (!reset && (Rev?i>=suffix:i<prefix))) {
+                    float dot=wave(sm.w[i][lane]*state[v][0]+sm.w[i][lane+32]*state[v][1]);
+                    u[v]+=Rev?dot:-dot;
+                }
+                if(lane==i) rhs[v]=u[v];
+            }
+            if(!simple && (Rev?i>=prefix:i<suffix)) continue;
+            float term[4][2];
+            if constexpr(Rev) {
+                I64 kv=I64(c.kv(i))*64+lane;
+                float k0=x.k[kv],k1=x.k[kv+32],beta=x.beta[c.kv(i)];
+                #pragma unroll
+                for(int v=0;v<4;++v) {
+                    term[v][0]=-beta*u[v]*k0; term[v][1]=-beta*u[v]*k1;
+                }
+                // Cooperatively load 32 consecutive (token,head) rows
+                // of dO, including groups wider than a single panel.
+                for(int h=0;h<c.m;++h) {
+                    int r=i*c.m+h;
+                    if(!(r%32)) {
+                        __syncthreads();
+                        for(int j=w;j<32 && r+j<c.n*c.m;j+=8) {
+                            I64 q=I64(c.qh((r+j)/c.m,(r+j)%c.m))*64;
+                            sm.aux[j][j^lane]=y.go[q+f];
+                        }
+                        __syncthreads();
+                    }
+                    I64 q=I64(c.qh(i,h))*64+lane;
+                    float q0=x.q[q],q1=x.q[q+32];
+                    #pragma unroll
+                    for(int v=0;v<4;++v) {
+                        float go=sm.aux[r%32][(r%32)^(col+v)];
+                        term[v][0]+=go*q0; term[v][1]+=go*q1;
+                    }
+                }
+            }
+            #pragma unroll
+            for(int v=0;v<4;++v) {
+                next[v][0]+=sm.pr[i][lane]*(Rev?term[v][0]:u[v]);
+                next[v][1]+=sm.pr[i][lane+32]*(Rev?term[v][1]:u[v]);
+            }
+        }
+        #pragma unroll
+        for(int v=0;v<4;++v) sm.io[lane][lane^(col+v)]=rhs[v];
+        __syncthreads();
+        for(int i=w;i<c.n;i+=8) {
+            float z=sm.io[i][i^lane];
+            (Rev?c.a->z:c.a->u)[i*64+f]=z;
+            if constexpr(Rev) y.dv[I64(c.kv(i))*64+f]=x.beta[c.kv(i)]*z;
+        }
+        #pragma unroll
+        for(int v=0;v<4;++v) {
+            state[v][0]=next[v][0]; state[v][1]=next[v][1];
+        }
+        __syncthreads();
+    }
+}
+KERNEL __launch_bounds__(256) void kda_forward_scan(Shape s,Kda x,float *buf) {
+    __shared__ CudaScanTile sm;
+    cuda_scan<false>(s,x,buf,Grad{},sm);
+}
+KERNEL __launch_bounds__(256) void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
+    __shared__ CudaScanTile sm;
+    cuda_scan<true>(s,x,buf,y,sm);
+}
+#endif
+
 struct alignas(16) ReadTile {
     float sin[4096],u[2048];
     DEV void load(Chunk c) {
@@ -914,18 +1141,22 @@ KERNEL void kda_read(Shape s,Kda x,float *buf) {
     __shared__ ReadTile sm;
     Chunk c(s,buf,blockIdx.x);
     sm.load(c);
+    Segments seg(c,x);
     int lane=threadIdx.x%32;
     for(int i=threadIdx.x/32;i<c.n;i+=8) {
+        int lo=seg.no_internal_bos()?0:seg.first(i);
         for(int h=0;h<c.m;++h) {
             I64 q=I64(c.qh(i,h))*64;
             float a=0,b=0;
-            #pragma unroll 8
-            for(int d=0;d<64;++d) {
-                float v=x.q[q+d]*c.a->p[64*i+d];
-                a+=v*sm.sin[d*64+lane]; b+=v*sm.sin[d*64+lane+32];
+            if(i<seg.prefix(c.n)) {
+                #pragma unroll 8
+                for(int d=0;d<64;++d) {
+                    float v=x.q[q+d]*c.a->p[64*i+d];
+                    a+=v*sm.sin[d*64+lane]; b+=v*sm.sin[d*64+lane+32];
+                }
             }
             #pragma unroll 4
-            for(int j=0;j<=i;++j) {
+            for(int j=lo;j<=i;++j) {
                 float v=c.A(h,i,j);
                 a+=v*sm.u[j*64+lane]; b+=v*sm.u[j*64+lane+32];
             }
@@ -940,17 +1171,21 @@ KERNEL void kda_beta(Shape s,Kda x,float *buf,Grad y) {
     __shared__ ReadTile sm;
     Chunk c(s,buf,blockIdx.x);
     sm.load(c);
+    Segments seg(c,x);
     int lane=threadIdx.x%32;
     for(int i=threadIdx.x/32;i<c.n;i+=8) {
+        int lo=seg.no_internal_bos()?0:seg.first(i);
         I64 kv=I64(c.kv(i))*64;
         float a=x.v[kv+lane],b=x.v[kv+lane+32];
-        #pragma unroll 8
-        for(int d=0;d<64;++d) {
-            float v=c.a->p[i*64+d]*x.k[kv+d];
-            a-=v*sm.sin[d*64+lane]; b-=v*sm.sin[d*64+lane+32];
+        if(i<seg.prefix(c.n)) {
+            #pragma unroll 8
+            for(int d=0;d<64;++d) {
+                float v=c.a->p[i*64+d]*x.k[kv+d];
+                a-=v*sm.sin[d*64+lane]; b-=v*sm.sin[d*64+lane+32];
+            }
         }
         #pragma unroll 4
-        for(int j=0;j<i;++j) {
+        for(int j=lo;j<i;++j) {
             float v=c.L(i,j);
             a-=v*sm.u[j*64+lane]; b-=v*sm.u[j*64+lane+32];
         }
@@ -1043,12 +1278,18 @@ KERNEL __launch_bounds__(256) void kda_columns(Shape s,Kda x,float *buf,Grad y) 
                 if(!l) y.dq[q+d]=dq;
             }
             float va=sm.dv[r*64+l],vb=sm.dv[r*64+l+32];
-            float pa=reset?0.f:rows[r].a,pb=reset?0.f:rows[r].b;
-            float dk=kda_sum(fa*sm.u[i*64+l]+fb*sm.u[i*64+l+32]-gate*(va*pa+vb*pb));
-            fa-=key*va; fb-=key*vb;
-            float da=kda_sum(fa*pa+fb*pb);
-            if(!l) { y.dk[src+d]=dk; y.da[src+d]=reset?0.f:da; }
-            fa=reset?0.f:fa*gate; fb=reset?0.f:fb*gate;
+            float dk=fa*sm.u[i*64+l]+fb*sm.u[i*64+l+32],da=0.f;
+            if(reset) {
+                fa=fb=0.f;
+            } else {
+                float pa=rows[r].a,pb=rows[r].b;
+                dk-=gate*(va*pa+vb*pb);
+                fa-=key*va; fb-=key*vb;
+                da=kda_sum(fa*pa+fb*pb);
+                fa*=gate; fb*=gate;
+            }
+            dk=kda_sum(dk);
+            if(!l) { y.dk[src+d]=dk; y.da[src+d]=da; }
         }
         __syncthreads();
     }
@@ -1172,6 +1413,8 @@ pub struct AttnKernels {
     pairs: HipFunction,
     solve: HipFunction,
     scan: HipFunction,
+    scan_blocks: u32,
+    scan_threads: u32,
     read: HipFunction,
     du: HipFunction,
     rev: HipFunction,
@@ -1194,6 +1437,7 @@ impl AttnKernels {
         hiprtc: &HiprtcCompiler,
         arch: &str,
     ) -> Result<Self, String> {
+        let cuda = hip.backend() == crate::dynlib::GpuBackend::Cuda;
         let target = format!("--offload-arch={arch}");
         let image = hiprtc.compile_cached(
             Path::new(".hip_cache"),
@@ -1220,6 +1464,8 @@ impl AttnKernels {
             pairs: get("kda_pairs")?,
             solve: get("kda_solve")?,
             scan: get("kda_forward_scan")?,
+            scan_blocks: if cuda { 2 } else { 16 },
+            scan_threads: if cuda { 256 } else { 128 },
             read: get("kda_read")?,
             du: get("kda_du_solve")?,
             rev: get("kda_reverse_scan")?,
@@ -1328,7 +1574,15 @@ impl AttnKernels {
         unsafe {
             launch!(self.pairs, s.grid(n * 4, false), 256, stream, s, x, buf)?;
             launch!(self.solve, s.grid(n, false), 64, stream, s, x, buf)?;
-            launch!(self.scan, s.grid(16, false), 128, stream, s, x, buf)?;
+            launch!(
+                self.scan,
+                s.grid(self.scan_blocks, false),
+                self.scan_threads,
+                stream,
+                s,
+                x,
+                buf
+            )?;
             launch!(self.read, s.grid(n, false), 256, stream, s, x, buf)?;
         }
         Ok(KdaForwardCache { shape: s, x, buf })
@@ -1347,7 +1601,16 @@ impl AttnKernels {
         let n = s.chunks();
         unsafe {
             launch!(self.du, s.grid(n, false), 64, stream, s, x, buf, y)?;
-            launch!(self.rev, s.grid(16, false), 128, stream, s, x, buf, y)?;
+            launch!(
+                self.rev,
+                s.grid(self.scan_blocks, false),
+                self.scan_threads,
+                stream,
+                s,
+                x,
+                buf,
+                y
+            )?;
             launch!(self.beta, s.grid(n, false), 256, stream, s, x, buf, y)?;
             launch!(self.cols, s.grid(n * 8, false), 256, stream, s, x, buf, y)
         }
@@ -1567,6 +1830,127 @@ impl ResultSet {
     }
 }
 
+// Poison only one side at a time. Compare all unaffected rows against
+// the clean execution, including the transposed [B,H,T] Flash statistics.
+fn check_rows(
+    x: &Case,
+    clean: &ResultSet,
+    poisoned: &ResultSet,
+    keep: impl Fn(&str, usize) -> bool,
+    tol: f32,
+) -> Result<(), String> {
+    for ((name, a), (_, b)) in clean.fields().into_iter().zip(poisoned.fields()) {
+        if a.len() != b.len() {
+            return Err(format!("{name} length mismatch"));
+        }
+        let width = a.len() / (x.b * x.t);
+        for (i, (&v, &w)) in a.iter().zip(b).enumerate() {
+            let t = if matches!(name, "lse" | "delta") {
+                i % x.t
+            } else {
+                i / width % x.t
+            };
+            if keep(name, t) && (!v.is_finite() || !w.is_finite() || (v - w).abs() > tol) {
+                return Err(format!("{name}[{i}] at token {t}: clean {v}, poisoned {w}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn poison_cases() -> impl Iterator<Item = (Case, usize)> {
+    // Aligned and partial scans, including a document spanning chunks
+    // before and after the cut. The final case has multiple internal BOS.
+    [
+        (2, 1),
+        (69, 15),
+        (96, 16),
+        (96, 31),
+        (96, 32),
+        (69, 63),
+        (96, 64),
+        (73, 41),
+    ]
+    .into_iter()
+    .map(|(t, cut)| {
+        let mut x = Case::new(1, t, 2, 1);
+        let edges: &[usize] = if cut == 41 {
+            &[7, 19, 41, 46, 65]
+        } else {
+            std::slice::from_ref(&cut)
+        };
+        for (i, id) in x.doc.iter_mut().enumerate() {
+            *id = edges.partition_point(|&edge| edge <= i) as i32;
+        }
+        x.round_inputs();
+        (x, cut)
+    })
+}
+
+fn check_poison(
+    x: &Case,
+    cut: usize,
+    run: impl Fn(&Case) -> Result<ResultSet, String>,
+) -> Result<(), String> {
+    let clean = run(x)?;
+    for prefix in [true, false] {
+        for poison in [f32::NAN, f32::INFINITY] {
+            let mut z = x.clone();
+            for (data, width) in [
+                (&mut z.q, x.h * 64),
+                (&mut z.k, x.g * 64),
+                (&mut z.v, x.g * 64),
+                (&mut z.go, x.h * 64),
+                (&mut z.alpha, x.g * 64),
+                (&mut z.beta, x.g),
+            ] {
+                for batch in data.chunks_exact_mut(x.t * width) {
+                    let (left, right) = batch.split_at_mut(cut * width);
+                    if prefix { left } else { right }.fill(poison);
+                }
+            }
+            check_rows(x, &clean, &run(&z)?, |_, t| (t < cut) != prefix, 0.)
+                .map_err(|e| format!("BOS {cut}, prefix={prefix}, {poison}: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+// A future K/V cannot affect earlier queries, while a past dO cannot
+// affect later KV gradients. Test both uniform and mixed diagonal tiles.
+fn check_causal_poison(run: impl Fn(&Case) -> Result<ResultSet, String>) -> Result<(), String> {
+    let mut x = Case::new(1, 69, 2, 1);
+    x.doc.fill(0);
+    x.doc[37..].fill(1);
+    x.round_inputs();
+    let clean = run(&x)?;
+    for cut in [7, 15, 16, 31, 32, 43, 63, 64] {
+        let mut future = x.clone();
+        future.v[cut * 64] = f32::INFINITY;
+        future.k[cut * 64 + 1] = f32::NAN;
+        check_rows(
+            &x,
+            &clean,
+            &run(&future)?,
+            |name, t| t < cut && matches!(name, "out" | "lse" | "delta" | "dq"),
+            1e-5,
+        )
+        .map_err(|e| format!("future KV {cut}: {e}"))?;
+        let mut past = x.clone();
+        past.go[(cut - 1) * x.h * 64] = f32::INFINITY;
+        past.q[(cut - 1) * x.h * 64 + 1] = f32::NAN;
+        check_rows(
+            &x,
+            &clean,
+            &run(&past)?,
+            |name, t| t >= cut && matches!(name, "dk" | "dv"),
+            1e-5,
+        )
+        .map_err(|e| format!("past query {cut}: {e}"))?;
+    }
+    Ok(())
+}
+
 fn dot(x: &[f32], y: &[f32]) -> f32 {
     x[..64].iter().zip(y).map(|(a, b)| a * b).sum()
 }
@@ -1578,19 +1962,20 @@ fn flash_reference(x: &Case, prior: Option<&ResultSet>) -> ResultSet {
         y.dv.copy_from_slice(&old.dv);
     }
     let mut p = vec![0.; x.t];
+    let mut base = 0;
     for i in 0..x.b * x.t {
-        let base = i / x.t * x.t;
+        if x.reset(i) {
+            base = i;
+        }
+        // Every score, value and gradient MAC uses this same causal
+        // segment. A zero probability cannot mask a nonfinite operand.
         for h in 0..x.h {
             let q = (i * x.h + h) * 64;
             let stat = (i / x.t * x.h + h) * x.t + i % x.t;
             let kv = |j: usize| (j * x.g + h / (x.h / x.g)) * 64;
             let mut max = f32::NEG_INFINITY;
             for j in base..=i {
-                let s = if x.doc[j] == x.doc[i] {
-                    0.125 * dot(&x.q[q..], &x.k[kv(j)..])
-                } else {
-                    f32::NEG_INFINITY
-                };
+                let s = 0.125 * dot(&x.q[q..], &x.k[kv(j)..]);
                 p[j - base] = s;
                 max = max.max(s);
             }
@@ -1684,11 +2069,16 @@ fn kda_reference(x: &Case) -> ResultSet {
                     let dv = du * x.beta[k / 64];
                     y.dv[k + f] = dv;
                     for d in 0..64 {
-                        let old = if reset { 0. } else { prev[a + d] };
-                        y.dk[k + d] += ds[a + d] * u - dv * old * x.alpha[k + d];
-                        let dp = ds[a + d] - dv * x.k[k + d];
-                        y.da[k + d] += dp * old;
-                        ds[a + d] = if reset { 0. } else { dp * x.alpha[k + d] };
+                        if reset {
+                            y.dk[k + d] += ds[a + d] * u;
+                            ds[a + d] = 0.;
+                        } else {
+                            let old = prev[a + d];
+                            y.dk[k + d] += ds[a + d] * u - dv * old * x.alpha[k + d];
+                            let dp = ds[a + d] - dv * x.k[k + d];
+                            y.da[k + d] += dp * old;
+                            ds[a + d] = dp * x.alpha[k + d];
+                        }
                     }
                 }
             }
@@ -1740,6 +2130,15 @@ struct Verifier<'a> {
 
 impl Verifier<'_> {
     fn flash<T: Storage>(&self, c: &Case, check_add: bool) -> Result<(ResultSet, f32), String> {
+        self.run_flash::<T>(c, check_add, true)
+    }
+
+    fn run_flash<T: Storage>(
+        &self,
+        c: &Case,
+        check_add: bool,
+        validate_all: bool,
+    ) -> Result<(ResultSet, f32), String> {
         let s = AttnShape::new(c.b, c.t, c.h, c.g)?;
         let hip = self.hip;
         let send =
@@ -1790,6 +2189,9 @@ impl Verifier<'_> {
             lse: download(&lse)?,
             delta: download(&delta)?,
         };
+        if !validate_all {
+            return Ok((got, 0.));
+        }
         let tol = if T::DTYPE == FlashDtype::F32 {
             1e-5
         } else {
@@ -1814,6 +2216,12 @@ impl Verifier<'_> {
     }
 
     fn kda(&self, c: &Case) -> Result<(ResultSet, f32), String> {
+        let got = self.run_kda(c)?;
+        let max = got.compare(&kda_reference(c), 1e-6)?;
+        Ok((got, max))
+    }
+
+    fn run_kda(&self, c: &Case) -> Result<ResultSet, String> {
         let s = AttnShape::new(c.b, c.t, c.h, c.g)?;
         let hip = self.hip;
         let q = upload(hip, &c.q)?;
@@ -1879,8 +2287,7 @@ impl Verifier<'_> {
                 return Err(format!("nonzero BOS gate gradient at {i}"));
             }
         }
-        let max = got.compare(&kda_reference(c), 1e-6)?;
-        Ok((got, max))
+        Ok(got)
     }
 }
 
@@ -1949,6 +2356,15 @@ pub fn verify_attn_kernels_gpu(
         )
         .map_err(|e| format!("flash_bf16: {e}"))?;
     }
+    let f32_run = |x: &Case| test.run_flash::<f32>(x, false, false).map(|p| p.0);
+    let bf16_run = |x: &Case| test.run_flash::<u16>(x, false, false).map(|p| p.0);
+    for (x, cut) in poison_cases() {
+        check_poison(&x, cut, f32_run).map_err(|e| format!("flash_f32: {e}"))?;
+        check_poison(&x, cut, bf16_run).map_err(|e| format!("flash_bf16: {e}"))?;
+        check_poison(&x, cut, |z| test.run_kda(z)).map_err(|e| format!("kda: {e}"))?;
+    }
+    check_causal_poison(f32_run)?;
+    check_causal_poison(bf16_run)?;
     Ok(format!(
         "FlashGQA FP32 {fp:.3e}, BF16 {bf:.3e}, KDA FP32 {kd:.3e}, Shared KV passed, cross-BOS leak 0.00e0"
     ))
@@ -2115,7 +2531,15 @@ pub fn profile_attn_150m(
         launch!(k.solve, s.grid(n, false), 64, stream, s, kx, buf_p)
     })?;
     let t_kfscan = time_it(stream, &e0, &e1, || unsafe {
-        launch!(k.scan, s.grid(16, false), 128, stream, s, kx, buf_p)
+        launch!(
+            k.scan,
+            s.grid(k.scan_blocks, false),
+            k.scan_threads,
+            stream,
+            s,
+            kx,
+            buf_p
+        )
     })?;
     let t_kread = time_it(stream, &e0, &e1, || unsafe {
         launch!(k.read, s.grid(n, false), 256, stream, s, kx, buf_p)
@@ -2124,7 +2548,16 @@ pub fn profile_attn_150m(
         launch!(k.du, s.grid(n, false), 64, stream, s, kx, buf_p, ky)
     })?;
     let t_krscan = time_it(stream, &e0, &e1, || unsafe {
-        launch!(k.rev, s.grid(16, false), 128, stream, s, kx, buf_p, ky)
+        launch!(
+            k.rev,
+            s.grid(k.scan_blocks, false),
+            k.scan_threads,
+            stream,
+            s,
+            kx,
+            buf_p,
+            ky
+        )
     })?;
     let t_kbeta = time_it(stream, &e0, &e1, || unsafe {
         launch!(k.beta, s.grid(n, false), 256, stream, s, kx, buf_p, ky)
@@ -2226,6 +2659,7 @@ mod tests {
             w: &Weights,
             panel: &Tile,
             scalar: bool,
+            mixed: bool,
             valid: impl Fn(usize, usize) -> bool,
             keep: impl Fn(usize) -> bool,
         ) {
@@ -2240,13 +2674,25 @@ mod tests {
                     }
                 }
             } else {
+                let mut tmp = [[0.; 64]; 16];
                 for col in (0..64).step_by(8) {
                     mma(
                         |i, k| w[i][k],
                         |k, j| if keep(k) { panel[k][col + j] } else { 0. },
-                        acc,
+                        if mixed { &mut tmp } else { acc },
                         col,
                     );
+                }
+                if mixed {
+                    for (r, row) in acc.iter_mut().enumerate() {
+                        // Off-diagonal, uniform source. The first column
+                        // determines whether this owner accepts the MMA.
+                        if valid(r, 0) {
+                            for (v, t) in row.iter_mut().zip(tmp[r]) {
+                                *v += t;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2366,24 +2812,27 @@ mod tests {
                                             }
                                         }
                                     }
-                                    let scalar = doc(own) != doc(own + 15)
+                                    let mixed = doc(own) != doc(own + 15);
+                                    let scalar = (mixed && doc(tile) != doc(tile + 15))
                                         || (tile == own
                                             && key
                                                 .iter()
                                                 .chain(&val)
                                                 .flatten()
                                                 .any(|a| !a.is_finite()));
-                                    let keep = |j| tile + j < x.t && doc(tile + j) == doc(own);
+                                    let keep =
+                                        |j| tile + j < x.t && (mixed || doc(tile + j) == doc(own));
                                     product(
                                         &mut acc,
                                         &w,
                                         if mode == Fwd { &val } else { &key },
                                         scalar,
+                                        mixed,
                                         live,
                                         keep,
                                     );
                                     if rev {
-                                        product(&mut dv, &prob, &val, scalar, live, keep);
+                                        product(&mut dv, &prob, &val, scalar, mixed, live, keep);
                                     }
                                 }
                             }
@@ -2420,6 +2869,21 @@ mod tests {
                 }
             }
             y
+        }
+
+        #[test]
+        fn flash_bf16_nonfinite_boundaries() {
+            for (x, cut) in poison_cases() {
+                tiled(&x, None)
+                    .compare(&flash_reference(&x, None), 2e-3)
+                    .unwrap();
+                check_poison(&x, cut, |z| Ok(tiled(z, None))).unwrap();
+            }
+        }
+
+        #[test]
+        fn flash_bf16_nonfinite_causal_panels() {
+            check_causal_poison(|x| Ok(tiled(x, None))).unwrap();
         }
 
         #[test]
@@ -2570,6 +3034,15 @@ mod tests {
     }
 
     #[test]
+    fn nonfinite_references() {
+        for (x, cut) in poison_cases() {
+            check_poison(&x, cut, |z| Ok(flash_reference(z, None))).unwrap();
+            check_poison(&x, cut, |z| Ok(kda_reference(z))).unwrap();
+        }
+        check_causal_poison(|x| Ok(flash_reference(x, None))).unwrap();
+    }
+
+    #[test]
     fn no_document_leak_in_either_direction() {
         for (a, b, cut) in isolation_cases() {
             flash_reference(&a, None)
@@ -2648,12 +3121,70 @@ mod tests {
         {
             row[1..].fill(0.);
         }
-        let reference = kda_reference(&x);
+        wy(&x).compare(&kda_reference(&x), 1e-6).unwrap();
+    }
+
+    #[test]
+    fn wy_nonfinite_boundaries_and_transpose() {
+        for (mut x, cut) in poison_cases() {
+            for row in
+                x.v.as_chunks_mut::<64>()
+                    .0
+                    .iter_mut()
+                    .chain(x.go.as_chunks_mut::<64>().0.iter_mut())
+            {
+                row[1..].fill(0.);
+            }
+            wy(&x).compare(&kda_reference(&x), 1e-6).unwrap();
+            check_poison(&x, cut, |z| Ok(wy(z))).unwrap();
+        }
+    }
+
+    #[test]
+    fn wy_two_singletons() {
+        let mut x = Case::new(1, 2, 1, 1);
+        x.doc = vec![0, 1];
+        x.q.fill(0.);
+        x.k.fill(0.);
+        x.v.fill(0.);
+        x.beta.fill(1.);
+        x.q[64] = 1.;
+        x.k[64] = 1.;
+        x.v[64] = 1.;
+        for poison in [f32::NAN, f32::INFINITY] {
+            x.v[0] = poison;
+            x.alpha[64] = poison;
+            let y = wy(&x);
+            assert_eq!(y.out[64], 1.);
+            assert_eq!(y.da[64], 0.);
+            assert!(y.dk[64].is_finite());
+        }
+    }
+
+    // One active value column. Materialize the WY intermediates and
+    // replay the per-key recurrence to recover dQ, dK and dAlpha.
+    fn wy(x: &Case) -> ResultSet {
+        assert_eq!((x.b, x.g), (1, 1));
+        let mut result = ResultSet::zeros(x, true);
         let mut state = [0f32; 64];
         let mut adjoint = [0f32; 64];
         let mut cache = Vec::new();
         for start in (0..x.t).step_by(32) {
             let n = 32.min(x.t - start);
+            let mut lo = [0; 32];
+            let mut prefix_end = n;
+            for i in 0..n {
+                if x.reset(start + i) {
+                    prefix_end = prefix_end.min(i);
+                    lo[i] = i;
+                } else if i > 0 {
+                    lo[i] = lo[i - 1];
+                }
+            }
+            let suffix = lo[n - 1];
+            if prefix_end == 0 {
+                state.fill(0.);
+            }
             let mut prefix = vec![[0.; 64]; n];
             let mut exit = vec![[0.; 64]; n];
             let mut lower = vec![vec![0.; n]; n];
@@ -2665,9 +3196,12 @@ mod tests {
                 source.copy_from_slice(&x.k[(start + j) * 64..(start + j + 1) * 64]);
                 for i in j..n {
                     let t = start + i;
+                    if j < lo[i] {
+                        break;
+                    }
                     for d in 0..64 {
-                        let gate = if x.reset(t) { 0. } else { x.alpha[t * 64 + d] };
-                        if j == 0 {
+                        let gate = x.alpha[t * 64 + d];
+                        if j == 0 && i < prefix_end {
                             prefix[i][d] = gate * if i == 0 { 1. } else { prefix[i - 1][d] };
                         }
                         if i != j {
@@ -2675,74 +3209,121 @@ mod tests {
                         }
                     }
                     if i > j {
-                        lower[i][j] = x.beta[t] * dot(&source, &x.k[t * 64..]);
+                        lower[i][j] = dot(&source, &x.k[t * 64..]);
                     }
                     for h in 0..x.h {
                         read[i * x.h + h][j] = dot(&source, &x.q[(t * x.h + h) * 64..]);
                     }
                 }
-                exit[j] = source;
+                if j >= suffix {
+                    exit[j] = source;
+                }
             }
             for i in 0..n {
                 let t = start + i;
                 u[i] = x.beta[t] * x.v[t * 64];
-                for d in 0..64 {
-                    w[i][d] = x.beta[t] * prefix[i][d] * x.k[t * 64 + d];
+                if i < prefix_end {
+                    for d in 0..64 {
+                        w[i][d] = x.beta[t] * prefix[i][d] * x.k[t * 64 + d];
+                    }
                 }
-                for j in 0..i {
-                    u[i] -= lower[i][j] * u[j];
+                for j in lo[i]..i {
+                    u[i] -= x.beta[t] * lower[i][j] * u[j];
                     let (w_head, w_tail) = w.split_at_mut(i);
                     for (dst, src) in w_tail[0].iter_mut().zip(&w_head[j]) {
-                        *dst -= lower[i][j] * *src;
+                        if i < prefix_end {
+                            *dst -= x.beta[t] * lower[i][j] * *src;
+                        }
                     }
                 }
             }
             for i in 0..n {
-                u[i] -= dot(&w[i], &state);
+                if i < prefix_end {
+                    u[i] -= dot(&w[i], &state);
+                }
                 for h in 0..x.h {
                     let q = ((start + i) * x.h + h) * 64;
                     let mut out = 0.;
-                    for d in 0..64 {
-                        out += state[d] * prefix[i][d] * x.q[q + d];
+                    if i < prefix_end {
+                        for d in 0..64 {
+                            out += state[d] * prefix[i][d] * x.q[q + d];
+                        }
                     }
-                    for j in 0..=i {
+                    for j in lo[i]..=i {
                         out += read[i * x.h + h][j] * u[j];
                     }
-                    assert!((out - reference.out[q]).abs() < 1e-6);
+                    result.out[q] = out;
                 }
             }
+            let incoming = state;
             for d in 0..64 {
-                state[d] *= prefix[n - 1][d];
-                for i in 0..n {
+                state[d] = if prefix_end == n {
+                    state[d] * prefix[n - 1][d]
+                } else {
+                    0.
+                };
+                for i in suffix..n {
                     state[d] += exit[i][d] * u[i];
                 }
             }
-            cache.push((start, n, prefix, exit, lower, read));
+            cache.push((
+                start, n, prefix, exit, lower, read, incoming, u, lo, prefix_end, suffix,
+            ));
         }
-        for (start, n, prefix, mut y, lower, read) in cache.into_iter().rev() {
+        for (start, n, prefix, mut y, lower, read, incoming, u, lo, prefix_end, suffix) in
+            cache.into_iter().rev()
+        {
+            let reset = start + n == x.t || x.reset(start + n);
+            if reset {
+                adjoint.fill(0.);
+            }
             let mut z = vec![0.; n];
             for i in (0..n).rev() {
                 for h in 0..x.h {
                     for j in i..n {
+                        if i < lo[j] {
+                            break;
+                        }
                         z[i] += read[j * x.h + h][i] * x.go[((start + j) * x.h + h) * 64];
                     }
                 }
                 for j in (i + 1..n).rev() {
-                    z[i] -= lower[j][i] * z[j];
+                    if i < lo[j] {
+                        continue;
+                    }
+                    z[i] -= x.beta[start + j] * lower[j][i] * z[j];
                     let (y_head, y_tail) = y.split_at_mut(j);
                     for (dst, src) in y_head[i].iter_mut().zip(&y_tail[0]) {
-                        *dst -= lower[j][i] * *src;
+                        *dst -= x.beta[start + j] * lower[j][i] * *src;
                     }
                 }
             }
             let mut next = [0.; 64];
-            for d in 0..64 {
-                next[d] = prefix[n - 1][d] * adjoint[d];
+            if !reset && prefix_end == n {
+                for d in 0..64 {
+                    next[d] = prefix[n - 1][d] * adjoint[d];
+                }
             }
             for i in 0..n {
                 let t = start + i;
-                let dv = x.beta[t] * (z[i] + dot(&y[i], &adjoint));
-                assert!((dv - reference.dv[t * 64]).abs() < 1e-6);
+                if !reset && i >= suffix {
+                    z[i] += dot(&y[i], &adjoint);
+                }
+                let dv = x.beta[t] * z[i];
+                result.dv[t * 64] = dv;
+                let mut err = x.v[t * 64];
+                if i < prefix_end {
+                    for d in 0..64 {
+                        err -= prefix[i][d] * x.k[t * 64 + d] * incoming[d];
+                    }
+                }
+                for j in lo[i]..i {
+                    err -= lower[i][j] * u[j];
+                }
+                result.db[t] = err * z[i];
+                if i >= prefix_end {
+                    continue;
+                }
                 for d in 0..64 {
                     let mut ds = -dv * x.k[t * 64 + d];
                     for h in 0..x.h {
@@ -2752,7 +3333,85 @@ mod tests {
                     next[d] += prefix[i][d] * ds;
                 }
             }
+            for d in 0..64 {
+                let mut rows = [0.; 33];
+                rows[0] = incoming[d];
+                for i in 0..n {
+                    let k = (start + i) * 64 + d;
+                    let old = if x.reset(start + i) {
+                        0.
+                    } else {
+                        rows[i] * x.alpha[k]
+                    };
+                    rows[i + 1] = old + x.k[k] * u[i];
+                }
+                let mut ds = adjoint[d];
+                for i in (0..n).rev() {
+                    let t = start + i;
+                    let k = t * 64 + d;
+                    for h in 0..x.h {
+                        let q = (t * x.h + h) * 64;
+                        ds += x.q[q + d] * x.go[q];
+                        result.dq[q + d] = rows[i + 1] * x.go[q];
+                    }
+                    let dv = result.dv[t * 64];
+                    result.dk[k] = ds * u[i];
+                    if x.reset(t) {
+                        ds = 0.;
+                    } else {
+                        result.dk[k] -= dv * rows[i] * x.alpha[k];
+                        ds -= dv * x.k[k];
+                        result.da[k] = ds * rows[i];
+                        ds *= x.alpha[k];
+                    }
+                }
+            }
             adjoint = next;
+        }
+        result
+    }
+
+    #[test]
+    fn cuda_scan_transpose_roundtrip() {
+        // Emulate both CTA halves, the 8x4 value assignment and the
+        // global stores for Sin/Fs, U/Z and dV (including partial rows).
+        for n in [1, 15, 16, 31, 32] {
+            let mut out = [[usize::MAX; 64]; 32];
+            for block in 0..2 {
+                let mut io = [[usize::MAX; 32]; 32];
+                for warp in 0..8 {
+                    for i in (warp..n).step_by(8) {
+                        for lane in 0..32 {
+                            io[i][i ^ lane] = i * 64 + block * 32 + lane;
+                        }
+                    }
+                }
+                for warp in 0..8 {
+                    for v in 0..4 {
+                        let col = warp * 4 + v;
+                        let mut banks = 0u32;
+                        for lane in 0..32 {
+                            banks |= 1 << (lane ^ col);
+                            if lane < n {
+                                let cell = &mut io[lane][lane ^ col];
+                                assert_eq!(*cell, lane * 64 + block * 32 + col);
+                                *cell += 1;
+                            }
+                        }
+                        assert_eq!(banks, u32::MAX);
+                    }
+                }
+                for warp in 0..8 {
+                    for i in (warp..n).step_by(8) {
+                        for lane in 0..32 {
+                            out[i][block * 32 + lane] = io[i][i ^ lane];
+                        }
+                    }
+                }
+            }
+            for (i, &value) in out.iter().flatten().enumerate() {
+                assert_eq!(value, if i < n * 64 { i + 1 } else { usize::MAX });
+            }
         }
     }
 
