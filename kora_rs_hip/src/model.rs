@@ -1168,7 +1168,18 @@ impl Builder<'_> {
             let first = s.tmp.f(n);
             let next = s.tmp.f(9 * m);
             launch!(s, "segment_init", blocks(n), first, n);
-            launch!(s, "segment_build", 1, keys, first, next, m, v, bi, tri);
+            launch!(
+                s,
+                "segment_build",
+                9 * m.div_ceil(1024).min(32),
+                keys,
+                first,
+                next,
+                m,
+                v,
+                bi,
+                tri
+            );
             launch!(
                 s,
                 "hit_count",
@@ -1502,7 +1513,11 @@ impl Builder<'_> {
         let norm = self.layer(i, if j == 0 { "pre.weight" } else { "post.weight" });
         let trained = if j == 0 { d } else { c.post_width(i) };
         let aux = self.save.f(m * 5);
-        let h = self.save.f(n);
+        let fused = trained == d && d <= 1024 && d.is_multiple_of(4);
+        let grouped = self.vector_gain(trained);
+        let zc = c.zero_centered_rms as i32;
+        // The fused read saves only inv_rms. FoldedNorm keeps the raw read.
+        let h = self.save.f(if fused { m } else { n });
         let pre = self.save.f(n);
         // Only recurrent gates and the router need full-precision z for dW.
         let need_fp32 = if j == 0 {
@@ -1515,7 +1530,10 @@ impl Builder<'_> {
         } else {
             self.save.f(n)
         };
-        let delta = self.save.f(n);
+        // Preserve cuBLAS FP32 output and the full-precision MoE sum.
+        let packed_grad = self.rt.use_bf16 && (j == 0 || !c.is_routed(i));
+        let packed_delta = packed_grad && !self.direct_bf16_to_f32;
+        let delta = self.save.data(n, packed_delta);
         let wt = self.tmp.f(8 * d);
         launch!(
             self,
@@ -1527,8 +1545,29 @@ impl Builder<'_> {
             4,
             0
         );
-        launch!(self, "mhc2_read_fwd", m, x, wt, h, aux, m, d, ortho, 0);
-        self.norm(h, norm, pre, trained);
+        if fused {
+            // Canon4 and its weight gradient both consume FP32.
+            launch!(
+                self,
+                "mhc2_read_zc_rmsnorm_fwd",
+                m,
+                x,
+                wt,
+                norm.w,
+                pre,
+                aux,
+                h,
+                m,
+                d,
+                ortho,
+                zc,
+                grouped as i32,
+                0
+            );
+        } else {
+            launch!(self, "mhc2_read_fwd", m, x, wt, h, aux, m, d, ortho, 0);
+            self.norm(h, norm, pre, trained);
+        }
         launch!(
             self,
             "canon4_fwd",
@@ -1564,27 +1603,55 @@ impl Builder<'_> {
                 0
             );
             s.reduce(dw, conv.g, parts, 4 * d);
-            let dh = s.tmp.f(n);
-            s.norm_bwd(h, norm, dp, dh, trained);
             let wt = s.tmp.f(8 * d);
             let dl = s.tmp.f(4 * m);
             launch!(s, "transpose_small", blocks(8 * d), hc.w, wt, 2 * d, 4, 0);
-            launch!(
-                s,
-                "mhc2_read_bwd",
-                m,
-                x,
-                wt,
-                aux,
-                dh,
-                dc,
-                io.ds,
-                dl,
-                m,
-                d,
-                ortho,
-                1
-            );
+            if fused {
+                let rows = if grouped { m.div_ceil(4) } else { m };
+                let dg = s.tmp.f(rows * d);
+                launch!(
+                    s,
+                    "mhc2_read_zc_rmsnorm_bwd",
+                    rows,
+                    x,
+                    wt,
+                    aux,
+                    dp,
+                    dc,
+                    norm.w,
+                    h,
+                    io.ds,
+                    dl,
+                    dg,
+                    m,
+                    d,
+                    ortho,
+                    1,
+                    zc,
+                    grouped as i32,
+                    0
+                );
+                s.reduce(dg, norm.g, rows, d);
+            } else {
+                let dh = s.tmp.f(n);
+                s.norm_bwd(h, norm, dp, dh, trained);
+                launch!(
+                    s,
+                    "mhc2_read_bwd",
+                    m,
+                    x,
+                    wt,
+                    aux,
+                    dh,
+                    dc,
+                    io.ds,
+                    dl,
+                    m,
+                    d,
+                    ortho,
+                    1
+                );
+            }
             let dw = s.tmp.f(parts * 8 * d);
             launch!(
                 s,
@@ -1618,7 +1685,7 @@ impl Builder<'_> {
         launch!(
             self,
             "mhc2_write_fwd",
-            blocks(n),
+            n.div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
             x,
             delta,
             aux,
@@ -1626,13 +1693,17 @@ impl Builder<'_> {
             m,
             d,
             ortho,
-            0
+            packed_delta as i32
         );
         self.adj(|s| {
             // Each channel consumes both incoming lanes before replacing either.
             launch!(
                 s,
-                "mhc2_write_bwd",
+                if packed_grad {
+                    "mhc2_write_bwd_bf16"
+                } else {
+                    "mhc2_write_bwd"
+                },
                 m,
                 x,
                 delta,
@@ -1645,7 +1716,7 @@ impl Builder<'_> {
                 d,
                 ortho,
                 0,
-                0
+                packed_delta as i32
             );
         });
     }
@@ -1915,15 +1986,21 @@ impl Builder<'_> {
             l,
             half as i32
         );
-        self.linear_packed(m, d, d, gated, out, delta, bf, false);
+        self.linear_packed(
+            m,
+            d,
+            d,
+            gated,
+            out,
+            delta,
+            bf,
+            bf && !self.direct_bf16_to_f32,
+        );
         self.adj(|s| {
             let dg = s.tmp.data(n, bf);
             let go = s.tmp.data(m * h, bf);
             let dctx = s.tmp.data(nq, half);
-            let mark = s.tmp.used;
-            let dy = s.cast(dd, n, bf);
-            s.linear_packed_bwd(m, d, d, gated, out, dy, dg, bf, bf, false);
-            s.tmp.used = mark;
+            s.linear_packed_bwd(m, d, d, gated, out, dd, dg, bf, bf, false);
             launch!(
                 s,
                 "context_gate",
@@ -2199,6 +2276,10 @@ impl Builder<'_> {
             false,
         );
         self.relu(h, NIL, a, m * w, bf);
+        // dy is free until the write VJP, including on checkpoint replay.
+        // On rocBLAS let combine widen the BF16 shared contribution itself.
+        let packed = bf && !self.direct_bf16_to_f32;
+        let shared = if routed && packed { dy } else { y };
         self.gemm(
             m,
             d,
@@ -2207,15 +2288,16 @@ impl Builder<'_> {
             true,
             a,
             if bf { down.b } else { down.w },
-            y,
+            shared,
             bf,
-            false,
+            packed,
             false,
         );
         self.adj(|s| {
             let a = s.tmp.data(m * w, bf);
             let dh = s.tmp.data(m * w, bf);
-            let g = s.cast(dy, m * d, bf);
+            // The MoE VJP runs first and packs dy into the dead FP32 delta.
+            let g = if routed && bf { y } else { dy };
             s.relu(h, NIL, a, m * w, bf);
             s.gemm(d, w, m, true, false, g, a, down.g, bf, false, true);
             s.gemm(
@@ -2248,7 +2330,7 @@ impl Builder<'_> {
             );
         });
         if routed {
-            self.moe(i, z, x, y, dy, dz);
+            self.moe(i, z, x, shared, y, dy, dz);
         }
     }
     fn batched(
@@ -2357,7 +2439,7 @@ impl Builder<'_> {
             );
         }
     }
-    fn moe(&mut self, i: usize, z: P, input: P, y: P, dy: P, dz: P) {
+    fn moe(&mut self, i: usize, z: P, input: P, shared: P, y: P, dy: P, dz: P) {
         let c = self.c;
         let (m, d, e, w, bf) = (self.m, c.d, c.experts, c.expert_width, self.rt.use_bf16);
         let (t, width) = moe_tile_geometry(m, e);
@@ -2446,10 +2528,12 @@ impl Builder<'_> {
             blocks(m * d),
             r.prob,
             saved_u,
+            shared,
             y,
             m * d,
             d,
-            bf as i32
+            bf as i32,
+            (bf && !self.direct_bf16_to_f32) as i32
         );
         self.adj(|s| {
             let x = s.tmp.data(slots * d, bf);
@@ -2501,6 +2585,7 @@ impl Builder<'_> {
                 r.prob,
                 saved_u,
                 dy,
+                y,
                 du,
                 dl,
                 d,
@@ -3189,7 +3274,7 @@ impl Plan {
 // Arena slices cannot be turned into owning HipBuffers. Use the public
 // CORE_HIP source verbatim for the raw-address ABI and add the operations
 // spanning multiple kernel families here.
-const MODEL_HIP: &str = r#"
+pub(crate) const MODEL_HIP: &str = r#"
 using U16 = unsigned short;
 #ifdef __CUDACC__
 using ModelF4 = F4;
@@ -3543,13 +3628,16 @@ KERNEL void gather_rows(const int*rows,const void*x,void*y,int n,int m,int d,int
 KERNEL void compact(const int*inv,void*x,void*y,int n,int d,int bf,int back){
     indexed_rows<true>(inv,back?y:x,back?x:y,n,-1,d,bf,back);
 }
-KERNEL void combine(const float*p,const void*u,float*y,int n,int d,int bf){
-    int i=IDX;if(i<n){int r=i/d*2,j=r*d+i%d;y[i]+=2.f*(p[r]*get(u,j,bf)+p[r+1]*get(u,j+d,bf));}
+KERNEL void combine(const float*p,const void*u,const void*shared,float*y,int n,int d,int bf,int packed){
+    int i=IDX;if(i<n){int r=i/d*2,j=r*d+i%d;y[i]=get(shared,i,packed)+2.f*(p[r]*get(u,j,bf)+p[r+1]*get(u,j+d,bf));}
 }
-KERNEL void combine_grad(const int*id,const int*inv,const float*p,const void*u,const float*dy,void*du,float*dl,int d,int e,int bf){
+KERNEL void combine_grad(const int*id,const int*inv,const float*p,const void*u,const float*dy,B*packed,void*du,float*dl,int d,int e,int bf){
     int r=ROW*2;float a=0,b=0;
     COL(c,d){
-        float g=dy[ROW*d+c]*2.f;
+        // The router needs FP32. The shared FFN GEMMs need BF16.
+        float v=dy[ROW*d+c];
+        if(bf)packed[ROW*d+c]=down(v);
+        float g=v*2.f;
         a+=g*get(u,r*d+c,bf);b+=g*get(u,(r+1)*d+c,bf);
         put(du,inv[r]*d+c,p[r]*g,bf);put(du,inv[r+1]*d+c,p[r+1]*g,bf);
     }
@@ -5113,6 +5201,69 @@ mod tests {
     }
 
     #[test]
+    fn fused_branch_schedule() {
+        for (c, b) in [(&cases()[2], 2), (&cases()[3], 8)] {
+            for direct in [false, true] {
+                for ck in [false, true] {
+                    let plan =
+                        Plan::build_for_backend(c, runtime(b, 4096, ck), [NIL; 3], direct).unwrap();
+                    let tags: Vec<_> = plan
+                        .tapes
+                        .iter()
+                        .flat_map(|t| t.f.iter().chain(&t.b))
+                        .filter(|op| op.train)
+                        .map(|op| op.tag)
+                        .collect();
+                    let count = |name: &str| tags.iter().filter(|&&k| k == name).count();
+                    let branches = 2 * c.effective_layers();
+                    let visits = 1 + usize::from(ck);
+                    assert_eq!(count("mhc2_read_zc_rmsnorm_fwd"), branches * visits);
+                    assert_eq!(count("mhc2_read_zc_rmsnorm_bwd"), branches);
+                    assert_eq!(count("mhc2_read_fwd") + count("mhc2_read_bwd"), 0);
+                    assert_eq!(
+                        count("mhc2_write_bwd_bf16"),
+                        c.effective_layers() + c.dense_layers
+                    );
+                    assert_eq!(count("mhc2_write_bwd"), count("combine_grad"));
+                    assert_eq!(count("combine"), visits * count("combine_grad"));
+                    assert_eq!(count("gain_vec"), 2);
+                    println!(
+                        "D={} direct={direct} ck={ck} launches={} act={} tmp={} casts={} expands={}",
+                        c.d,
+                        tags.len(),
+                        plan.sizes[1],
+                        plan.sizes[2],
+                        count("f32_to_bf16"),
+                        count("bf16_to_f32_scaled_add")
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn folded_post_gain_stays_separate() {
+        let c = &cases()[1];
+        let (lo, hi) = c.loop_layer_range().unwrap();
+        let folded = (0..c.layers)
+            .chain(lo..hi)
+            .filter(|&i| c.post_width(i) != c.d)
+            .count();
+        assert!(folded > 0);
+        let plan = Plan::build(c, runtime(2, 33, false), [NIL; 3]).unwrap();
+        for tag in ["mhc2_read_fwd", "mhc2_read_bwd"] {
+            assert_eq!(
+                plan.tapes
+                    .iter()
+                    .flat_map(|t| t.f.iter().chain(&t.b))
+                    .filter(|op| op.tag == tag)
+                    .count(),
+                folded
+            );
+        }
+    }
+
+    #[test]
     fn kora_150m_projection_cast_budget() {
         let c = &cases()[2];
         let mut rt = runtime(2, 4096, false);
@@ -5132,7 +5283,7 @@ mod tests {
             count("rocblas_gemm"),
             count("rocblas_batched_gemm")
         );
-        assert!(casts <= 84 && adds <= 203);
+        assert!(casts <= 48 && adds <= 167);
         assert_eq!(count("projection_dz"), c.effective_layers());
         assert_eq!(count("pointer_extra"), 1);
         assert_eq!(count("relu_float"), 0);

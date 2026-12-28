@@ -7,6 +7,9 @@
 //! axis with reduce_f32_partials. M = B*T, D = width, H = number of heads.
 //! The launch table below specifies buffer extents in ABI order.
 //!
+//! The fused mHC2 read requires D divisible by four and at most 1024.
+//! It saves one more inverse RMS per row and accepts either gain convention.
+//! grouped=1 uses gain_vec order and emits ceil(M/4) gain gradient rows.
 //! The mHC2 read saves five controls per token. Backpropagate the write,
 //! then the branch, then the read with accum=1, followed by mhc2_proj_bwd.
 //! For KDA run prep per Q/K tensor, then kda_gates separately. Reduce dra
@@ -394,9 +397,8 @@ template<class V> DEV V adjoint(const float* p,F4 g) {
 // Burn packed mHC2. aux = [mix, read, post0, post1, inv_rms] per token.
 // The write adjoint returns three control derivatives. Feed them to the read
 // adjoint together with the gradient through the branch, then reduce dproj.
-template<class V> DEV void read_streams(const float* x,const float* proj,void* y,float* aux,int d,int ortho,int bf) {
+template<class V> DEV float read_controls(const float* x,const float* proj,float* aux,int d,int ortho) {
     constexpr int n=sizeof(V)/4;
-    x+=ROW*2*d;
     float sq=0;
     F4 t={};
     for(int c=TX*n;c<2*d;c+=256*n) {
@@ -413,6 +415,12 @@ template<class V> DEV void read_streams(const float* x,const float* proj,void* y
         aux[0]=ortho?s[1]*r:sig(s[1]*r+3.f); aux[1]=a;
         aux[2]=2.f*sig(s[3]*r+.2f); aux[3]=2.f*sig(s[4]*r-.2f); aux[4]=r;
     }
+    return a;
+}
+template<class V> DEV void read_streams(const float* x,const float* proj,void* y,float* aux,int d,int ortho,int bf) {
+    constexpr int n=sizeof(V)/4;
+    x+=ROW*2*d;
+    float a=read_controls<V>(x,proj,aux,d,ortho);
     for(int c=TX*n;c<d;c+=256*n)
         writev(y,ROW*d+c,a*readv<V>(x,c)+(1.f-a)*readv<V>(x,d+c),bf);
 }
@@ -437,7 +445,7 @@ KERNEL void mhc2_write_fwd(const float* x,const void* delta,const float* aux,flo
         write_streams<F4>(x,delta,aux,y,m,d,ortho,bf);
     else write_streams<float>(x,delta,aux,y,m,d,ortho,bf);
 }
-template<class V> DEV void write_grad(const float* x,const void* delta,const float* aux,const float* dy,float* dx,float* dd,float* dc,int d,int ortho,int accum,int bf) {
+template<class V,class Out> DEV void write_grad(const float* x,const void* delta,const float* aux,const float* dy,float* dx,Out* dd,float* dc,int d,int ortho,int accum,int bf) {
     constexpr int n=sizeof(V)/4;
     aux+=ROW*5;
     float u=ortho?tanhf(.5f*aux[0]):0.f, t=1.57079632679f*u;
@@ -450,7 +458,7 @@ template<class V> DEV void write_grad(const float* x,const void* delta,const flo
         V v=readv<V>(x,b),w=readv<V>(x,b+d),z=readv<V>(delta,i,bf);
         savev(dx,b,p*g+q*h,accum);
         savev(dx,b+d,(ortho?-q:q)*g+p*h,accum);
-        writev(dd,i,g*aux[2]+h*aux[3]);
+        writev(dd,i,g*aux[2]+h*aux[3],sizeof(Out)==2);
         if(ortho) {
             V dm=h*(p*v-q*w)-g*(q*v+p*w);
             if constexpr(n==1) s[0]+=dm;
@@ -469,29 +477,31 @@ KERNEL void mhc2_write_bwd(const float* x,const void* delta,const float* aux,con
         write_grad<F4>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
     else write_grad<float>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
 }
-template<class V> DEV void read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum) {
+// The branch GEMM consumes this gradient in BF16. Routed FFNs also need
+// the unrounded gradient for their router and use the FP32 variant above.
+KERNEL void mhc2_write_bwd_bf16(const float* x,const void* delta,const float* aux,const float* dy,float* dx,B* dd,float* dc,int m,int d,int ortho,int accum,int bf) {
+    if(!(d&3) && aligned4(x) && aligned4(delta,bf) && aligned4(dy) && aligned4(dx) && aligned4(dd,1))
+        write_grad<F4>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
+    else write_grad<float>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
+}
+template<bool SingleTile=false,class V> DEV void finish_read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum,int row,V h,V v,V w,float da) {
     constexpr int n=sizeof(V)/4, stride=256*n;
-    x+=ROW*2*d; dx+=ROW*2*d; aux+=ROW*5; dc+=ROW*3; dy+=ROW*d;
-    float a=aux[1],r=aux[4],da=0;
-    // For d <= stride, retain both streams and their projections across
-    // the reductions. Wider rows reuse the last tile and replay the rest.
-    V h={},v={},w={},p={},q={};
-    for(int c=TX*n;c<d;c+=stride) {
-        h=readv<V>(dy,c); v=readv<V>(x,c); w=readv<V>(x,d+c);
-        da=madd(da,h,v-w);
-    }
+    // The fused path always fits one tile, so it needs no global dy replay.
+    const int width=SingleTile?min(d,stride):d;
+    float a=aux[1],r=aux[4];
+    V p={},q={};
     F4 g={ortho?dc[0]:dc[0]*aux[0]*(1.f-aux[0]),sum(da)*a*(1.f-a),
           dc[1]*aux[2]*(1.f-.5f*aux[2]),dc[2]*aux[3]*(1.f-.5f*aux[3])};
-    if(TX<4) dl[ROW*4+TX]=g[TX];
+    if(TX<4) dl[row*4+TX]=g[TX];
     float dot=0;
-    for(int c=TX*n;c<d;c+=stride) {
+    for(int c=TX*n;c<width;c+=stride) {
         p=adjoint<V>(proj+4*c,g); q=adjoint<V>(proj+4*(d+c),g);
-        dot=madd(dot,p,c+stride<d?readv<V>(x,c):v);
-        dot=madd(dot,q,c+stride<d?readv<V>(x,d+c):w);
+        dot=madd(dot,p,!SingleTile && c+stride<d?readv<V>(x,c):v);
+        dot=madd(dot,q,!SingleTile && c+stride<d?readv<V>(x,d+c):w);
     }
     float k=sum(dot)*r*r/(2*d);
-    for(int c=TX*n;c<d;c+=stride) {
-        bool replay=c+stride<d;
+    for(int c=TX*n;c<width;c+=stride) {
+        bool replay=!SingleTile && c+stride<d;
         V z=replay?readv<V>(dy,c):h;
         V u0=replay?readv<V>(x,c):v, u1=replay?readv<V>(x,d+c):w;
         V p0=replay?adjoint<V>(proj+4*c,g):p, p1=replay?adjoint<V>(proj+4*(d+c),g):q;
@@ -499,10 +509,89 @@ template<class V> DEV void read_grad(const float* x,const float* proj,const floa
         savev(dx,d+c,z*(1.f-a)+r*(p1-k*u1),accum);
     }
 }
+template<class V> DEV void read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum) {
+    constexpr int n=sizeof(V)/4, stride=256*n;
+    x+=ROW*2*d; dx+=ROW*2*d; aux+=ROW*5; dc+=ROW*3; dy+=ROW*d;
+    float da=0;
+    // For d <= stride, retain both streams and their projections across
+    // the reductions. Wider rows reuse the last tile and replay the rest.
+    V h={},v={},w={};
+    for(int c=TX*n;c<d;c+=stride) {
+        h=readv<V>(dy,c); v=readv<V>(x,c); w=readv<V>(x,d+c);
+        da=madd(da,h,v-w);
+    }
+    finish_read_grad(x,proj,aux,dy,dc,dx,dl,d,ortho,accum,ROW,h,v,w,da);
+}
 KERNEL void mhc2_read_bwd(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int m,int d,int ortho,int accum) {
     if(!(d&3) && aligned4(x) && aligned4(proj) && aligned4(dy) && aligned4(dx))
         read_grad<F4>(x,proj,aux,dy,dc,dx,dl,d,ortho,accum);
     else read_grad<float>(x,proj,aux,dy,dc,dx,dl,d,ortho,accum);
+}
+// One aligned vector per lane, up to 1024 channels. Only the reduction
+// changes layout: reproduce gain's 256 scalar lanes or gain_vec's single
+// wave of 32 float4 lanes, including its order of multiply-adds.
+template<bool Back> DEV float gain_sum(F4 v,F4 g,const float* w,int d,int zc,int grouped) {
+    __shared__ F4 aligned_tile[256];
+    float* tile=(float*)aligned_tile;
+    __shared__ float total;
+    if(TX*4<d) store4(tile+4*TX,Back?v*g:v);
+    __syncthreads();
+    if(grouped) {
+        if(TX<32) {
+            F4 t={};
+            for(int c=TX*4;c<d;c+=128) {
+                F4 u=load4(tile+c);
+                t+=u*(Back?load4(w+c)+float(zc):u);
+            }
+            float a=wave((t.x+t.y)+(t.z+t.w));
+            if(!TX) total=a;
+        }
+        __syncthreads();
+        return total;
+    }
+    float t=0;
+    COL(c,d) {
+        float u=tile[c];
+        t+=u*(Back?w[c]+zc:u);
+    }
+    return sum(t);
+}
+KERNEL void mhc2_read_zc_rmsnorm_fwd(const float* x,const float* proj,const float* w,void* y,float* aux,float* inv,int m,int d,int ortho,int zc,int grouped,int bf) {
+    x+=ROW*2*d;
+    float a=read_controls<F4>(x,proj,aux,d,ortho);
+    int c=TX*4;
+    F4 v={};
+    if(c<d) v=a*load4(x+c)+(1.f-a)*load4(x+d+c);
+    float r=rsqrtf(gain_sum<false>(v,F4{},w,d,zc,grouped)/d+1e-5f);
+    if(!TX) inv[ROW]=r;
+    if(c<d) writev(y,ROW*d+c,v*r*(load4(w+c)+float(zc)),bf);
+}
+KERNEL void mhc2_read_zc_rmsnorm_bwd(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+    int c=TX*4,rows=grouped?4:1;
+    F4 grad={},weight={};
+    if(c<d) weight=load4(w+c)+float(zc);
+    // Keep the four-row gain_vec partial in registers. Each iteration ends
+    // with block reductions before the shared gain tile can be reused.
+    for(int row=ROW*rows;row<m && row<(ROW+1)*rows;row++) {
+        const float* src=x+row*2*d;
+        const float* ctrl=aux+row*5;
+        float a=ctrl[1],r=inv[row];
+        F4 v={},u={},z={},g={},h={};
+        if(c<d) {
+            v=load4(src+c); u=load4(src+d+c);
+            z=a*v+(1.f-a)*u;
+            g=readv<F4>(dy,row*d+c,bf);
+        }
+        float q=gain_sum<true>(z,g,w,d,zc,grouped)*r*r/d;
+        if(c<d) {
+            h=r*(weight*g-q*z);
+            if(grouped) grad+=g*r*z;
+            else grad=g*r*z;
+        }
+        float da=madd(0.f,h,v-u);
+        finish_read_grad<true>(src,proj,ctrl,nullptr,dc+row*3,dx+row*2*d,dl,d,ortho,accum,row,h,v,u,da);
+    }
+    if(c<d) store4(dg+ROW*d+c,grad);
 }
 KERNEL void mhc2_proj_bwd(const float* x,const float* aux,const float* dl,float* dw,int m,int d,int blocks) {
     int c=IDX%(2*d),b=IDX/(2*d);
@@ -809,22 +898,59 @@ KERNEL void embed_engram_fwd(const int* ids,const int* rel,const B* emb,const vo
         mem[r*8*sw+c]=keep[r/t]*get(j<4?tab0:tab1,rows[j]*sw+c%sw,bf);
     }
 }
-// Each of nine disjoint ID ranges has exactly one list builder. Segments
-// traverse tokens in a fixed order even when all hashes collide. No atomics.
+// Within each of the nine columns, disjoint hash stripes own disjoint
+// list heads. All lanes inspect a tile together, from high tiles to low.
 KERNEL void segment_init(int* first,int count) {
     if(IDX<count) first[IDX]=-1;
 }
 KERNEL void segment_build(const int* keys,int* first,int* next,int m,int vocab,int bi,int tri) {
-    // Keep a single writer per range. Reverse insertion gives the consumer
-    // ascending token order, including repeated IDs. Splitting a column over
-    // blocks would require an ordered merge before the FP32 reduction.
-    int j=TX;
-    if(j>=9) return;
+    int j=ROW%9,stripe=ROW/9,stripes=int(gridDim.x)/9;
     int lo=j==0?0:(j<5?vocab+(j-1)*bi:vocab+4*bi+(j-5)*tri);
     int hi=lo+(j==0?vocab:(j<5?bi:tri));
-    for(int r=m-1;r>=0;r--) {
-        int i=r*9+j,id=keys[i];
-        if(id>=lo && id<hi) { next[i]=first[id]; first[id]=r; }
+    __shared__ int ids[256];
+    __shared__ unsigned masks[5][8];
+    for(int base=(m-1)&~255;base>=0;base-=256) {
+        int r=base+TX,i=r*9+j,id=r<m?keys[i]:-1;
+        unsigned h=unsigned(id)*2654435761u;
+        bool live=id>=lo && id<hi && int(((h>>16)*stripes)>>16)==stripe;
+        ids[TX]=id;
+        // A bit-sliced fingerprint filters candidates before exact comparison.
+        unsigned valid=unsigned(__ballot(live));
+        if(!(TX&31)) masks[0][TX>>5]=valid;
+        #pragma unroll
+        for(int k=0;k<4;k++) {
+            unsigned bits=unsigned(__ballot((h>>k)&1u));
+            if(!(TX&31)) masks[1+k][TX>>5]=bits;
+        }
+        __syncthreads();
+        bool head=live;
+        if(live) {
+            int link=-1;
+            for(int w=0;w<8 && link<0;w++) {
+                if(!head && w<TX/32) continue;
+                unsigned matches=masks[0][w];
+                #pragma unroll
+                for(int k=0;k<4;k++)
+                    matches&=masks[1+k][w]^(((h>>k)&1u)-1u);
+                while(matches) {
+                    int t=w*32+__ffs(matches)-1;
+                    if(ids[t]==id) {
+                        if(t>TX) { link=base+t; break; }
+                        if(t<TX) {
+                            head=false;
+                            // Skip the rest of the preceding lanes.
+                            if(w<TX/32) break;
+                            matches&=(~0u<<(TX&31));
+                        }
+                    }
+                    matches&=matches-1;
+                }
+            }
+            next[i]=link<0?first[id]:link;
+        }
+        // Every tail has read the next tile's head before we replace it.
+        __syncthreads();
+        if(head) first[id]=r;
     }
 }
 KERNEL void embed_engram_segments(const int* keys,const int* first,const int* next,const float* ds,const float* dm,const float* keep,float* de,float* dt0,float* dt1,int m,int t,int d,int vocab,int bi,int tri,int sw) {
@@ -1063,6 +1189,15 @@ kernels! {
         m,d; ortho:i32) [true] => (m*d).div_ceil(256);
     pub mhc2_write_bwd<T>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5], dy:read f32[m*2*d],
         dx:write f32[m*2*d], dd:write f32[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m;
+    pub mhc2_write_bwd_bf16<T>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5], dy:read f32[m*2*d],
+        dx:write f32[m*2*d], dd:write u16[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m;
+    pub mhc2_read_zc_rmsnorm_fwd<T>(x:read f32[m*2*d], proj:read f32[d*8], w:read f32[d], y:write T[m*d],
+        aux:write f32[m*5], inv:write f32[m]; m,d; ortho:i32,zc:i32,grouped:i32)
+        [d<=1024 && d.is_multiple_of(4)] => m;
+    pub mhc2_read_zc_rmsnorm_bwd<T>(x:read f32[m*2*d], proj:read f32[d*8], aux:read f32[m*5], dy:read T[m*d],
+        dc:read f32[m*3], w:read f32[d], inv:read f32[m], dx:write f32[m*2*d], dl:write f32[m*4],
+        dg:write f32[if grouped==1 { m.div_ceil(4)*d } else { m*d }]; m,d; ortho:i32,accum:i32,zc:i32,grouped:i32)
+        [d<=1024 && d.is_multiple_of(4)] => if grouped==1 { m.div_ceil(4) } else { m };
     pub mhc2_read_bwd(x:read f32[m*2*d], proj:read f32[d*8], aux:read f32[m*5], dy:read f32[m*d],
         dc:read f32[m*3], dx:write f32[m*2*d], dl:write f32[m*4]; m,d; ortho:i32,accum:i32) [true] => m;
     pub mhc2_proj_bwd(x:read f32[m*2*d], aux:read f32[m*5], dl:read f32[m*4], dw:write f32[blocks*8*d];
@@ -1111,7 +1246,7 @@ kernels! {
         [m.is_multiple_of(t) && d.is_multiple_of(2) && vocab+4*(bi+tri)<=LIMIT] => m;
     segment_init(first:write i32[count]; count;) [true] => count.div_ceil(256);
     segment_build(keys:read i32[m*9], first:write i32[vocab+4*(bi+tri)], next:write i32[m*9];
-        m,vocab,bi,tri;) [true] => 1;
+        m,vocab,bi,tri;) [vocab+4*(bi+tri)<=LIMIT] => 9*m.div_ceil(1024).min(32);
     embed_engram_segments(keys:read i32[m*9], first:read i32[vocab+4*(bi+tri)], next:read i32[m*9],
         ds:read f32[m*2*d], dm:read f32[m*8*sw], keep:read f32[m/t], de:write f32[vocab*d],
         dt0:write f32[4*bi*sw], dt1:write f32[4*tri*sw]; m,t,d,vocab,bi,tri,sw;)
@@ -1227,6 +1362,7 @@ enum Case {
     Head(bool),
     Gates,
     Mhc(bool),
+    MhcNorm(bool),
     Canon(usize),
     Rope,
     Gate,
@@ -1238,12 +1374,14 @@ enum Case {
     Band,
     Write,
 }
-const CASES: [Case; 16] = [
+const CASES: [Case; 18] = [
     Case::Head(false),
     Case::Head(true),
     Case::Gates,
     Case::Mhc(false),
     Case::Mhc(true),
+    Case::MhcNorm(false),
+    Case::MhcNorm(true),
     Case::Canon(3),
     Case::Canon(4),
     Case::Rope,
@@ -1271,6 +1409,7 @@ impl Case {
             Self::Head(_) => &[64, 64],
             Self::Gates => &[64, 64, 1],
             Self::Mhc(_) => &[8, 32, 4],
+            Self::MhcNorm(_) => &[8, 32, 4, 4],
             Self::Canon(d) => &[8 * d, 4 * d],
             Self::Rope => &[64],
             Self::Gate => &[64, 1],
@@ -1311,6 +1450,14 @@ impl Case {
                 x.iter().zip(&a[1]).map(|(v, b)| sigmoid(v + b)).collect(),
                 vec![2. * sigmoid(a[2][0] - 3f64.ln())],
             ],
+            Self::MhcNorm(ortho) => {
+                let mut out = Self::Mhc(ortho).eval(a);
+                let radius = rms(&out[0]);
+                for (v, w) in out[0].iter_mut().zip(&a[3]) {
+                    *v = *v / radius * (1. + w);
+                }
+                out
+            }
             Self::Mhc(ortho) => {
                 let logits: [f64; 4] = std::array::from_fn(|j| {
                     x.iter()
@@ -1470,6 +1617,35 @@ impl Case {
     }
 }
 
+// Disjoint ID ranges with a hot bucket, random collisions, invalid IDs,
+// and long runs crossing both wave and tile boundaries.
+const SEGMENT_ROWS: [usize; 5] = [1, 17, 1024, 8192, 65536];
+const SEGMENT_WIDTH: usize = 4093;
+fn segment_fixture(m: usize) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
+    let mut keys = vec![-1; 9 * m];
+    let mut first = vec![-1; 9 * SEGMENT_WIDTH];
+    let mut next = vec![-1; 9 * m];
+    for r in (0..m).rev() {
+        for j in 0..9 {
+            let i = 9 * r + j;
+            if j == 0 && r % 17 == 3 {
+                continue;
+            }
+            let bin = match j {
+                1 => 0,
+                2 => r / 513,
+                3 => r % 13,
+                _ => (i as u32).wrapping_mul(2654435761).rotate_left(7) as usize % SEGMENT_WIDTH,
+            };
+            let id = j * SEGMENT_WIDTH + bin;
+            keys[i] = id as i32;
+            next[i] = first[id];
+            first[id] = r as i32;
+        }
+    }
+    (keys, first, next)
+}
+
 type FBuffer = HipBuffer<f32>;
 struct Audit<'a> {
     hip: &'a Arc<HipRuntime>,
@@ -1538,6 +1714,23 @@ impl Audit<'_> {
                 k.kda_gates_fwd(s, &x[0], &x[1], &x[2], a, b, 1, 1, 64)?;
                 k.kda_gates_bwd(s, a, b, &dy[0], &dy[1], da, db, 1, 1, 64)?;
                 k.reduce_f32_partials(s, da, dbias, 1, 64, 0)?;
+            }
+            Case::MhcNorm(ortho) => {
+                let (mut aux, mut dc, mut dl, mut inv) = (temp(5)?, temp(3)?, temp(4)?, temp(1)?);
+                let mode = i32::from(ortho);
+                unpack!(dx, du, dw, dd, dg);
+                k.mhc2_read_zc_rmsnorm_fwd(
+                    s, &x[0], &x[1], &x[3], &mut y[0], &mut aux, &mut inv, 1, 4, mode, 1, 0,
+                )?;
+                k.mhc2_write_fwd(s, &x[0], &x[2], &aux, &mut y[1], 1, 4, mode)?;
+                k.mhc2_write_bwd(
+                    s, &x[0], &x[2], &aux, &dy[1], du, dd, &mut dc, 1, 4, mode, 0,
+                )?;
+                k.mhc2_read_zc_rmsnorm_bwd(
+                    s, &x[0], &x[1], &aux, &dy[0], &dc, &x[3], &inv, du, &mut dl, dg, 1, 4, mode,
+                    1, 1, 0,
+                )?;
+                k.mhc2_proj_bwd(s, &x[0], &aux, &dl, dw, 1, 4, 1)?;
             }
             Case::Mhc(ortho) => {
                 let (mut aux, mut dc, mut dl) = (temp(5)?, temp(3)?, temp(4)?);
@@ -1667,6 +1860,186 @@ impl Audit<'_> {
             }
         }
         Ok(worst)
+    }
+
+    // Compare against the actual split model kernels, including the reduction
+    // order of gain_vec and the short final group. The core-only f64 oracle
+    // independently checks the composed VJP, including projection gradients.
+    fn fused_read(&self, compiler: &HiprtcCompiler, arch: &str) -> ResultOf<()> {
+        let target = format!("--offload-arch={arch}");
+        let code = compiler.compile_cached(
+            Path::new(".hip_cache"),
+            "lean_model.hip",
+            &[
+                CORE_HIP,
+                "\n#define MODEL_BF16 1\n",
+                crate::model::MODEL_HIP,
+            ]
+            .concat(),
+            &[&target, "-O3", "-std=c++17"],
+        )?;
+        let module = self.hip.load_module_data(&code)?;
+        let (k, s) = (self.kernels, self.stream);
+        for (d, grouped) in [(64, 0), (256, 1), (512, 0), (512, 1), (768, 1), (1024, 0)] {
+            let gain = module.function(if grouped == 1 { "gain_vec" } else { "gain" })?;
+            let m = 5i32;
+            let n = (m * d) as usize;
+            let parts = if grouped == 1 { 2 } else { 5 };
+            let data = |len, seed| {
+                sample(len, seed)
+                    .into_iter()
+                    .map(|x| x as f32)
+                    .collect::<Vec<_>>()
+            };
+            let x = self.upload(&data(2 * n, 1))?;
+            let proj = self.upload(
+                &data(8 * d as usize, 2)
+                    .into_iter()
+                    .map(|v| v * 0.013)
+                    .collect::<Vec<_>>(),
+            )?;
+            let w = self.upload(&data(d as usize, 3))?;
+            let g = data(n, 4);
+            let dy = self.upload(&g)?;
+            let dy16 = self.upload(&g.iter().copied().map(bf16).collect::<Vec<_>>())?;
+            let dc = self.upload(&data(15, 5))?;
+            let buf = |len| self.hip.alloc::<f32>(len);
+            let (mut h, mut aux, mut y, mut dh) = (buf(n)?, buf(25)?, buf(n)?, buf(n)?);
+            let (mut dg, mut dl, mut dx) = (buf(parts * d as usize)?, buf(20)?, buf(2 * n)?);
+            let (mut aux2, mut inv, mut out) = (buf(25)?, buf(5)?, buf(n)?);
+            let (mut dg2, mut dl2, mut dx2) = (buf(parts * d as usize)?, buf(20)?, buf(2 * n)?);
+            let mut out16 = self.hip.alloc::<u16>(n)?;
+            for (ortho, zc) in [(0, 0), (1, 1)] {
+                k.mhc2_read_fwd(s, &x, &proj, &mut h, &mut aux, m, d, ortho)?;
+                for back in [false, true] {
+                    let grad = if back { dy.as_ptr() } else { std::ptr::null() };
+                    let rows = if grouped == 1 { m } else { d };
+                    let grid = if grouped == 1 { 1 } else { m as u32 };
+                    let (hp, wp, yp) = (h.as_ptr(), w.as_ptr(), y.as_mut_ptr());
+                    let (dhp, dgp) = (dh.as_mut_ptr(), dg.as_mut_ptr());
+                    let mut args = [
+                        argument(&hp),
+                        argument(&wp),
+                        argument(&yp),
+                        argument(&grad),
+                        argument(&dhp),
+                        argument(&dgp),
+                        argument(&d),
+                        argument(&rows),
+                        argument(&zc),
+                    ];
+                    // SAFETY: gain and gain_vec share this pointer ABI. Buffers
+                    // cover five rows or two grouped partials and outlive sync.
+                    unsafe {
+                        gain.launch([grid, 1, 1], [256, 1, 1], 0, s, &mut args)?;
+                    }
+                }
+                k.mhc2_read_bwd(
+                    s, &x, &proj, &aux, &dh, &dc, &mut dx, &mut dl, m, d, ortho, 0,
+                )?;
+                for packed in [false, true] {
+                    if packed {
+                        k.mhc2_read_zc_rmsnorm_fwd(
+                            s, &x, &proj, &w, &mut out16, &mut aux2, &mut inv, m, d, ortho, zc,
+                            grouped,
+                        )?;
+                        k.mhc2_read_zc_rmsnorm_bwd(
+                            s, &x, &proj, &aux2, &dy16, &dc, &w, &inv, &mut dx2, &mut dl2,
+                            &mut dg2, m, d, ortho, 0, zc, grouped,
+                        )?;
+                        if self.read(&out16)?
+                            != self.read(&y)?.into_iter().map(bf16).collect::<Vec<_>>()
+                        {
+                            return Err(format!("fused BF16 output mismatch D={d}"));
+                        }
+                    } else {
+                        k.mhc2_read_zc_rmsnorm_fwd(
+                            s, &x, &proj, &w, &mut out, &mut aux2, &mut inv, m, d, ortho, zc,
+                            grouped,
+                        )?;
+                        k.mhc2_read_zc_rmsnorm_bwd(
+                            s, &x, &proj, &aux2, &dy, &dc, &w, &inv, &mut dx2, &mut dl2, &mut dg2,
+                            m, d, ortho, 0, zc, grouped,
+                        )?;
+                    }
+                    for (name, got, expected) in [
+                        ("aux", &aux2, &aux),
+                        ("dx", &dx2, &dx),
+                        ("dl", &dl2, &dl),
+                        ("dg", &dg2, &dg),
+                        ("y", &out, &y),
+                    ] {
+                        if packed && name == "y" {
+                            continue;
+                        }
+                        for (i, (a, b)) in self
+                            .read(got)?
+                            .into_iter()
+                            .zip(self.read(expected)?)
+                            .enumerate()
+                        {
+                            let tol = if name == "dg" {
+                                1e-6 * (1.0 + b.abs())
+                            } else {
+                                0.0
+                            };
+                            if !a.is_finite()
+                                || (tol == 0.0 && a.to_bits() != b.to_bits())
+                                || (a - b).abs() > tol
+                            {
+                                return Err(format!(
+                                    "fused read {name}[{i}] D={d} packed={packed}: {a} vs {b}"
+                                ));
+                            }
+                        }
+                    }
+                }
+                k.mhc2_write_fwd(s, &x, &dy, &aux, &mut dx, m, d, ortho)?;
+                k.mhc2_write_fwd(s, &x, &dy16, &aux, &mut dx2, m, d, ortho)?;
+                if self.read(&dx)? != self.read(&dx2)? {
+                    return Err(format!("packed write output mismatch D={d}"));
+                }
+                k.mhc2_write_bwd(
+                    s, &x, &dy, &aux, &x, &mut dx, &mut h, &mut dl, m, d, ortho, 0,
+                )?;
+                k.mhc2_write_bwd_bf16(
+                    s, &x, &dy16, &aux, &x, &mut dx2, &mut out16, &mut dl2, m, d, ortho, 0,
+                )?;
+                if self.read(&out16)? != self.read(&h)?.into_iter().map(bf16).collect::<Vec<_>>()
+                    || self.read(&dx)? != self.read(&dx2)?
+                    || self.read(&dl)?[..15] != self.read(&dl2)?[..15]
+                {
+                    return Err(format!("packed write VJP mismatch D={d}"));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn segments(&self) -> ResultOf<()> {
+        for m in SEGMENT_ROWS {
+            let (keys, heads, links) = segment_fixture(m);
+            let input = self.upload(&keys)?;
+            let mut first = self.hip.alloc::<i32>(heads.len())?;
+            let mut next = self.upload(&vec![-1i32; links.len()])?;
+            let width = SEGMENT_WIDTH as i32;
+            self.kernels
+                .segment_init(self.stream, &mut first, heads.len() as i32)?;
+            self.kernels.segment_build(
+                self.stream,
+                &input,
+                &mut first,
+                &mut next,
+                m as i32,
+                width,
+                width,
+                width,
+            )?;
+            if self.read(&first)? != heads || self.read(&next)? != links {
+                return Err(format!("ordered segment mismatch at M={m}"));
+            }
+        }
+        Ok(())
     }
 
     fn precision(&self) -> ResultOf<()> {
@@ -1820,6 +2193,8 @@ pub fn verify_core_kernels_gpu(
         kernels: &kernels,
     };
     audit.precision()?;
+    audit.fused_read(compiler, arch)?;
+    audit.segments()?;
     let mut worst = 0f64;
     for case in CASES {
         worst = worst.max(audit.case(case)?);
@@ -1921,6 +2296,100 @@ mod tests {
         let y = Case::Gate.eval(&[vec![2.; 64], vec![0.]]);
         assert_eq!(y[0], vec![1.; 64]);
     }
+    #[test]
+    fn striped_segments_match_serial_links() {
+        for m in SEGMENT_ROWS {
+            let (keys, heads, links) = segment_fixture(m);
+            let mut first = vec![-1; heads.len()];
+            let mut next = vec![-1; links.len()];
+            let stripes = m.div_ceil(1024).min(32);
+            for j in 0..9 {
+                for base in (0..m).step_by(256).rev() {
+                    let end = (base + 256).min(m);
+                    // Each bit corresponds to a candidate lane. The device
+                    // builds equivalent masks with five ballots per wave.
+                    let mut masks = vec![[0u32; 8]; stripes * 16];
+                    let bucket = |id: i32| {
+                        let h = (id as u32).wrapping_mul(2654435761) as usize;
+                        (((h >> 16) * stripes) >> 16) * 16 + (h & 15)
+                    };
+                    for t in 0..end - base {
+                        let id = keys[9 * (base + t) + j];
+                        if id >= 0 {
+                            masks[bucket(id)][t / 32] |= 1 << (t % 32);
+                        }
+                    }
+                    let mut updates = vec![];
+                    for t in 0..end - base {
+                        let i = 9 * (base + t) + j;
+                        let id = keys[i];
+                        if id < 0 {
+                            continue;
+                        }
+                        let mut head = true;
+                        next[i] = first[id as usize];
+                        'waves: for (w, mut mask) in masks[bucket(id)].into_iter().enumerate() {
+                            while mask != 0 {
+                                let other = w * 32 + mask.trailing_zeros() as usize;
+                                mask &= mask - 1;
+                                if keys[9 * (base + other) + j] != id {
+                                    continue;
+                                }
+                                if other < t {
+                                    head = false;
+                                }
+                                if other > t {
+                                    next[i] = (base + other) as i32;
+                                    break 'waves;
+                                }
+                            }
+                        }
+                        if head {
+                            updates.push((id as usize, (base + t) as i32));
+                        }
+                    }
+                    for (id, r) in updates {
+                        first[id] = r;
+                    }
+                }
+            }
+            assert_eq!(first, heads, "heads M={m}");
+            assert_eq!(next, links, "links M={m}");
+        }
+    }
+
+    #[test]
+    fn fused_mhc_norm_matches_split_vjp() {
+        for ortho in [false, true] {
+            let fused = Case::MhcNorm(ortho);
+            let split = Case::Mhc(ortho);
+            let x = fused.inputs();
+            let raw = split.eval(&x);
+            let y = fused.eval(&x);
+            let g = sample(4, 7);
+            let upstream = sample(8, 9);
+            let r = 1. / rms(&raw[0]);
+            let scaled: Vec<_> = g.iter().zip(&x[3]).map(|(a, w)| a * (1. + w)).collect();
+            let q = dot(&scaled, &raw[0]) * r * r / 4.;
+            let dh = scaled
+                .iter()
+                .zip(&raw[0])
+                .map(|(a, v)| r * (a - q * v))
+                .collect();
+            let mut reference = split.gradients(&x[..3].to_vec(), &vec![dh, upstream.clone()]);
+            reference.push(g.iter().zip(&raw[0]).map(|(a, v)| a * r * v).collect());
+            let got = fused.gradients(&x, &vec![g, upstream]);
+            for (a, b) in got.iter().flatten().zip(reference.iter().flatten()) {
+                near(*a, *b);
+            }
+            for ((a, v), w) in y[0].iter().zip(&raw[0]).zip(&x[3]) {
+                let b = v * r * (1. + w);
+                near(*a, b);
+                assert_eq!(bf16(*a as f32), bf16(b as f32));
+            }
+        }
+    }
+
     #[test]
     fn mhc_priors_and_rotation() {
         for ortho in [false, true] {

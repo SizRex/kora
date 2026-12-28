@@ -609,12 +609,13 @@ struct Grad {
     float *dq,*dk,*dv,*da,*db;
 };
 struct Chunk {
-    int t,n,base,m,G,H;
+    int t,n,doc_base,base,m,G,H;
     KdaTile *a;
     float *read;
     DEV Chunk(Shape s,float *buf,int c) {
         t=c*32; n=smaller(32,s.T-t); G=s.G; H=s.H; m=H/G;
-        base=(blockIdx.z*s.T+t)*G+blockIdx.y;
+        doc_base=blockIdx.z*s.T+t;
+        base=doc_base*G+blockIdx.y;
         I64 job=(I64(blockIdx.z)*G+blockIdx.y)*((s.T+31)/32)+c;
         a=(KdaTile*)(buf+job*(20976+I64(m)*528));
         read=(float*)(a+1);
@@ -622,7 +623,7 @@ struct Chunk {
     DEV int kv(int i) const { return base+i*G; }
     DEV int qh(int i,int h) const { return kv(i)*m+h; }
     DEV bool bos(Kda x,int i) const {
-        int j=base/G+i;
+        int j=doc_base+i;
         return t+i==0 || x.doc[j]!=x.doc[j-1];
     }
     DEV float &L(int i,int j) const { return a->l[i*(i-1)/2+j]; }
@@ -647,10 +648,43 @@ struct Segments {
     // contributes to the outgoing state.
     DEV int prefix(int n) const { return starts?__ffs(starts)-1:n; }
     DEV int suffix() const { return 31-__clz(starts|1u); }
-    DEV bool reset_after(Chunk c,Kda x,Shape s) const {
-        return c.t+c.n==s.T || c.bos(x,c.n);
+};
+
+// Only the prefix can use Sin or produce the preceding dS. Only the
+// suffix can produce the next S or use Fs. Walking backward, the next
+// chunk's bit zero is already known, including at the end of a sequence.
+struct ScanBounds {
+    bool reset,carry;
+    int prefix,suffix;
+    DEV ScanBounds(Chunk c,Kda x,bool rev,bool &next_bos) {
+        Segments seg(c,x);
+        reset=rev?next_bos:bool(seg.starts&1u);
+        next_bos=seg.starts&1u;
+        carry=!seg.starts && !reset;
+        prefix=seg.prefix(c.n);
+        suffix=rev && reset?c.n:seg.suffix();
     }
 };
+
+#ifdef __CUDACC__
+DEV float kda_sum(float x) { return wave(x); }
+#else
+// Same XOR reduction tree as wave(). After exchanging lanes 16 and 8,
+// the two half-rows agree, so rotating by four also pairs lane ^ 4.
+// DPP keeps these reductions off the LDS permute path on gfx1100.
+template<int Ctrl> DEV float move_lane(float x) {
+    return __uint_as_float(__builtin_amdgcn_mov_dpp(__float_as_uint(x),Ctrl,15,15,false));
+}
+DEV float kda_sum(float x) {
+    x+=__uint_as_float(__builtin_amdgcn_permlanex16(0,__float_as_uint(x),
+                                                   0x76543210,0xfedcba98,false,false));
+    x+=move_lane<0x128>(x);
+    x+=move_lane<0x124>(x);
+    x+=move_lane<0x4e>(x);
+    x+=move_lane<0xb1>(x);
+    return x;
+}
+#endif
 
 // One wave per source j. The directional product multiplies K_j on
 // (j,i] inside the dot. Raw products are safe even for an exact zero.
@@ -662,21 +696,12 @@ KERNEL void kda_pairs(Shape s,Kda x,float *buf) {
     if(j>=c.n) return;
     I64 src=I64(c.kv(j))*64+l;
     float k0=x.k[src],k1=x.k[src+32],p0=1,p1=1,r0=1,r1=1;
-    bool incoming=!j && !c.bos(x,0);
-    for(int i=j;i<c.n;++i) {
-        if(i>j && c.bos(x,i)) {
-            // These entries are structurally absent. Do not evaluate
-            // products with keys, gates or queries from either segment.
-            for(;i<c.n;++i) {
-                if(!j) c.a->p[i*64+l]=c.a->p[i*64+l+32]=0.f;
-                if(!l) {
-                    c.L(i,j)=0.f;
-                    for(int h=0;h<c.m;++h) c.A(h,i,j)=0.f;
-                }
-            }
-            c.a->r[j*64+l]=c.a->r[j*64+l+32]=0.f;
-            return;
-        }
+    Segments seg(c,x);
+    bool incoming=!(seg.starts&1u);
+    // Stop at the next adjacent ID change, even for repeated IDs.
+    unsigned later=seg.starts&(~1u<<j);
+    int end=later?__ffs(later)-1:c.n;
+    for(int i=j;i<end;++i) {
         I64 u=I64(c.kv(i))*64+l;
         float a0=x.alpha[u],a1=x.alpha[u+32];
         if(!j) {
@@ -692,16 +717,25 @@ KERNEL void kda_pairs(Shape s,Kda x,float *buf) {
                 int h=h0+r;
                 if(h>=c.m) continue;
                 I64 v=I64(c.qh(i,h))*64+l;
-                float read=wave(x.q[v]*d0+x.q[v+32]*d1);
+                float read=kda_sum(x.q[v]*d0+x.q[v+32]*d1);
                 if(!l) c.A(h,i,j)=read;
             }
         }
         if(i>j) {
-            float lower=wave(x.k[u]*d0+x.k[u+32]*d1);
+            float lower=kda_sum(x.k[u]*d0+x.k[u+32]*d1);
             if(!l) c.L(i,j)=lower;
         }
     }
-    c.a->r[j*64+l]=r0*k0; c.a->r[j*64+l+32]=r1*k1;
+    // Clear the rest of the packed column without touching other documents.
+    for(int i=end;i<c.n;++i) {
+        if(!j) c.a->p[i*64+l]=c.a->p[i*64+l+32]=0.f;
+        if(!l) {
+            c.L(i,j)=0.f;
+            for(int h=0;h<c.m;++h) c.A(h,i,j)=0.f;
+        }
+    }
+    c.a->r[j*64+l]=later?0.f:r0*k0;
+    c.a->r[j*64+l+32]=later?0.f:r1*k1;
 }
 
 // Solve M [W,U0] = diag(beta) [P*K,V] or
@@ -818,26 +852,6 @@ KERNEL void kda_du_solve(Shape s,Kda x,float *buf,Grad y) {
     solve<true>(s,x,buf,y,tri,rhs,packed);
 }
 
-#ifdef __CUDACC__
-DEV float kda_sum(float x) { return wave(x); }
-#else
-// Same XOR reduction tree as wave(). After exchanging lanes 16 and 8,
-// the two half-rows agree, so rotating by four also pairs lane ^ 4.
-// DPP keeps these reductions off the LDS permute path on gfx1100.
-template<int Ctrl> DEV float move_lane(float x) {
-    return __uint_as_float(__builtin_amdgcn_mov_dpp(__float_as_uint(x),Ctrl,15,15,false));
-}
-DEV float kda_sum(float x) {
-    x+=__uint_as_float(__builtin_amdgcn_permlanex16(0,__float_as_uint(x),
-                                                   0x76543210,0xfedcba98,false,false));
-    x+=move_lane<0x128>(x);
-    x+=move_lane<0x124>(x);
-    x+=move_lane<0x4e>(x);
-    x+=move_lane<0xb1>(x);
-    return x;
-}
-
-#endif
 #ifndef __CUDACC__
 // Two 32x64 panels per workgroup. Each thread copies complete vectors,
 // including on the last chunk where only the first n rows exist.
@@ -856,6 +870,29 @@ struct alignas(16) ScanTile {
 };
 static_assert(sizeof(ScanTile)==16384,"KDA scan LDS");
 
+// Reduce independent rows together so the wave can overlap DPP chains.
+// A lane owns one token, including on a partial final panel.
+template<bool Rev> DEV float scan_dots(const float *w,int lane,int base,int first,int end,
+                                       float s0,float s1,float rhs) {
+    int i=first;
+    #pragma unroll 1
+    for(;i+4<=end;i+=4) {
+        #pragma unroll
+        for(int j=0;j<4;++j) {
+            int a=(i+j-base)*64+lane;
+            float dot=kda_sum(w[a]*s0+w[a+32]*s1);
+            if(lane==i+j) rhs+=Rev?dot:-dot;
+        }
+    }
+    #pragma unroll 1
+    for(;i<end;++i) {
+        int a=(i-base)*64+lane;
+        float dot=kda_sum(w[a]*s0+w[a+32]*s1);
+        if(lane==i) rhs+=Rev?dot:-dot;
+    }
+    return rhs;
+}
+
 // The only serial dependence between chunks is the state scan. Each wave
 // holds one value row. U=U0-W Sin^T, Z=Z0+Y Fs^T. Save incoming states
 // before applying the exit prefix and the low-rank updates.
@@ -863,43 +900,34 @@ template<bool Rev,bool Full> DEV void scan(Shape s,Kda x,float *buf,Grad y,ScanT
     int lane=threadIdx.x%32,f=blockIdx.x*4+threadIdx.x/32;
     int count=(s.T+31)/32;
     float s0=0,s1=0;
+    bool next_bos=true;
     for(int step=0;step<count;++step) {
         Chunk c(s,buf,Rev?count-1-step:step);
-        Segments seg(c,x);
-        bool reset=Rev?seg.reset_after(c,x,s):bool(seg.starts&1u);
-        if(reset) s0=s1=0.f;
-        int prefix_end=seg.prefix(c.n),suffix=seg.suffix();
-        bool simple=!seg.starts && !reset;
+        ScanBounds span(c,x,Rev,next_bos);
+        if(span.reset) s0=s1=0.f;
         sm.load<Rev,Full>(c);
         float *saved=Rev?c.a->fs:c.a->sin;
         saved[lane*64+f]=s0; saved[(lane+32)*64+f]=s1;
         int end=(Full?31:c.n-1)*64+lane;
-        const float *prefix=Rev?sm.pr:c.a->p;
-        float next0=simple?prefix[end]*s0:0.f,next1=simple?prefix[end+32]*s1:0.f;
-        // A lane prefetches one token for its whole wave.
+        const float *p=Rev?sm.pr:c.a->p;
+        float next0=span.carry?p[end]*s0:0.f,next1=span.carry?p[end+32]*s1:0.f;
+        // Each lane owns one token and broadcasts its final value.
         bool live=Full || lane<c.n;
         float rhs=live?c.a->u0[lane*64+f]:0.f;
         float beta=Rev && live?x.beta[c.kv(lane)]:0.f;
-        float result=0.f;
-        constexpr int Unroll=Rev?1:4;
-        #pragma unroll Unroll
-        for(int i=0;i<32;++i) {
-            if(!Full && i>=c.n) continue;
+        // A BOS splits the scan into independent input and output ranges.
+        int n=Full?32:c.n;
+        rhs=scan_dots<Rev>(sm.w,lane,0,Rev?span.suffix:0,Rev?n:span.prefix,s0,s1,rhs);
+        float value=Rev?beta*rhs:rhs;
+        #pragma unroll 1
+        for(int i=Rev?0:span.suffix;i<(Rev?span.prefix:n);++i) {
             int a=i*64+lane;
-            float w0=sm.w[a],w1=sm.w[a+32],base=__shfl(rhs,i,32);
+            float u=__shfl(value,i,32);
             float p0=sm.pr[a],p1=sm.pr[a+32];
-            float u=base;
-            if(simple || (!reset && (Rev?i>=suffix:i<prefix_end))) {
-                float dot=Rev?kda_sum(w0*s0+w1*s1):wave(w0*s0+w1*s1);
-                u+=Rev?dot:-dot;
-            }
-            if(lane==i) result=u;
-            if(!simple && (Rev?i>=prefix_end:i<suffix)) continue;
             if constexpr(Rev) {
                 I64 kv=I64(c.kv(i))*64;
                 I64 first=I64(c.qh(i,0))*64;
-                float dv=__shfl(beta,i,32)*u;
-                float t0=-dv*x.k[kv+lane],t1=-dv*x.k[kv+lane+32];
+                float t0=-u*x.k[kv+lane],t1=-u*x.k[kv+lane+32];
                 #pragma unroll 1
                 for(int h=0;h<c.m;++h) {
                     I64 q=first+I64(h)*64;
@@ -912,14 +940,16 @@ template<bool Rev,bool Full> DEV void scan(Shape s,Kda x,float *buf,Grad y,ScanT
             }
         }
         if(live) {
-            (Rev?c.a->z:c.a->u)[lane*64+f]=result;
-            if constexpr(Rev) y.dv[I64(c.kv(lane))*64+f]=beta*result;
+            (Rev?c.a->z:c.a->u)[lane*64+f]=rhs;
+            if constexpr(Rev) y.dv[I64(c.kv(lane))*64+f]=value;
         }
         s0=next0; s1=next1;
         __syncthreads(); // All four waves must finish before the next load.
     }
 }
-KERNEL __launch_bounds__(128) void kda_forward_scan(Shape s,Kda x,float *buf) {
+// The host launches 128 threads. On gfx1100 the 128-thread launch bound
+// inflates the descriptor to 169 VGPRs even when the code uses far fewer.
+KERNEL void kda_forward_scan(Shape s,Kda x,float *buf) {
     __shared__ ScanTile sm;
     if(s.T%32==0) scan<false,true>(s,x,buf,Grad{},sm);
     else scan<false,false>(s,x,buf,Grad{},sm);
@@ -935,43 +965,41 @@ static_assert(sizeof(ReverseTile)==16384,"KDA reverse LDS");
 template<int Heads> DEV void reverse_full(Shape s,Kda x,float *buf,Grad y,ReverseTile &sm) {
     int tid=threadIdx.x,lane=tid%32,w=tid/32,f=blockIdx.x*4+w;
     float s0=0,s1=0;
+    bool next_bos=true;
     for(int chunk=s.T/32-1;chunk>=0;--chunk) {
         Chunk c(s,buf,chunk);
-        Segments seg(c,x);
-        bool reset=seg.reset_after(c,x,s);
-        if(reset) s0=s1=0.f;
-        int prefix_end=seg.prefix(32),suffix=seg.suffix();
-        bool simple=!seg.starts && !reset;
+        ScanBounds span(c,x,true,next_bos);
+        if(span.reset) s0=s1=0.f;
         c.a->fs[lane*64+f]=s0; c.a->fs[(lane+32)*64+f]=s1;
-        float next0=simple?c.a->p[31*64+lane]*s0:0.f;
-        float next1=simple?c.a->p[31*64+lane+32]*s1:0.f;
-        float rhs=c.a->u0[lane*64+f],beta=x.beta[c.kv(lane)],result=0;
+        float next0=span.carry?c.a->p[31*64+lane]*s0:0.f;
+        float next1=span.carry?c.a->p[31*64+lane+32]*s1:0.f;
+        float rhs=c.a->u0[lane*64+f],beta=x.beta[c.kv(lane)];
         int t=tid/4,v=tid%4;
         #pragma unroll
         for(int h=0;h<Heads;++h)
-            sm.go[h][tid]=y.go[(I64(c.kv(t))*Heads+h)*64+blockIdx.x*4+v];
+            if(t<span.prefix) sm.go[h][tid]=y.go[(I64(c.kv(t))*Heads+h)*64+blockIdx.x*4+v];
         #pragma unroll 1
         for(int base=0;base<32;base+=8) {
+            if(base+8<=span.suffix && base>=span.prefix) continue;
             int i=base+tid/16,d=(tid%16)*4;
             int off=base*64+tid*4;
-            stage<float4>(sm.panel[0]+tid*4,c.a->w+off);
-            stage<float4>(sm.panel[1]+tid*4,c.a->p+off);
-            I64 kv=I64(c.kv(i))*64;
-            stage<float4>(sm.panel[2]+tid*4,x.k+kv+d);
-            #pragma unroll
-            for(int h=0;h<Heads;++h)
-                stage<float4>(sm.panel[3+h]+tid*4,x.q+kv*Heads+h*64+d);
+            if(base+8>span.suffix) stage<float4>(sm.panel[0]+tid*4,c.a->w+off);
+            if(base<span.prefix) {
+                stage<float4>(sm.panel[1]+tid*4,c.a->p+off);
+                I64 kv=I64(c.kv(i))*64;
+                stage<float4>(sm.panel[2]+tid*4,x.k+kv+d);
+                #pragma unroll
+                for(int h=0;h<Heads;++h)
+                    stage<float4>(sm.panel[3+h]+tid*4,x.q+kv*Heads+h*64+d);
+            }
             __syncthreads();
-            constexpr int Unroll=Heads==4?1:2;
-            #pragma unroll Unroll
-            for(int j=0;j<8;++j) {
-                int a=j*64+lane,r=base+j;
-                float z=__shfl(rhs,r,32);
-                if(simple || (!reset && r>=suffix))
-                    z+=kda_sum(sm.panel[0][a]*s0+sm.panel[0][a+32]*s1);
-                if(lane==r) result=z;
-                if(!simple && r>=prefix_end) continue;
-                float dv=__shfl(beta,r,32)*z;
+            int first=span.suffix>base?span.suffix:base;
+            rhs=scan_dots<true>(sm.panel[0],lane,base,first,base+8,s0,s1,rhs);
+            float local_dv=beta*rhs;
+            #pragma unroll 1
+            for(int r=base;r<smaller(base+8,span.prefix);++r) {
+                int a=(r-base)*64+lane;
+                float dv=__shfl(local_dv,r,32);
                 float t0=-dv*sm.panel[2][a],t1=-dv*sm.panel[2][a+32];
                 #pragma unroll
                 for(int h=0;h<Heads;++h) {
@@ -982,12 +1010,12 @@ template<int Heads> DEV void reverse_full(Shape s,Kda x,float *buf,Grad y,Revers
             }
             __syncthreads();
         }
-        c.a->z[lane*64+f]=result;
-        y.dv[I64(c.kv(lane))*64+f]=beta*result;
+        c.a->z[lane*64+f]=rhs;
+        y.dv[I64(c.kv(lane))*64+f]=beta*rhs;
         s0=next0; s1=next1;
     }
 }
-KERNEL __launch_bounds__(128) void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
+KERNEL void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
     __shared__ union { ScanTile tail; ReverseTile full; } sm;
     if(s.T%32==0 && s.H==2*s.G) reverse_full<2>(s,x,buf,y,sm.full);
     else if(s.T%32==0 && s.H==3*s.G) reverse_full<3>(s,x,buf,y,sm.full);
@@ -1008,26 +1036,29 @@ template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTi
     int lane=threadIdx.x%32,w=threadIdx.x/32,col=4*w;
     int f=blockIdx.x*32+lane,count=(s.T+31)/32;
     float state[4][2]={};
+    bool next_bos=true;
     for(int step=0;step<count;++step) {
         Chunk c(s,buf,Rev?count-1-step:step);
-        Segments seg(c,x);
-        bool reset=Rev?seg.reset_after(c,x,s):bool(seg.starts&1u);
-        bool simple=!seg.starts && !reset;
-        int prefix=seg.prefix(c.n),suffix=seg.suffix();
+        ScanBounds span(c,x,Rev,next_bos);
         float next[4][2]={};
         #pragma unroll
         for(int v=0;v<4;++v) {
-            if(reset) state[v][0]=state[v][1]=0.f;
+            if(span.reset) state[v][0]=state[v][1]=0.f;
             sm.io[lane][lane^(col+v)]=state[v][0];
             sm.aux[lane][lane^(col+v)]=state[v][1];
         }
+        // Each token panel has just one consumer range. At a BOS,
+        // leave rows outside that range unstaged.
+        int dot_begin=Rev?span.suffix:0,dot_end=Rev?c.n:span.prefix;
+        int update_begin=Rev?0:span.suffix,update_end=Rev?span.prefix:c.n;
         const float *panel=Rev?c.a->p:c.a->r;
-        for(int i=w;i<c.n;i+=8) {
-            #pragma unroll
-            for(int j=lane;j<64;j+=32) {
-                sm.w[i][j]=c.a->w[i*64+j];
-                sm.pr[i][j]=panel[i*64+j];
-            }
+        for(int i=dot_begin+w;i<dot_end;i+=8) {
+            sm.w[i][lane]=c.a->w[i*64+lane];
+            sm.w[i][lane+32]=c.a->w[i*64+lane+32];
+        }
+        for(int i=update_begin+w;i<update_end;i+=8) {
+            sm.pr[i][lane]=panel[i*64+lane];
+            sm.pr[i][lane+32]=panel[i*64+lane+32];
         }
         __syncthreads();
         float *saved=Rev?c.a->fs:c.a->sin;
@@ -1035,13 +1066,13 @@ template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTi
         for(int i=w;i<32;i+=8) {
             saved[i*64+f]=sm.io[i][i^lane];
             saved[(i+32)*64+f]=sm.aux[i][i^lane];
+            // Only this thread reads and replaces this transposed cell.
+            if(i<c.n) sm.io[i][i^lane]=c.a->u0[i*64+f];
         }
         __syncthreads();
-        for(int i=w;i<c.n;i+=8) sm.io[i][i^lane]=c.a->u0[i*64+f];
-        __syncthreads();
-        if(simple) {
-            int end=(c.n-1)*64+lane;
-            float p0=c.a->p[end],p1=c.a->p[end+32];
+        if(span.carry) {
+            const float *p=Rev?sm.pr[c.n-1]:c.a->p+(c.n-1)*64;
+            float p0=p[lane],p1=p[lane+32];
             #pragma unroll
             for(int v=0;v<4;++v) {
                 next[v][0]=p0*state[v][0]; next[v][1]=p1*state[v][1];
@@ -1052,18 +1083,20 @@ template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTi
         float rhs[4];
         #pragma unroll
         for(int v=0;v<4;++v) rhs[v]=lane<c.n?sm.io[lane][lane^(col+v)]:0.f;
-        for(int i=0;i<c.n;++i) {
-            float u[4];
+        #pragma unroll 1
+        for(int i=dot_begin;i<dot_end;++i) {
+            float w0=sm.w[i][lane],w1=sm.w[i][lane+32];
             #pragma unroll
             for(int v=0;v<4;++v) {
-                u[v]=__shfl(rhs[v],i,32);
-                if(simple || (!reset && (Rev?i>=suffix:i<prefix))) {
-                    float dot=wave(sm.w[i][lane]*state[v][0]+sm.w[i][lane+32]*state[v][1]);
-                    u[v]+=Rev?dot:-dot;
-                }
-                if(lane==i) rhs[v]=u[v];
+                float dot=wave(w0*state[v][0]+w1*state[v][1]);
+                if(lane==i) rhs[v]+=Rev?dot:-dot;
             }
-            if(!simple && (Rev?i>=prefix:i<suffix)) continue;
+        }
+        #pragma unroll 1
+        for(int i=update_begin;i<update_end;++i) {
+            float u[4];
+            #pragma unroll
+            for(int v=0;v<4;++v) u[v]=__shfl(rhs[v],i,32);
             float term[4][2];
             if constexpr(Rev) {
                 I64 kv=I64(c.kv(i))*64+lane;
@@ -1077,8 +1110,8 @@ template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTi
                 for(int h=0;h<c.m;++h) {
                     int r=i*c.m+h;
                     if(!(r%32)) {
-                        __syncthreads();
-                        for(int j=w;j<32 && r+j<c.n*c.m;j+=8) {
+                        if(r) __syncthreads();
+                        for(int j=w;j<32 && r+j<span.prefix*c.m;j+=8) {
                             I64 q=I64(c.qh((r+j)/c.m,(r+j)%c.m))*64;
                             sm.aux[j][j^lane]=y.go[q+f];
                         }
