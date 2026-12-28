@@ -18,8 +18,11 @@ use burn::tensor::{
 use crate::config::{ArchMode, KoraConfig};
 use crate::config::{EPS, EPS_F32};
 use crate::copy::{CopyDocOutput, DualCopyDoc};
+use crate::dynamics::KoraLoadStates;
 use crate::kbin::KbinArchive;
 use crate::layers::{self, AmpLinear, DocumentLayout, RopeTable};
+use crate::model::KoraModel;
+use crate::optim_kora::Optim510M;
 
 // ============================================================================
 // Kora Special Control Token IDs (exact contract from `config_510m.py`)
@@ -1905,6 +1908,62 @@ pub fn verify_replay_consistency(
         ));
     }
     Ok(max_error)
+}
+
+/// Publish one self-contained KBIN. The standard weight keys remain readable
+/// by inference. A single rename commits the original frozen policy, live
+/// weights, optimizer and cursor together even on an interrupted overwrite.
+pub(crate) fn save_rlvr_checkpoint(
+    model: &KoraModel,
+    reference: &KoraModel,
+    loads: &KoraLoadStates,
+    optim: &Optim510M,
+    cursor: &[i32],
+    path: &Path,
+) -> Result<(), String> {
+    use crate::kbin::{KbinPayload, collect_pytorch_weights};
+    use std::fs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(
+        ".rlvr.{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let staging = Path::new(&name);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    }
+    fs::create_dir(staging).map_err(|e| format!("stage {}: {e}", staging.display()))?;
+    let state = staging.join("optimizer.kbin");
+    let result = optim.save_state(&state, cursor).and_then(|_| {
+        KbinArchive::save_stream(path, |out| {
+            // Routing loads are frozen throughout Stage 4. Serialize one
+            // policy at a time and release it before reading optimizer slots.
+            for (prefix, policy) in [("", model), ("reference:", reference)] {
+                for (key, shape, payload) in collect_pytorch_weights(policy, loads) {
+                    let name = format!("{prefix}{key}");
+                    match payload {
+                        KbinPayload::F32(v) => out.f32(&name, &shape, &v)?,
+                        KbinPayload::I32(v) => out.i32(&name, &shape, &v)?,
+                    }
+                }
+            }
+            let archive = KbinArchive::load(&state).map_err(std::io::Error::other)?;
+            for (key, tensor) in archive.tensors {
+                match tensor.payload {
+                    KbinPayload::F32(v) => out.f32(&key, &tensor.shape, &v)?,
+                    KbinPayload::I32(v) => out.i32(&key, &tensor.shape, &v)?,
+                }
+            }
+            Ok(())
+        })
+    });
+    let _ = fs::remove_file(state);
+    let _ = fs::remove_dir(staging);
+    result.map(|_| ())
 }
 
 // ============================================================================

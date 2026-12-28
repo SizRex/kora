@@ -4,7 +4,7 @@
 
 use burn::tensor::activation::{log_softmax, sigmoid, silu, softmax};
 use burn::tensor::module::embedding;
-use burn::tensor::{Device, IndexingUpdateOp, Tensor, TensorData};
+use burn::tensor::{Device, IndexingUpdateOp, Int, Tensor, TensorData};
 
 use crate::config::{self, AmpPrecision, ArchMode, KoraConfig};
 use crate::copy::DualCopyDoc;
@@ -578,6 +578,7 @@ impl LayerKvState {
         moe_load: Option<&crate::moe::MoeLoadState>,
         amp: AmpPrecision,
         shared_donor: Option<(&KvAppendBuf, &KvAppendBuf)>,
+        route_trace: Option<&mut Vec<Tensor<2, Int>>>,
     ) -> (Tensor<3>, Tensor<3>, Tensor<4>) {
         let hc0 = block.hc0.as_ref().expect("hc0");
         let (read, ctrl) = hc0.read_fused(&s0, &s1);
@@ -605,7 +606,13 @@ impl LayerKvState {
         );
         let mut delta = block.ffn.forward(z.clone(), amp);
         if let (Some(experts), Some(load)) = (&block.experts, moe_load) {
-            delta = delta + experts.forward(z, load, layout, amp).0;
+            if let Some(trace) = route_trace {
+                let (routed, _, top_ids) = experts.forward_with_routes(z, load, layout, amp);
+                trace.push(top_ids);
+                delta = delta + routed;
+            } else {
+                delta = delta + experts.forward(z, load, layout, amp).0;
+            }
         }
         let (s0, s1) = hc1.write_fused(s0, s1, ctrl, delta);
         (s0, s1, v)
@@ -624,6 +631,8 @@ fn trunk(
     let loop_layers = &mut cache.loop_layers;
     let sem_keys = cache.sem_keys.as_ref();
     let v3_rho_tab = cache.v3_rho_tab.as_ref();
+    let trace_routes = cache.route_trace_enabled;
+    let mut step_routes = Vec::<Tensor<2, Int>>::new();
     let emb = embedding(
         model.emb.val(),
         generate::token_tensor(&layout.ids_cpu, 1, device),
@@ -767,6 +776,7 @@ fn trunk(
                 m_load,
                 amp,
                 Some((&donor.k_rot, &donor.v_mixed)),
+                trace_routes.then_some(&mut step_routes),
             )
         } else {
             layers[i].step_kora_block(
@@ -779,6 +789,7 @@ fn trunk(
                 m_load,
                 amp,
                 None,
+                trace_routes.then_some(&mut step_routes),
             )
         };
         s0 = ns0;
@@ -816,6 +827,16 @@ fn trunk(
                                     layout.rel_cpu[0],
                                     model.global_kv_owner(loop_start + offset).is_some(),
                                 );
+                                if trace_routes
+                                    && let Some(experts) =
+                                        &model.layers[loop_start + offset].experts
+                                {
+                                    step_routes.push(Tensor::<2, Int>::full(
+                                        [layout.seq_len, experts.top_k],
+                                        -1,
+                                        device,
+                                    ));
+                                }
                             }
                         }
                         break;
@@ -845,6 +866,7 @@ fn trunk(
                         m_load2,
                         amp,
                         shared_donor,
+                        trace_routes.then_some(&mut step_routes),
                     );
                     s0 = ns0;
                     s1 = ns1;
@@ -859,6 +881,15 @@ fn trunk(
                 }
             }
         }
+    }
+
+    if trace_routes && !step_routes.is_empty() {
+        let chunk = if step_routes.len() == 1 {
+            step_routes.pop().unwrap()
+        } else {
+            Tensor::cat(step_routes, 1)
+        };
+        cache.route_trace_chunks.push(chunk);
     }
 
     let beta = model
@@ -1152,6 +1183,8 @@ pub struct KoraKvCache {
     log_dist: Vec<f32>,
     zero: Tensor<3>,
     one: Tensor<3>,
+    route_trace_enabled: bool,
+    route_trace_chunks: Vec<Tensor<2, Int>>,
 }
 
 impl KoraKvCache {
@@ -1191,6 +1224,29 @@ impl KoraKvCache {
             log_dist: (0..cfg.context).map(|i| (i as f32).ln_1p()).collect(),
             zero: Tensor::zeros([1, 1, 1], device),
             one: Tensor::ones([1, 1, 1], device),
+            route_trace_enabled: false,
+            route_trace_chunks: Vec::new(),
+        }
+    }
+
+    /// Record ordered discrete MoE top-k expert IDs per layer visit across
+    /// `prefill` and subsequent `decode_step` calls until `take_route_trace()`.
+    pub fn enable_route_trace(&mut self) {
+        self.route_trace_enabled = true;
+        self.route_trace_chunks.clear();
+    }
+
+    /// Disable route tracing and return accumulated discrete MoE routes of shape
+    /// `[rows_decoded_in_current_doc, moe_layer_visits * top_k]`, or `None` if empty.
+    pub fn take_route_trace(&mut self) -> Option<Tensor<2, Int>> {
+        self.route_trace_enabled = false;
+        let mut chunks = std::mem::take(&mut self.route_trace_chunks);
+        if chunks.is_empty() {
+            None
+        } else if chunks.len() == 1 {
+            chunks.pop()
+        } else {
+            Some(Tensor::cat(chunks, 0))
         }
     }
 
@@ -1209,6 +1265,7 @@ impl KoraKvCache {
         self.pointer.prev_key = None;
         self.pointer.prev_p0 = None;
         self.pointer.prev_n_legal = 0.0;
+        self.route_trace_chunks.clear();
     }
 
     /// Forget the current stream and any cached model-dependent data.
@@ -1226,6 +1283,7 @@ impl KoraKvCache {
         self.sem_keys = None;
         self.v3_rho_tab = None;
         self.last_precision = None;
+        self.route_trace_chunks.clear();
     }
 
     pub fn len(&self) -> usize {

@@ -6,6 +6,12 @@
 //! "responses" sampled from the starting checkpoint. Without responses the
 //! current policy generates a fresh group. --steps counts optimizer updates,
 //! with a bounded number of extra attempts for constant-reward groups.
+//! Use --schedule-steps for the full horizon when splitting SFT or RLVR.
+//! Stage 4 stores the frozen reference and optimizer in the output KBIN.
+//! Resume with --checkpoint OUT.kbin --resume --steps ADDITIONAL_UPDATES.
+//! Online rollouts default to KV decoding for fixed-depth models. Adaptive
+//! training retains soft exits. --no-kv-cache-rollout forces full prefixes.
+//! --reward auto accepts math, tool calls and sandboxed Python tests.
 //! Stage 2 accepts --sampler greedy|sample. Greedy windows skip distillation.
 //! Stage 3 updates router biases at 0.005 unless --freeze-router is set.
 //! All stages accept --log-dir. Stage 2 can initialize draft weights from
@@ -19,9 +25,10 @@
 //! The caller supplies the base device. Training enables autodiff locally.
 
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use burn::module::{Module, ModuleVisitor, Param, ParamGroup};
 use burn::optim::{AdamWConfig, GradientsParams, ModuleOptimizer};
@@ -33,6 +40,7 @@ use crate::dynamics::KoraLoadStates;
 use crate::generate::{BpeTokenizer, GenerateConfig, Json, Sampler};
 use crate::kbin::KbinArchive;
 use crate::kora2_export::Kora2Mode;
+use crate::kv_cache::KoraKvCache;
 use crate::layers::{DocumentLayout, RopeTable, rms_norm_unit_3d};
 use crate::model::KoraModel;
 use crate::optim_kora::{KoraSchedule, Optim510M, accumulate_grads};
@@ -63,6 +71,7 @@ use crate::telemetry::load_step_metrics;
 pub enum RlvrRewardKind {
     Math,
     ToolCall,
+    Python,
     Auto,
 }
 
@@ -79,11 +88,11 @@ pub struct PosttrainArgs {
     pub export_kora2_mode: Kora2Mode,
     /// Optional only for mini, which has an embedded ASCII fixture.
     pub tokenizer: Option<PathBuf>,
-    /// Additional optimizer updates, including after an SFT resume.
+    /// Additional optimizer updates, including after a resume.
     pub steps: usize,
-    /// Optional total LR schedule horizon across resumed SFT runs.
+    /// Optional total LR schedule horizon across resumed runs.
     pub schedule_steps: Option<usize>,
-    /// Publish the latest SFT weights and optimizer every N completed steps.
+    /// Publish weights and optimizer every N completed steps.
     pub save_every: Option<usize>,
     pub lr: Option<f64>,
     pub seed: u64,
@@ -93,14 +102,17 @@ pub struct PosttrainArgs {
     pub greedy: bool,
     /// Zero keeps every eligible anchor.
     pub max_anchors: usize,
-    /// Restore the optimizer and JSONL byte offset alongside the SFT weights.
+    /// Restore the optimizer and JSONL byte offsets alongside the weights.
     pub resume: bool,
     /// Keep SFT router biases fixed.
     pub freeze_router: bool,
     /// Paper 16 RLVR protection: scale LR multiplier on DeltaNet/KDA decay/write gates (`(0, 1]`).
     pub rlvr_deltanet_lr_scale: f64,
-    /// Stage 4 RLVR verifier selection (`math` | `tool-call` | `auto`).
+    /// Stage 4 RLVR verifier selection.
     pub reward_kind: RlvrRewardKind,
+    pub sandbox_script: Option<PathBuf>,
+    pub sandbox_timeout_secs: f64,
+    pub kv_cache_rollout: bool,
     pub group_size: usize,
     pub grpo: DrGrpoConfig,
 }
@@ -136,6 +148,9 @@ impl PosttrainArgs {
             freeze_router: false,
             rlvr_deltanet_lr_scale: 1.0,
             reward_kind: RlvrRewardKind::Math,
+            sandbox_script: None,
+            sandbox_timeout_secs: 5.0,
+            kv_cache_rollout: true,
             group_size: 4,
             grpo: DrGrpoConfig {
                 max_completion_tokens,
@@ -201,8 +216,15 @@ impl PosttrainArgs {
     }
 
     fn load(&self, dev: &Device) -> Result<(KoraModel, KoraLoadStates), String> {
+        self.load_archive(&KbinArchive::load(&self.checkpoint)?, dev)
+    }
+
+    fn load_archive(
+        &self,
+        archive: &KbinArchive,
+        dev: &Device,
+    ) -> Result<(KoraModel, KoraLoadStates), String> {
         dev.seed(self.seed);
-        let archive = KbinArchive::load(&self.checkpoint)?;
         let emb = archive
             .tensors
             .get("weight:emb.weight")
@@ -217,7 +239,7 @@ impl PosttrainArgs {
         let mut loads = KoraLoadStates::new(&self.cfg, dev);
         // Validate every enabled V_Stack tensor (V2 through V5) before
         // replacing any parameter, including per-reader and per-layer keys.
-        load_pytorch_weights_strict(&archive, &mut model, &mut loads, dev)?;
+        load_pytorch_weights_strict(archive, &mut model, &mut loads, dev)?;
         Ok((model, loads))
     }
 }
@@ -409,13 +431,17 @@ impl PosttrainLog {
             validate_objectives(&objectives, &previous)?;
             if let Some(last) = previous.last() {
                 if last.step != completed
-                    || previous.iter().any(|m| m.phase != phase)
+                    || previous.iter().any(|m| {
+                        m.phase != phase
+                            && !(phase == "stage4-rlvr" && m.phase == "stage4-rlvr-skipped")
+                    })
                     || previous
                         .windows(2)
                         .any(|w| w[0].step.checked_add(1) != Some(w[1].step))
                 {
                     return Err(
-                        "SFT log does not match checkpoint step. Use a fresh --log-dir.".into(),
+                        "Training log does not match checkpoint step. Use a fresh --log-dir."
+                            .into(),
                     );
                 }
                 summary.tokens_seen = last.tokens_seen;
@@ -613,7 +639,7 @@ impl Dataset {
             .ok_or_else(|| "empty JSONL dataset".into())
     }
 
-    // Hash each input once at SFT startup. Length prefixes bind file boundaries
+    // Hash each input once at startup. Length prefixes bind file boundaries
     // and order even if two different lists concatenate to the same bytes.
     fn fingerprint(&mut self) -> Result<[i32; 8], String> {
         let mut hash = crate::kora2_posttrain_export::Sha256::new();
@@ -653,10 +679,10 @@ impl Dataset {
         }
         let n = 2 * self.files.len();
         if cursor.len() != n + 10 || cursor[n + 2..] != *digest {
-            return Err("SFT dataset SHA-256 mismatch. Restore the original --data files in the same order.".into());
+            return Err("Training dataset SHA-256 mismatch. Restore the original --data files in the same order.".into());
         }
         if cursor[n] as usize >= self.files.len() || cursor[n + 1] as usize != context {
-            return Err("invalid SFT input index or changed packing context".into());
+            return Err("invalid input index or changed training context".into());
         }
         self.index = cursor[n] as usize;
         for (file, pair) in self.files.iter_mut().zip(cursor[..n].as_chunks::<2>().0) {
@@ -1209,8 +1235,31 @@ fn save_sft_checkpoint(
     published
 }
 
-/// A verifier receives the decoded completion and the task's reference answer.
+/// A row may carry executable tests instead of a scalar gold answer.
+pub struct RewardTask<'a>(&'a Json);
+
+impl<'a> RewardTask<'a> {
+    fn gold(&self) -> Result<&'a str, String> {
+        match self.0.get("answer").or_else(|| self.0.get("gold")) {
+            Some(Json::Str(s) | Json::Number(s)) => Ok(s),
+            _ => Err("RLVR requires a gold answer".into()),
+        }
+    }
+}
+
+pub type RewardScorer<'a> = Box<dyn Fn(&str) -> Result<f32, String> + 'a>;
+
+/// Prepare once per prompt, then score each completion fallibly.
 pub trait RewardFn {
+    fn prepare<'a>(&'a self, task: RewardTask<'a>) -> Result<RewardScorer<'a>, String> {
+        if python_task(task.0) {
+            self.validate_python_task()?;
+        }
+        let gold = task.gold()?;
+        self.validate_gold(gold)?;
+        Ok(Box::new(move |response| Ok(self.reward(response, gold))))
+    }
+
     /// Custom verifiers may support Python tasks. The built-in math verifiers do not.
     fn validate_python_task(&self) -> Result<(), String> {
         Ok(())
@@ -1590,7 +1639,7 @@ pub fn verify_math_answer(response: &str, gold: &str) -> f32 {
     }
 }
 
-const PYTHON_TASK_ERROR: &str = "Python code tasks are unsupported in Rust Stage 4. Use --reward math with stage4_rlvr_v2_math_rust.jsonl, --reward tool-call with stage4_rlvr_tools_v2.jsonl, or --reward auto (math + tool-call) with both --data files.";
+const PYTHON_TASK_ERROR: &str = "Python tasks need --reward python or --reward auto with --sandbox-script PATH. For math only use --reward math with stage4_rlvr_v2_math_rust.jsonl, or --reward tool-call with stage4_rlvr_tools_v2.jsonl for tools.";
 
 fn python_task(row: &Json) -> bool {
     let labeled = |obj: &Json| {
@@ -1599,15 +1648,24 @@ fn python_task(row: &Json) -> bool {
             .any(|key| matches!(obj.get(key), Some(Json::Str(value)) if value.to_ascii_lowercase().contains("python")))
     };
     labeled(row)
+        || ["test", "tests", "test_list", "entry_point"]
+            .iter()
+            .any(|key| row.get(key).is_some_and(|v| !matches!(v, Json::Null)))
         || ["metadata", "meta", "task"]
             .iter()
             .any(|key| row.get(key).is_some_and(labeled))
-        || matches!(row.get("answer").or_else(|| row.get("gold")), Some(Json::Str(value)) if python_answer(value))
+        || ["answer", "gold", "solution", "code"]
+            .iter()
+            .any(|key| matches!(row.get(key), Some(Json::Str(value)) if python_answer(value)))
 }
 
 fn python_answer(answer: &str) -> bool {
     let text = answer.trim_start();
-    !text.starts_with(['[', '{']) && (text.contains("def ") || text.starts_with("```python"))
+    !text.starts_with(['[', '{'])
+        && (text.starts_with("```python")
+            || text.lines().any(|line| {
+                line.trim_start().starts_with("def ") || line.trim_start().starts_with("async def ")
+            }))
 }
 
 struct MathReward;
@@ -1647,9 +1705,8 @@ fn filter_response_probs(probs: &mut [f32]) -> Result<(), String> {
     Ok(())
 }
 
-/// The public feature API reduces both expert ranks to a load histogram.
-/// For online scoring, keep the same FP32 block order and observe each router
-/// input before expert dispatch. No extra attention or expert pass is needed.
+/// Keep the same FP32 block order and capture the ordered expert IDs
+/// actually used by each dispatch, including repeated loop visits.
 fn online_features(
     model: &KoraModel,
     ids: Tensor<2, Int>,
@@ -1685,8 +1742,6 @@ fn online_features(
     let mut stacked = None;
     let mut values = Vec::new();
     let mut routes = Vec::new();
-    let expert_ids =
-        Tensor::<1, Int>::arange(0..model.experts as i64, &dev).reshape([1, model.experts]);
     let loop_start = model.layers.len() / 4;
     let loop_end = model.layers.len().saturating_sub(loop_start);
     let mut moe_layer_slot: Vec<Option<usize>> = vec![None; model.layers.len()];
@@ -1728,25 +1783,10 @@ fn online_features(
         let z = block.canon1.as_ref().unwrap().forward(post, layout);
         let mut delta = block.ffn.forward(z.clone(), false);
         if let (Some(experts), Some(slot)) = (&block.experts, moe_slot) {
-            let load = &loads.moe[slot];
-            let e = experts.n_experts;
-            let rows = z
-                .clone()
-                .detach()
-                .reshape([layout.batch * layout.seq_len, d]);
-            let mut ranked =
-                experts.router.forward_2d(rows, false).detach() + load.bias.clone().reshape([1, e]);
-            let mut picks = Vec::with_capacity(experts.top_k);
-            for r in 0..experts.top_k {
-                let pick = ranked.clone().argmax(1);
-                if r + 1 < experts.top_k {
-                    ranked =
-                        ranked.mask_fill(expert_ids.clone().equal(pick.clone()), f32::NEG_INFINITY);
-                }
-                picks.push(pick);
-            }
-            routes.push(Tensor::cat(picks, 1));
-            delta = delta + experts.forward(z, load, layout, false).0;
+            let (routed, _, top_ids) =
+                experts.forward_with_routes(z, &loads.moe[slot], layout, false);
+            routes.push(top_ids);
+            delta = delta + routed;
         }
         let (s0, s1) = hc.write(s0, s1, ctrl, delta);
         (s0, s1, value, produced_kv)
@@ -1967,13 +2007,9 @@ impl RolloutSource<'_> {
         if max_tokens > args.cfg.context.saturating_sub(prompt.len()) {
             return Err("RLVR prompt plus max_completion_tokens exceeds context".into());
         }
-        let gold = match row.get("answer").or_else(|| row.get("gold")) {
-            Some(Json::Str(s) | Json::Number(s)) => s,
-            _ => return Err("RLVR requires a gold answer".into()),
-        };
-        reward.validate_gold(gold)?;
+        let scorer = reward.prepare(RewardTask(row))?;
         let score = |text: &str| {
-            let r = reward.reward(text, gold);
+            let r = scorer(text)?;
             if r.is_finite() {
                 Ok(r)
             } else {
@@ -2007,34 +2043,57 @@ impl RolloutSource<'_> {
         let mut group = Vec::with_capacity(args.group_size);
         // Temperature 1, no top-k or top-p truncation.
         let config = GenerateConfig::default();
+        // Adaptive training mixes soft exits. The inference cache uses hard
+        // exits with carry, which would sample from a different policy.
+        let mut cache = (args.kv_cache_rollout && frozen.ouro_halt.is_none())
+            .then(|| KoraKvCache::new(&args.cfg, dev));
         for _ in 0..args.group_size {
             let mut history = prompt.to_vec();
-            let mut behavior = Vec::new();
+            let mut behavior = Vec::with_capacity(max_tokens);
             let mut routes = None;
-            for _ in 0..max_tokens {
-                let t = history.len();
-                let layout = DocumentLayout::build(
-                    &history,
-                    &history,
-                    1,
-                    t,
-                    args.cfg.bos_id,
-                    args.cfg.vocab as u32,
-                    rope,
-                    dev,
-                );
-                let (h, trace) =
-                    online_features(&frozen, token_tensor(&history, 1, dev), &layout, loads);
-                // This decoder recomputes the whole prefix. Check every
-                // overlapping row before replacing the previous trace.
-                let mut changes = Vec::new();
-                if let (Some(previous), Some(next)) = (routes, &trace) {
-                    let prefix = next.clone().narrow(0, 0, t - 1);
-                    changes.push(prefix.not_equal(previous).float().sum());
-                }
-                routes = trace;
-                let (probs, _) = mixture_rows(&frozen, h, &layout, &[t - 1], false);
-                let mut probs = checked_route_scores(probs, changes)?;
+            for step in 0..max_tokens {
+                let mut probs = if let Some(cache) = &mut cache {
+                    if step == 0 {
+                        cache.enable_route_trace();
+                        cache
+                            .prefill(&frozen, loads, &args.cfg, rope, prompt, false, dev)
+                            .0
+                    } else {
+                        cache
+                            .decode_step(
+                                &frozen,
+                                loads,
+                                &args.cfg,
+                                rope,
+                                *history.last().unwrap(),
+                                false,
+                                dev,
+                            )
+                            .0
+                    }
+                } else {
+                    let t = history.len();
+                    let layout = DocumentLayout::build(
+                        &history,
+                        &history,
+                        1,
+                        t,
+                        args.cfg.bos_id,
+                        args.cfg.vocab as u32,
+                        rope,
+                        dev,
+                    );
+                    let (h, trace) =
+                        online_features(&frozen, token_tensor(&history, 1, dev), &layout, loads);
+                    let mut changes = Vec::new();
+                    if let (Some(previous), Some(next)) = (routes, &trace) {
+                        let prefix = next.clone().narrow(0, 0, t - 1);
+                        changes.push(prefix.not_equal(previous).float().sum());
+                    }
+                    routes = trace;
+                    let (probs, _) = mixture_rows(&frozen, h, &layout, &[t - 1], false);
+                    checked_route_scores(probs, changes)?
+                };
                 filter_response_probs(&mut probs)?;
                 let id = rng.sample(&probs, &config);
                 history.push(id);
@@ -2042,6 +2101,9 @@ impl RolloutSource<'_> {
                 if id == SPECIAL_END || id == SPECIAL_EOS {
                     break;
                 }
+            }
+            if let Some(cache) = &mut cache {
+                routes = cache.take_route_trace();
             }
             let ids = history.split_off(prompt.len());
             let visible = if matches!(ids.last(), Some(&SPECIAL_END | &SPECIAL_EOS)) {
@@ -2251,29 +2313,298 @@ impl Replay {
     }
 }
 
-struct AutoReward;
+fn sandbox_timeout(secs: f64) -> Result<Duration, String> {
+    Duration::try_from_secs_f64(secs)
+        .ok()
+        .filter(|t| !t.is_zero() && Instant::now().checked_add(*t).is_some())
+        .ok_or_else(|| "--sandbox-timeout-secs must be positive and finite".into())
+}
+
+fn json_quote(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\0'..='\u{1f}' => write!(out, "\\u{:04x}", c as u32).unwrap(),
+            _ => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+// The bundled verifier is a library. Only its sandbox worker runs candidate
+// code. A standalone verifier implements the same JSON protocol directly.
+const SANDBOX_ADAPTER: &str = r#"
+import json, runpy, sys
+path, budget = sys.argv[1:]
+sys.argv = [path]
+api = runpy.run_path(path, run_name="__main__")
+if "verify_python" in api and "code_answer" in api:
+    row = json.load(sys.stdin)
+    result = api["verify_python"](api["code_answer"](row["code"]), row["tests"],
+        entry=row["entry_point"], total=min(300., float(budget) * .9))
+    print(json.dumps(dict(passed=result.passed, reward=float(result.passed))))
+"#;
+
+struct PythonSandboxReward {
+    script: Option<PathBuf>,
+    timeout: Duration,
+}
+
+impl PythonSandboxReward {
+    fn new(args: &PosttrainArgs) -> Result<Self, String> {
+        let script = args.sandbox_script.clone().or_else(|| {
+            let name = "verifier_sandbox.py";
+            let sibling = Path::new("../kora_510m_posttrain").join(name);
+            let exe = std::env::current_exe().ok();
+            let dir = exe.as_deref().and_then(Path::parent);
+            [
+                dir.map(|p| p.join(name)),
+                dir.map(|p| p.join(&sibling)),
+                Some(sibling),
+                Some(
+                    Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("../kora_510m_posttrain")
+                        .join(name),
+                ),
+            ]
+            .into_iter()
+            .flatten()
+            .find(|p| p.is_file())
+        });
+        if let Some(path) = &script
+            && paths_collide(path, &args.output)?
+        {
+            return Err("RLVR output would overwrite the Python sandbox script".into());
+        }
+        Ok(Self {
+            script,
+            timeout: sandbox_timeout(args.sandbox_timeout_secs)?,
+        })
+    }
+
+    fn path(&self) -> Result<&Path, String> {
+        match self.script.as_deref() {
+            Some(path) if path.is_file() => Ok(path),
+            Some(path) => Err(format!(
+                "Missing sandbox script {}. {PYTHON_TASK_ERROR}",
+                path.display()
+            )),
+            None => Err(format!(
+                "Cannot find verifier_sandbox.py. {PYTHON_TASK_ERROR}"
+            )),
+        }
+    }
+
+    fn tests(row: &Json) -> Result<String, String> {
+        let field = |key| row.get(key).filter(|v| !matches!(v, Json::Null));
+        let entry = field("entry_point").map(Json::string).transpose()?;
+        let setup = field("test_setup_code")
+            .map(Json::string)
+            .transpose()?
+            .unwrap_or("");
+        let tests = field("tests")
+            .or_else(|| field("test_list"))
+            .or_else(|| field("test"))
+            .ok_or("Python RLVR needs executable test, tests or test_list")?;
+        let programs = match tests {
+            Json::Str(_) => std::slice::from_ref(tests),
+            _ => tests.array()?,
+        };
+        if programs.is_empty() {
+            return Err("Python RLVR needs nonempty tests".into());
+        }
+        let mut encoded = Vec::with_capacity(programs.len());
+        for program in programs {
+            let test = program.string()?;
+            if test.trim().is_empty() {
+                return Err("empty Python test".into());
+            }
+            let mut source = if setup.is_empty() {
+                test.to_owned()
+            } else {
+                format!("{setup}\n{test}")
+            };
+            // HumanEval supplies a check(candidate) definition without invoking it.
+            if test.lines().any(|line| line.starts_with("def check("))
+                && !test.lines().any(|line| line.starts_with("check("))
+            {
+                let name = entry.ok_or("Python check(candidate) needs entry_point")?;
+                if !name.starts_with(char::is_alphabetic)
+                    || !name.chars().all(|c| c == '_' || c.is_alphanumeric())
+                {
+                    return Err("invalid Python entry_point".into());
+                }
+                source.push_str(&format!("\ncheck({name})"));
+            }
+            encoded.push(json_quote(&source));
+        }
+        let entry = entry.map_or_else(|| "null".into(), json_quote);
+        Ok(format!(
+            r#""tests":[{}],"entry_point":{entry}"#,
+            encoded.join(",")
+        ))
+    }
+
+    fn parse_reply(bytes: &[u8]) -> Result<f32, String> {
+        let raw = std::str::from_utf8(bytes).map_err(|e| format!("sandbox stdout: {e}"))?;
+        let reply = Json::parse(raw).map_err(|e| format!("invalid sandbox JSON: {e}"))?;
+        let (Some(Json::Bool(_)), Some(Json::Number(value))) =
+            (reply.get("passed"), reply.get("reward"))
+        else {
+            return Err("sandbox must return boolean passed and numeric reward".into());
+        };
+        value
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| "invalid sandbox reward".into())
+    }
+
+    fn score(&self, code: &str, tests: &str) -> Result<f32, String> {
+        let script = self.path()?;
+        let payload = format!("{{\"code\":{},{tests}}}\n", json_quote(code));
+        let start = Instant::now();
+        let interpreters = if cfg!(windows) {
+            ["python", "python3"]
+        } else {
+            ["python3", "python"]
+        };
+        let mut child = None;
+        for python in interpreters {
+            let mut cmd = Command::new(python);
+            cmd.args(["-I", "-B", "-X", "utf8"]);
+            if script.ends_with("verifier_sandbox.py") {
+                cmd.args(["-c", SANDBOX_ADAPTER])
+                    .arg(script)
+                    .arg(self.timeout.as_secs_f64().to_string());
+            } else {
+                cmd.arg("--").arg(script);
+            }
+            match cmd
+                .env("HIP_VISIBLE_DEVICES", "")
+                .env("ROCR_VISIBLE_DEVICES", "")
+                .env("CUDA_VISIBLE_DEVICES", "")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+            {
+                Ok(proc) => {
+                    child = Some(proc);
+                    break;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(format!("cannot launch {python} sandbox: {e}")),
+            }
+        }
+        let mut child = child.ok_or(
+            "Python interpreter missing: install python3 or python on PATH for --reward python",
+        )?;
+        // Never block the deadline monitor on a full pipe in either direction.
+        let mut input = child.stdin.take().unwrap();
+        let output = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let result = input.write_all(payload.as_bytes());
+            drop(input);
+            let mut bytes = Vec::new();
+            let result = result.and_then(|_| output.take(65537).read_to_end(&mut bytes));
+            let _ = tx.send(result.map(|_| bytes));
+        });
+        let result = (|| {
+            let timeout = || {
+                format!(
+                    "Python sandbox timeout after {} seconds",
+                    self.timeout.as_secs_f64()
+                )
+            };
+            loop {
+                let left = self
+                    .timeout
+                    .checked_sub(start.elapsed())
+                    .ok_or_else(timeout)?;
+                if let Some(status) = child.try_wait().map_err(|e| format!("sandbox wait: {e}"))? {
+                    if !status.success() {
+                        return Err(format!(
+                            "Python sandbox {} failed ({status})",
+                            script.display()
+                        ));
+                    }
+                    let bytes = rx
+                        .recv_timeout(left)
+                        .map_err(|_| timeout())?
+                        .map_err(|e| format!("sandbox I/O: {e}"))?;
+                    if bytes.len() > 65536 {
+                        return Err("sandbox stdout exceeds 64 KiB".into());
+                    }
+                    return Self::parse_reply(&bytes);
+                }
+                std::thread::sleep(left.min(Duration::from_millis(5)));
+            }
+        })();
+        if result.is_err() {
+            let _ = child.kill();
+        }
+        let _ = child.wait();
+        result
+    }
+}
+
+impl RewardFn for PythonSandboxReward {
+    fn prepare<'a>(&'a self, task: RewardTask<'a>) -> Result<RewardScorer<'a>, String> {
+        self.path()?;
+        let tests = Self::tests(task.0)?;
+        Ok(Box::new(move |code| self.score(code, &tests)))
+    }
+
+    // The legacy scalar interface takes one executable test as its gold.
+    // Training always calls prepare(), preserving all protocol and I/O errors.
+    fn reward(&self, response: &str, gold: &str) -> f32 {
+        self.score(
+            response,
+            &format!(r#""tests":[{}],"entry_point":null"#, json_quote(gold)),
+        )
+        .unwrap_or(f32::NAN)
+    }
+}
+
+struct AutoReward(PythonSandboxReward);
+
+impl AutoReward {
+    fn scalar_verifier(gold: &str) -> &'static dyn RewardFn {
+        let trimmed = gold.trim();
+        if trimmed == "NO_TOOL" || trimmed.starts_with(['[', '{']) {
+            &crate::tool_calling::ToolCallReward
+        } else {
+            &MathReward
+        }
+    }
+}
 
 impl RewardFn for AutoReward {
-    fn validate_python_task(&self) -> Result<(), String> {
-        Err(PYTHON_TASK_ERROR.into())
+    fn prepare<'a>(&'a self, task: RewardTask<'a>) -> Result<RewardScorer<'a>, String> {
+        if python_task(task.0) {
+            self.0.prepare(task)
+        } else {
+            Self::scalar_verifier(task.gold()?).prepare(task)
+        }
     }
 
     fn validate_gold(&self, gold: &str) -> Result<(), String> {
-        let trimmed = gold.trim();
-        if trimmed == "NO_TOOL" || trimmed.starts_with('[') || trimmed.starts_with('{') {
-            crate::tool_calling::ToolCallReward.validate_gold(gold)
-        } else {
-            MathReward.validate_gold(gold)
+        if python_answer(gold) {
+            return self.0.path().map(|_| ());
         }
+        Self::scalar_verifier(gold).validate_gold(gold)
     }
 
     fn reward(&self, completion: &str, gold: &str) -> f32 {
-        let trimmed = gold.trim();
-        if trimmed == "NO_TOOL" || trimmed.starts_with('[') || trimmed.starts_with('{') {
-            crate::tool_calling::ToolCallReward.reward(completion, gold)
-        } else {
-            MathReward.reward(completion, gold)
-        }
+        Self::scalar_verifier(gold).reward(completion, gold)
     }
 }
 
@@ -2283,7 +2614,83 @@ pub fn run_train_rlvr(base: Device, args: PosttrainArgs) -> Result<PosttrainRepo
         RlvrRewardKind::ToolCall => {
             run_train_rlvr_with_reward(base, args, &crate::tool_calling::ToolCallReward)
         }
-        RlvrRewardKind::Auto => run_train_rlvr_with_reward(base, args, &AutoReward),
+        RlvrRewardKind::Python => {
+            let reward = PythonSandboxReward::new(&args)?;
+            reward.path()?;
+            run_train_rlvr_with_reward(base, args, &reward)
+        }
+        RlvrRewardKind::Auto => {
+            let reward = AutoReward(PythonSandboxReward::new(&args)?);
+            run_train_rlvr_with_reward(base, args, &reward)
+        }
+    }
+}
+
+/// Log steps count attempts, including skipped groups. The sampler consumes
+/// exactly one draw per generated token, including EOS, and none for stored
+/// responses. Replaying only the integer RNG avoids resampling any prompts.
+#[derive(Default)]
+struct RlvrProgress {
+    attempts: usize,
+    draws: u64,
+}
+
+impl RlvrProgress {
+    fn cursor(&self, args: &PosttrainArgs, data: &Dataset, digest: &[i32; 8]) -> Vec<i32> {
+        let mut words = data.cursor(args.cfg.context, digest);
+        words.push(i32::from_le_bytes(*b"RLV1"));
+        for value in [
+            self.attempts as u64,
+            self.draws,
+            args.seed,
+            args.group_size as u64,
+            args.grpo.max_completion_tokens as u64,
+            args.lr.unwrap_or(3e-6).to_bits(),
+            args.rlvr_deltanet_lr_scale.to_bits(),
+        ] {
+            words.extend([value as i32, (value >> 32) as i32]);
+        }
+        words.extend([
+            args.grpo.clip_low.to_bits() as i32,
+            args.grpo.clip_high.to_bits() as i32,
+            args.grpo.kl_beta.to_bits() as i32,
+        ]);
+        words
+    }
+
+    fn restore(
+        &mut self,
+        args: &PosttrainArgs,
+        data: &mut Dataset,
+        digest: &[i32; 8],
+        cursor: &[i32],
+        completed: usize,
+        rng: &mut Sampler,
+    ) -> Result<(), String> {
+        let len = data.files.len() * 2 + 10;
+        let (offsets, progress) = cursor
+            .split_at_checked(len)
+            .ok_or("truncated RLVR cursor")?;
+        data.restore(offsets, args.cfg.context, digest)?;
+        let [_, lo, hi, draw_lo, draw_hi, ..] = progress else {
+            return Err("missing RLVR progress".into());
+        };
+        let join = |a: i32, b: i32| u64::from(a as u32) | (u64::from(b as u32) << 32);
+        self.attempts = usize::try_from(join(*lo, *hi)).map_err(|_| "RLVR attempt overflow")?;
+        self.draws = join(*draw_lo, *draw_hi);
+        if self.attempts < completed
+            || self.draws
+                > (self.attempts as u64)
+                    .saturating_mul(args.group_size as u64)
+                    .saturating_mul(args.grpo.max_completion_tokens as u64)
+            || self.cursor(args, data, digest) != cursor
+        {
+            return Err("invalid RLVR cursor or changed seed, group size, token budget, LR or Dr.GRPO options".into());
+        }
+        for _ in 0..self.draws {
+            rng.next();
+        }
+        Ok(())
     }
 }
 
@@ -2293,7 +2700,7 @@ pub fn run_train_rlvr_with_reward(
     reward: &dyn RewardFn,
 ) -> Result<PosttrainReport, String> {
     let grpo = &args.grpo;
-    if args.resume
+    if args.save_every == Some(0)
         || args.group_size < 2
         || grpo.max_completion_tokens == 0
         || !(0.0 < grpo.clip_low && grpo.clip_low < 1.0)
@@ -2303,15 +2710,32 @@ pub fn run_train_rlvr_with_reward(
         || !args.rlvr_deltanet_lr_scale.is_finite()
         || !(0.0..=1.0).contains(&args.rlvr_deltanet_lr_scale)
     {
-        return Err("invalid Dr.GRPO options (resume applies only to SFT)".into());
+        return Err("invalid Dr.GRPO options or save interval".into());
     }
     let tok = args.codec()?;
     let mut data = Dataset::open(&args.data)?;
+    let digest = data.fingerprint()?;
     let dev = train_device(base);
-    let (mut model, mut loads) = args.load(&dev)?;
+    let mut archive = KbinArchive::load(&args.checkpoint)?;
+    let (mut model, mut loads) = args.load_archive(&archive, &dev)?;
     let rope = RopeTable::new(&args.cfg);
     let peak = args.lr.unwrap_or(3e-6);
-    let mut schedule = KoraSchedule::new(args.steps, args.cfg.context, false);
+    let horizon = if args.resume {
+        match archive
+            .tensors
+            .get("meta:schedule_steps")
+            .map(|t| &t.payload)
+        {
+            Some(crate::kbin::KbinPayload::I32(v)) if v.len() == 1 && v[0] > 0 => v[0] as usize,
+            _ => return Err("--resume requires a complete Stage 4 RLVR checkpoint".into()),
+        }
+    } else {
+        args.schedule_steps.unwrap_or(args.steps)
+    };
+    if !args.resume && horizon < args.steps {
+        return Err("--schedule-steps must be at least --steps".into());
+    }
+    let mut schedule = KoraSchedule::new(horizon, args.cfg.context, false);
     schedule.adam_peak = peak;
     let mut optim = Optim510M::new_posttrain(&model, &args.cfg, schedule, 0.01, &dev);
     if args.rlvr_deltanet_lr_scale < 1.0 {
@@ -2321,12 +2745,58 @@ pub fn run_train_rlvr_with_reward(
         }
     }
     let mut rng = Sampler::new(args.seed);
+    let mut progress = RlvrProgress::default();
+    let reference = if args.resume {
+        // The reference for KL and supplied actions must stay at the original
+        // starting checkpoint, even when resuming in place.
+        let mut frozen = KbinArchive {
+            tensors: std::collections::HashMap::new(),
+        };
+        archive
+            .tensors
+            .retain(|name, _| !name.starts_with("weight:"));
+        for (name, tensor) in archive
+            .tensors
+            .extract_if(|key, _| key.starts_with("reference:"))
+        {
+            frozen
+                .tensors
+                .insert(name["reference:".len()..].to_owned(), tensor);
+        }
+        if frozen.tensors.is_empty() {
+            return Err("RLVR checkpoint is missing the frozen reference policy".into());
+        }
+        let reference = args.load_archive(&frozen, &dev)?.0.freeze();
+        drop(frozen);
+        let cursor = optim.load_state_from_archive(archive, &dev, None)?;
+        progress.restore(
+            &args,
+            &mut data,
+            &digest,
+            &cursor,
+            optim.completed,
+            &mut rng,
+        )?;
+        let end = optim
+            .completed
+            .checked_add(args.steps)
+            .ok_or("RLVR step overflow")?;
+        optim.schedule.steps = match args.schedule_steps {
+            Some(n) if n < end => {
+                return Err("--schedule-steps must cover completed + --steps".into());
+            }
+            Some(n) => n,
+            None => horizon.max(end),
+        };
+        reference
+    } else {
+        drop(archive);
+        model.clone().freeze()
+    };
     let mut report = PosttrainReport::default();
     let mut reward_sum = 0.0;
     let mut count = 0;
-    let mut log = PosttrainLog::start(&args, "stage4-rlvr", peak, 0)?;
-    // The frozen initial policy also supplies behavior scores for stored rollouts.
-    let reference = model.clone().freeze();
+    let mut log = PosttrainLog::start(&args, "stage4-rlvr", peak, progress.attempts)?;
     let max_attempts = args
         .steps
         .saturating_mul(8)
@@ -2336,9 +2806,6 @@ pub fn run_train_rlvr_with_reward(
             break;
         }
         let row = data.row()?;
-        if python_task(&row) {
-            reward.validate_python_task()?;
-        }
         let prompt = prompt(&row, &tok)?;
         let group = {
             let source = RolloutSource {
@@ -2360,6 +2827,16 @@ pub fn run_train_rlvr_with_reward(
         // One prompt per attempt. Stored groups may differ from --group-size.
         let (advantages, _, global_active_samples) = drgrpo_filter_active_groups(&rewards, b);
         let tokens = group.iter().map(|r| r.ids.len()).sum::<usize>();
+        progress.attempts = progress
+            .attempts
+            .checked_add(1)
+            .ok_or("RLVR attempt overflow")?;
+        if !group[0].behavior.is_empty() {
+            progress.draws = progress
+                .draws
+                .checked_add(tokens as u64)
+                .ok_or("RLVR draw overflow")?;
+        }
         if global_active_samples == 0 {
             // Skip the entire group, including KL and any stale Adam momentum.
             if let Some(log) = &mut log {
@@ -2372,7 +2849,7 @@ pub fn run_train_rlvr_with_reward(
                     &[
                         ("active_samples", 0.0),
                         ("mean_reward", mean_reward),
-                        ("updates", report.updates as f64),
+                        ("updates", optim.completed as f64),
                     ],
                 )?;
             }
@@ -2430,8 +2907,8 @@ pub fn run_train_rlvr_with_reward(
         }
         let mut grads = accumulated.unwrap();
         report.last_loss = check_finite_and_clip_grads(&model, &mut grads, loss, GradClip::Global)?;
-        let mut rates = optim.prepare(report.updates + 1);
-        rates.factor = cosine_factor(rates.step, args.steps, 0.03, 0.05, 0.0);
+        let mut rates = optim.prepare(optim.completed + 1);
+        rates.factor = cosine_factor(rates.step, optim.schedule.steps, 0.03, 0.05, 0.0);
         rates.taper = 1.0;
         rates.bias_rate = 0.0;
         let lr = peak * rates.factor;
@@ -2462,7 +2939,7 @@ pub fn run_train_rlvr_with_reward(
             let mut fields = vec![
                 ("loss", report.last_loss.into()),
                 ("active_samples", global_active_samples as f64),
-                ("updates", report.updates as f64),
+                ("updates", optim.completed as f64),
                 ("mean_reward", mean_reward),
                 ("kl_div", kl.into()),
                 ("clip_frac", clipped.into()),
@@ -2474,6 +2951,21 @@ pub fn run_train_rlvr_with_reward(
             // The chosen-token replay API emits mixture scores only.
             log.record(tokens, nll_metric(&tok, &ids, nll, 0.0, lr), &fields)?;
         }
+        if report.updates == args.steps
+            || args
+                .save_every
+                .is_some_and(|n| optim.completed.is_multiple_of(n))
+        {
+            let cursor = progress.cursor(&args, &data, &digest);
+            crate::posttrain::save_rlvr_checkpoint(
+                &model,
+                &reference,
+                &loads,
+                &optim,
+                &cursor,
+                &args.output,
+            )?;
+        }
     }
     if report.updates < args.steps {
         if let Some(log) = log {
@@ -2482,7 +2974,6 @@ pub fn run_train_rlvr_with_reward(
         return Err("insufficient active groups to complete requested updates".into());
     }
     report.mean_reward = Some((reward_sum / count as f64) as f32);
-    save_pytorch_weights(&model, &loads, &args.output)?;
     if let Some(log) = log {
         log.finish()?;
     }
@@ -2543,14 +3034,23 @@ fn parse_posttrain_args(command: &str, flags: &[String]) -> Result<PosttrainArgs
             "--rlvr-deltanet-lr-scale" if command == "train-rlvr" => {
                 args.rlvr_deltanet_lr_scale = value!()
             }
+            "--no-kv-cache-rollout" if command == "train-rlvr" => args.kv_cache_rollout = false,
+            "--sandbox-script" if command == "train-rlvr" => {
+                args.sandbox_script = Some(next()?.into())
+            }
+            "--sandbox-timeout-secs" if command == "train-rlvr" => {
+                args.sandbox_timeout_secs = value!();
+                sandbox_timeout(args.sandbox_timeout_secs)?;
+            }
             "--reward" if command == "train-rlvr" => {
                 args.reward_kind = match next()?.as_str() {
                     "math" => RlvrRewardKind::Math,
+                    "python" => RlvrRewardKind::Python,
                     "tool" | "tool-call" | "tool_call" => RlvrRewardKind::ToolCall,
                     "auto" => RlvrRewardKind::Auto,
                     other => {
                         return Err(format!(
-                            "unknown --reward {other} (use math | tool-call | auto)"
+                            "unknown --reward {other} (use math | tool-call | python | auto)"
                         ));
                     }
                 };
@@ -2571,14 +3071,16 @@ fn parse_posttrain_args(command: &str, flags: &[String]) -> Result<PosttrainArgs
                 export_mode = Some(Kora2Mode::parse(next()?)?)
             }
             "--steps" => args.steps = value!(),
-            "--save-every" if command == "train-sft" => {
+            "--save-every" if matches!(command, "train-sft" | "train-rlvr") => {
                 let n = value!();
                 if n == 0 {
                     return Err("--save-every must be positive".into());
                 }
                 args.save_every = Some(n);
             }
-            "--schedule-steps" if command == "train-sft" => args.schedule_steps = Some(value!()),
+            "--schedule-steps" if matches!(command, "train-sft" | "train-rlvr") => {
+                args.schedule_steps = Some(value!())
+            }
             "--lr" => args.lr = Some(value!()),
             "--seed" => args.seed = value!(),
             "--ce-chunk" => args.ce_chunk = value!(),
@@ -2616,7 +3118,7 @@ fn parse_posttrain_args(command: &str, flags: &[String]) -> Result<PosttrainArgs
             }
             "train-sft" => " [--resume] [--save-every N] [--freeze-router]",
             "train-rlvr" => {
-                " [--reward math|tool-call|auto] [--group-size N] [--max-tokens N] [--kl-beta BETA]"
+                " [--reward math|tool-call|python|auto] [--sandbox-script PATH] [--sandbox-timeout-secs 5] [--no-kv-cache-rollout] [--group-size N] [--max-tokens N] [--kl-beta BETA] [--resume] [--save-every N] [--schedule-steps N]"
             }
             _ => "",
         };
@@ -3310,13 +3812,91 @@ mod tests {
         ] {
             assert!(python_task(&Json::parse(raw).unwrap()));
         }
-        for verifier in [&MathReward as &dyn RewardFn, &AutoReward] {
+        let unavailable = AutoReward(PythonSandboxReward {
+            script: None,
+            timeout: Duration::from_secs(5),
+        });
+        for verifier in [&MathReward as &dyn RewardFn, &unavailable] {
             let error = verifier.validate_gold("def f(): pass").unwrap_err();
             assert!(error.contains("stage4_rlvr_v2_math_rust.jsonl"));
             assert!(error.contains("stage4_rlvr_tools_v2.jsonl"));
             assert!(error.contains("--reward auto"));
         }
         assert!(!python_task(&Json::parse(r#"{"answer":"123"}"#).unwrap()));
+    }
+
+    #[test]
+    fn rlvr_cli_accepts_resume_and_sandbox_options() {
+        let flags = [
+            "--checkpoint",
+            "in.kbin",
+            "--data",
+            "data.jsonl",
+            "--output",
+            "out.kbin",
+            "--resume",
+            "--schedule-steps",
+            "12",
+            "--save-every",
+            "3",
+            "--reward",
+            "python",
+            "--sandbox-script",
+            "grader.py",
+            "--sandbox-timeout-secs",
+            "2.5",
+            "--no-kv-cache-rollout",
+        ]
+        .map(String::from);
+        let args = parse_posttrain_args("train-rlvr", &flags).unwrap();
+        assert!(args.resume && !args.kv_cache_rollout);
+        assert_eq!(args.schedule_steps, Some(12));
+        assert_eq!(args.save_every, Some(3));
+        assert_eq!(args.reward_kind, RlvrRewardKind::Python);
+        assert_eq!(args.sandbox_script.as_deref(), Some(Path::new("grader.py")));
+        assert_eq!(args.sandbox_timeout_secs, 2.5);
+    }
+
+    #[test]
+    fn python_protocol_and_auto_dispatch() {
+        let scratch = scratch_dir();
+        let script = scratch.0.join("mock.py");
+        fs::write(
+            &script,
+            r#"import json, sys
+row = json.load(sys.stdin)
+assert row == dict(code='def f():\n    return "a"', tests=['assert f() == "a"'], entry_point="f")
+print(json.dumps(dict(passed=True, reward=0.75)))
+"#,
+        )
+        .unwrap();
+        let auto = AutoReward(PythonSandboxReward {
+            script: Some(script),
+            timeout: Duration::from_secs(5),
+        });
+        let score = |text, response: &str| {
+            let row = Json::parse(text).unwrap();
+            let scorer = auto.prepare(RewardTask(&row)).unwrap();
+            scorer(response)
+        };
+        assert_eq!(score(r#"{"answer":42}"#, "42").unwrap(), 1.0);
+        assert_eq!(score(r#"{"answer":"NO_TOOL"}"#, "hi").unwrap(), 1.0);
+        let task = r#"{"tests":["assert f() == \"a\""],"entry_point":"f"}"#;
+        assert_eq!(score(task, "def f():\n    return \"a\"").unwrap(), 0.75);
+        let human_eval =
+            Json::parse(r#"{"test":"def check(candidate): pass","entry_point":"f"}"#).unwrap();
+        assert!(
+            PythonSandboxReward::tests(&human_eval)
+                .unwrap()
+                .contains("\\ncheck(f)")
+        );
+        for invalid in [
+            r#"{"passed":1,"reward":1}"#,
+            r#"{"passed":true,"reward":1e99}"#,
+            "{}",
+        ] {
+            assert!(PythonSandboxReward::parse_reply(invalid.as_bytes()).is_err());
+        }
     }
 
     #[test]
@@ -3337,6 +3917,20 @@ mod tests {
             run_posttrain_cli(cmd, Device::flex(), &flags).unwrap_err()
         };
         assert!(run("train-sft", &["--save-every", "0"]).contains("positive"));
+        assert!(run("train-rlvr", &["--save-every", "0"]).contains("positive"));
+        assert!(run("train-rlvr", &["--sandbox-timeout-secs", "NaN"]).contains("positive"));
+        assert!(
+            run(
+                "train-rlvr",
+                &[
+                    "--reward",
+                    "python",
+                    "--sandbox-script",
+                    "missing-sandbox.py"
+                ]
+            )
+            .contains("--sandbox-script")
+        );
         let invalid = run("train-koraflash", &["--export-kora2-mode", "q3"]);
         assert!(invalid.contains("unsupported KORA2 mode"));
         assert!(run("train-koraflash", &["--sampler", "invalid"]).contains("greedy or sample"));
@@ -4022,6 +4616,128 @@ mod tests {
         let mut opt = Optim510M::new_posttrain(&v45_model, &v45_cfg, sched, 0.01, &dev);
         // Mini L=5 has 3 DeltaNet layers (0, 1, 2); each KDA layer has 4 gate params (down, up, bias, beta) = 12.
         assert_eq!(opt.scale_deltanet_gate_lr(0.25), 12);
+    }
+
+    #[test]
+    fn lean_a_cached_rollouts_match_full_replay_and_expert_order() {
+        let dev = Device::flex();
+        dev.seed(4829);
+        let cfg = KoraConfig::mini(ArchMode::Full)
+            .with_vstack(true)
+            .with_deltanet_kda(true)
+            .with_shared_global_kv(true)
+            .with_zero_centered_rms(true)
+            .with_loop_passes(2)
+            .with_lean_isoparam(true);
+        cfg.validate();
+        let model = KoraModel::new(&cfg, &dev);
+        let loads = KoraLoadStates::new(&cfg, &dev);
+        let rope = RopeTable::new(&cfg);
+        let tok = BpeTokenizer::mini_ascii();
+        let row = Json::parse(r#"{"prompt":"abab","answer":"1"}"#).unwrap();
+        let ids = prompt(&row, &tok).unwrap();
+        let mut args = PosttrainArgs::new(cfg, "", "", "");
+        args.group_size = 2;
+        args.grpo.max_completion_tokens = 4;
+        let sample = |args: &PosttrainArgs| {
+            RolloutSource {
+                tok: &tok,
+                args,
+                loads: &loads,
+                rope: &rope,
+                dev: &dev,
+                reward: &MathReward,
+            }
+            .collect(&row, &ids, &model, &mut Sampler::new(args.seed))
+            .unwrap()
+        };
+        assert!(args.kv_cache_rollout);
+        let cached = sample(&args);
+        assert!(cached.iter().any(|r| r.ids.len() > 1));
+        args.kv_cache_rollout = false;
+        let full = sample(&args);
+        for (rollout, expected) in cached.iter().zip(full) {
+            assert_eq!(rollout.ids, expected.ids);
+            assert_eq!(
+                rollout.routes.clone().unwrap().into_data(),
+                expected.routes.unwrap().into_data()
+            );
+            let one = std::slice::from_ref(rollout);
+            let replay = Replay::new(&ids, one, &args.cfg, &rope, &dev);
+            let scores = replay.score(&model, None, &loads, 2, false);
+            let (_, error) = replay.checked_behavior(one, &scores).unwrap();
+            assert!(error < 1e-4);
+        }
+    }
+
+    #[test]
+    fn rlvr_periodic_checkpoint_resumes_identically_after_skips() {
+        let scratch = scratch_dir();
+        let mut args = mini_run(&scratch.0);
+        args.steps = 2;
+        args.group_size = 2;
+        args.grpo.max_completion_tokens = 3;
+        args.lr = Some(0.0002);
+        let rows = concat!(
+            r#"{"prompt":"x","answer":"skip","responses":["a","b"]}"#,
+            "\n",
+            r#"{"prompt":"y","answer":"live"}"#,
+            "\n",
+            r#"{"prompt":"z","answer":"last"}"#,
+            "\n",
+        );
+        fs::write(&args.data[0], rows).unwrap();
+        let run = |args, interrupt| {
+            let flip = std::cell::Cell::new(false);
+            run_train_rlvr_with_reward(Device::flex(), args, &|_: &str, gold: &str| {
+                if gold == "skip" {
+                    0.0
+                } else if interrupt && gold == "last" {
+                    f32::NAN
+                } else if flip.replace(!flip.get()) {
+                    1.0
+                } else {
+                    0.0
+                }
+            })
+        };
+        let mut uninterrupted = args.clone();
+        uninterrupted.output = scratch.0.join("full.kbin");
+        uninterrupted.log_dir = None;
+        let expected = run(uninterrupted.clone(), false).unwrap();
+        args.save_every = Some(1);
+        assert!(
+            run(args.clone(), true)
+                .unwrap_err()
+                .contains("non-finite reward")
+        );
+        let saved = KbinArchive::load(&args.output).unwrap();
+        assert_eq!(saved.get("meta:completed").as_i32(), [1]);
+        assert!(saved.tensors.contains_key("reference:weight:emb.weight"));
+        assert!(saved.tensors.keys().any(|key| key.starts_with("opt:")));
+        args.checkpoint = args.output.clone();
+        args.resume = true;
+        args.steps = 1;
+        fs::write(&args.data[0], rows.replace('x', "q")).unwrap();
+        assert!(run(args.clone(), false).unwrap_err().contains("SHA-256"));
+        fs::write(&args.data[0], rows).unwrap();
+        let resumed = run(args.clone(), false).unwrap();
+        assert_eq!(resumed.last_loss, expected.last_loss);
+        let actual = KbinArchive::load(&args.output).unwrap();
+        let expected = KbinArchive::load(&uninterrupted.output).unwrap();
+        assert_eq!(actual.tensors.len(), expected.tensors.len());
+        for (key, tensor) in expected.tensors {
+            let got = actual.get(&key);
+            assert_eq!(got.shape, tensor.shape, "{key}");
+            match tensor.payload {
+                crate::kbin::KbinPayload::F32(v) => assert_eq!(got.as_f32(), v, "{key}"),
+                crate::kbin::KbinPayload::I32(v) => assert_eq!(got.as_i32(), v, "{key}"),
+            }
+        }
+        let metrics = load_step_metrics(&scratch.0.join("log/metrics.jsonl")).unwrap();
+        assert_eq!(metrics.len(), 3);
+        assert_eq!(metrics[0].phase, "stage4-rlvr-skipped");
+        assert_eq!(metrics[2].step, 3);
     }
 
     #[test]

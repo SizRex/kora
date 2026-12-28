@@ -156,6 +156,18 @@ impl RoutedExperts {
         layout: &DocumentLayout,
         amp: impl Into<AmpPrecision>,
     ) -> (Tensor<3>, Tensor<1>) {
+        let (out, counts, _) = self.forward_with_routes(z, load, layout, amp);
+        (out, counts)
+    }
+
+    /// Returns `(routed_output [B, T, d], valid_route_counts [E], discrete top_ids [B*T, top_k])`.
+    pub fn forward_with_routes(
+        &self,
+        z: Tensor<3>,
+        load: &MoeLoadState,
+        layout: &DocumentLayout,
+        amp: impl Into<AmpPrecision>,
+    ) -> (Tensor<3>, Tensor<1>, Tensor<2, Int>) {
         let amp = amp.into();
         let [b, t, d] = z.dims();
         let m = b * t;
@@ -184,7 +196,8 @@ impl RoutedExperts {
                 MOE_PAD_ROWS,
                 k,
             );
-            let probs = softmax(logits.gather(1, routes.top_ids), 1);
+            let top_ids = routes.top_ids;
+            let probs = softmax(logits.gather(1, top_ids.clone()), 1);
             let counts = routes.counts;
             let [tiles, width] = routes.packed.dims();
             let expert_w = self.down.dims()[1];
@@ -260,7 +273,7 @@ impl RoutedExperts {
                 route_scale,
                 out_scale,
             );
-            return (routed.reshape([b, t, d]), counts);
+            return (routed.reshape([b, t, d]), counts, top_ids);
         }
 
         let mut ranked = logits.clone().detach() + load.bias.clone().reshape([1, e]);
@@ -364,7 +377,7 @@ impl RoutedExperts {
                 Tensor::cat(chunks, 0)
             }
         } else {
-            let (packed, owners, inverse) = pack_rows(top_ids, match_mask);
+            let (packed, owners, inverse) = pack_rows(top_ids.clone(), match_mask);
             let [tiles, width] = packed.dims();
             // Even a nonfinite gradient in a padding slot cannot reach token zero.
             let rows = Tensor::cat(vec![rows, Tensor::zeros([MOE_PAD_ROWS, d], &dev)], 0);
@@ -396,7 +409,7 @@ impl RoutedExperts {
                 .sum_dim(1)
                 .squeeze_dim::<2>(1)
         };
-        ((routed * route_scale).reshape([b, t, d]), counts)
+        ((routed * route_scale).reshape([b, t, d]), counts, top_ids)
     }
 }
 
