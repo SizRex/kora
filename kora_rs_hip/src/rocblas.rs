@@ -1,4 +1,4 @@
-//! Native rocBLAS FFI wrapper (GEMM Ex, Strided Batched GEMM Ex, and solution-index tuning).
+//! Native rocBLAS and cuBLAS FFI wrapper (GEMM Ex, Strided Batched GEMM Ex, and solution-index tuning).
 
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use crate::dynlib::DynLib;
+use crate::dynlib::{DynLib, GpuBackend};
 use crate::hip::{HipRuntime, HipStream, HipStreamHandle};
 
 pub type RocblasStatus = c_int;
@@ -173,41 +173,167 @@ type FnRocblasGemmStridedBatchedExGetSolutions = unsafe extern "C" fn(
     *mut c_int,    // list_size
 ) -> RocblasStatus;
 
-pub struct RocblasRuntime {
+const CUBLAS_OP_N: i32 = 0;
+const CUBLAS_OP_T: i32 = 1;
+const CUBLAS_OP_C: i32 = 2;
+const CUDA_R_16F: i32 = 2;
+const CUDA_R_32F: i32 = 0;
+const CUDA_R_64F: i32 = 1;
+const CUDA_R_16BF: i32 = 14;
+const CUBLAS_COMPUTE_32F: i32 = 68;
+const CUBLAS_GEMM_DEFAULT_TENSOR_OP: i32 = 99;
+const CUBLAS_POINTER_MODE_HOST: i32 = 0;
+const CUBLAS_POINTER_MODE_DEVICE: i32 = 1;
+const CUBLAS_DEFAULT_MATH: i32 = 0;
+
+fn cuda_dtype(ty: i32) -> Result<i32, String> {
+    use RocblasDatatype::*;
+    match ty {
+        x if x == F16 as i32 => Ok(CUDA_R_16F),
+        x if x == F32 as i32 => Ok(CUDA_R_32F),
+        x if x == F64 as i32 => Ok(CUDA_R_64F),
+        x if x == Bf16 as i32 => Ok(CUDA_R_16BF),
+        _ => Err(format!("unsupported cuBLAS datatype {ty}")),
+    }
+}
+
+fn cuda_op(op: i32) -> Result<i32, String> {
+    match op {
+        x if x == RocblasOperation::None as i32 => Ok(CUBLAS_OP_N),
+        x if x == RocblasOperation::Transpose as i32 => Ok(CUBLAS_OP_T),
+        x if x == RocblasOperation::ConjugateTranspose as i32 => Ok(CUBLAS_OP_C),
+        _ => Err(format!("unsupported cuBLAS operation {op}")),
+    }
+}
+
+type FnCublasGemmEx = unsafe extern "C" fn(
+    RocblasHandleRaw,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const c_void, // alpha
+    *const c_void,
+    c_int,
+    c_int, // A, type, lda
+    *const c_void,
+    c_int,
+    c_int,         // B, type, ldb
+    *const c_void, // beta
+    *mut c_void,
+    c_int,
+    c_int, // C, type, ldc
+    c_int,
+    c_int, // compute type, algorithm
+) -> RocblasStatus;
+type FnCublasGemmStridedBatchedEx = unsafe extern "C" fn(
+    RocblasHandleRaw,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    c_int,
+    *const c_void, // alpha
+    *const c_void,
+    c_int,
+    c_int,
+    i64, // A, type, lda, stride
+    *const c_void,
+    c_int,
+    c_int,
+    i64,           // B, type, ldb, stride
+    *const c_void, // beta
+    *mut c_void,
+    c_int,
+    c_int,
+    i64, // C, type, ldc, stride
+    c_int,
+    c_int,
+    c_int, // batch count, compute type, algorithm
+) -> RocblasStatus;
+
+struct CublasOps {
+    gemm_ex: FnCublasGemmEx,
+    gemm_strided_batched_ex: FnCublasGemmStridedBatchedEx,
+    set_math_mode: Option<unsafe extern "C" fn(RocblasHandleRaw, c_int) -> RocblasStatus>,
+}
+
+struct RocblasOps {
     solutions: Option<FnRocblasGemmExGetSolutions>,
     batched_solutions: Option<FnRocblasGemmStridedBatchedExGetSolutions>,
-    _lib: DynLib,
-    initialize: FnRocblasInitialize,
-    create_handle: FnRocblasCreateHandle,
-    destroy_handle: FnRocblasDestroyHandle,
-    set_stream: FnRocblasSetStream,
-    set_pointer_mode: FnRocblasSetPointerMode,
-    status_to_string: FnRocblasStatusToString,
     gemm_ex: FnRocblasGemmEx,
     gemm_strided_batched_ex: FnRocblasGemmStridedBatchedEx,
 }
 
+enum BlasOps {
+    Hip(RocblasOps),
+    Cuda(CublasOps),
+}
+
+pub struct RocblasRuntime {
+    ops: BlasOps,
+    _lib: DynLib,
+    create_handle: FnRocblasCreateHandle,
+    destroy_handle: FnRocblasDestroyHandle,
+    set_stream: FnRocblasSetStream,
+    set_pointer_mode: FnRocblasSetPointerMode,
+    status_to_string: Option<FnRocblasStatusToString>,
+}
+
 impl RocblasRuntime {
     pub fn load(path: &Path) -> Result<Arc<Self>, String> {
+        Self::load_for_backend(path, GpuBackend::from_filename(path, "cublas"))
+    }
+
+    pub fn backend(&self) -> GpuBackend {
+        match self.ops {
+            BlasOps::Hip(_) => GpuBackend::Hip,
+            BlasOps::Cuda(_) => GpuBackend::Cuda,
+        }
+    }
+
+    pub fn load_for_backend(path: &Path, backend: GpuBackend) -> Result<Arc<Self>, String> {
         let lib = DynLib::open(path)?;
         let rt = unsafe {
-            Self {
-                initialize: lib.get_fn("rocblas_initialize")?,
-                create_handle: lib.get_fn("rocblas_create_handle")?,
-                destroy_handle: lib.get_fn("rocblas_destroy_handle")?,
-                set_stream: lib.get_fn("rocblas_set_stream")?,
-                set_pointer_mode: lib.get_fn("rocblas_set_pointer_mode")?,
-                status_to_string: lib.get_fn("rocblas_status_to_string")?,
-                gemm_ex: lib.get_fn("rocblas_gemm_ex")?,
-                gemm_strided_batched_ex: lib.get_fn("rocblas_gemm_strided_batched_ex")?,
-                solutions: lib.get_fn("rocblas_gemm_ex_get_solutions").ok(),
-                batched_solutions: lib
-                    .get_fn("rocblas_gemm_strided_batched_ex_get_solutions")
-                    .ok(),
-                _lib: lib,
+            match backend {
+                GpuBackend::Hip => {
+                    let initialize: FnRocblasInitialize = lib.get_fn("rocblas_initialize")?;
+                    let rt = Self {
+                        create_handle: lib.get_fn("rocblas_create_handle")?,
+                        destroy_handle: lib.get_fn("rocblas_destroy_handle")?,
+                        set_stream: lib.get_fn("rocblas_set_stream")?,
+                        set_pointer_mode: lib.get_fn("rocblas_set_pointer_mode")?,
+                        status_to_string: Some(lib.get_fn("rocblas_status_to_string")?),
+                        ops: BlasOps::Hip(RocblasOps {
+                            gemm_ex: lib.get_fn("rocblas_gemm_ex")?,
+                            gemm_strided_batched_ex: lib
+                                .get_fn("rocblas_gemm_strided_batched_ex")?,
+                            solutions: lib.get_fn("rocblas_gemm_ex_get_solutions").ok(),
+                            batched_solutions: lib
+                                .get_fn("rocblas_gemm_strided_batched_ex_get_solutions")
+                                .ok(),
+                        }),
+                        _lib: lib,
+                    };
+                    initialize();
+                    rt
+                }
+                GpuBackend::Cuda => Self {
+                    create_handle: lib.get_fn("cublasCreate_v2")?,
+                    destroy_handle: lib.get_fn("cublasDestroy_v2")?,
+                    set_stream: lib.get_fn("cublasSetStream_v2")?,
+                    set_pointer_mode: lib.get_fn("cublasSetPointerMode_v2")?,
+                    status_to_string: lib.get_fn("cublasGetStatusString").ok(),
+                    ops: BlasOps::Cuda(CublasOps {
+                        gemm_ex: lib.get_fn("cublasGemmEx")?,
+                        gemm_strided_batched_ex: lib.get_fn("cublasGemmStridedBatchedEx")?,
+                        set_math_mode: lib.get_fn("cublasSetMathMode").ok(),
+                    }),
+                    _lib: lib,
+                },
             }
         };
-        unsafe { (rt.initialize)() };
         Ok(Arc::new(rt))
     }
 
@@ -215,15 +341,22 @@ impl RocblasRuntime {
         if status == ROCBLAS_STATUS_SUCCESS {
             Ok(())
         } else {
+            let label = if self.backend() == GpuBackend::Hip {
+                "rocBLAS"
+            } else {
+                "cuBLAS"
+            };
             let msg = unsafe {
-                let p = (self.status_to_string)(status);
+                let p = self
+                    .status_to_string
+                    .map_or(std::ptr::null(), |f| f(status));
                 if p.is_null() {
-                    "unknown rocBLAS status".to_string()
+                    format!("unknown {label} status")
                 } else {
                     CStr::from_ptr(p).to_string_lossy().into_owned()
                 }
             };
-            Err(format!("rocBLAS {op} failed ({status}): {msg}"))
+            Err(format!("{label} {op} failed ({status}): {msg}"))
         }
     }
 
@@ -231,14 +364,30 @@ impl RocblasRuntime {
         let mut raw: RocblasHandleRaw = std::ptr::null_mut();
         self.check(
             unsafe { (self.create_handle)(&mut raw) },
-            "rocblas_create_handle",
+            if self.backend() == GpuBackend::Hip {
+                "rocblas_create_handle"
+            } else {
+                "cublasCreate_v2"
+            },
         )?;
         let handle = RocblasHandle {
             rt: Arc::clone(self),
             raw,
-            tuned: Mutex::new(read_cache()),
+            tuned: Mutex::new(if self.backend() == GpuBackend::Hip {
+                read_cache()
+            } else {
+                HashMap::new()
+            }),
         };
         handle.set_pointer_mode(RocblasPointerMode::Host)?;
+        if let BlasOps::Cuda(ops) = &self.ops
+            && let Some(set_math) = ops.set_math_mode
+        {
+            self.check(
+                unsafe { set_math(raw, CUBLAS_DEFAULT_MATH) },
+                "cublasSetMathMode",
+            )?;
+        }
         Ok(handle)
     }
 }
@@ -449,16 +598,7 @@ impl Gemm {
         query: Option<(&mut [i32], &mut i32)>,
     ) -> RocblasStatus {
         let p = self.key;
-        let ld_l = if p.op_left == RocblasOperation::Transpose as i32 {
-            p.k
-        } else {
-            p.n
-        };
-        let ld_r = if p.op_right == RocblasOperation::Transpose as i32 {
-            p.m
-        } else {
-            p.k
-        };
+        let (ld_l, ld_r) = self.leading_dimensions();
         let alpha = std::ptr::from_ref(&self.alpha).cast();
         let beta = std::ptr::from_ref(&self.beta).cast();
         let algo = if query.is_some() || index != 0 {
@@ -476,7 +616,9 @@ impl Gemm {
                 }
             };
         }
-        let rt = &handle.rt;
+        let BlasOps::Hip(rt) = &handle.rt.ops else {
+            unreachable!("rocBLAS dispatch on a CUDA handle")
+        };
         if p.batched {
             let [sa, sb, sc, sd] = self.strides;
             invoke!(
@@ -539,6 +681,139 @@ impl Gemm {
     }
 }
 
+struct CudaGemm {
+    op_a: i32,
+    op_b: i32,
+    m: i32,
+    n: i32,
+    k: i32,
+    a: *const c_void,
+    b: *const c_void,
+    c: *mut c_void,
+    a_type: i32,
+    b_type: i32,
+    c_type: i32,
+    lda: i32,
+    ldb: i32,
+    ldc: i32,
+    strides: [i64; 3],
+}
+
+impl Gemm {
+    fn leading_dimensions(&self) -> (i32, i32) {
+        let p = self.key;
+        let ld_l = if p.op_left == RocblasOperation::Transpose as i32 {
+            p.k
+        } else {
+            p.n
+        };
+        let ld_r = if p.op_right == RocblasOperation::Transpose as i32 {
+            p.m
+        } else {
+            p.k
+        };
+        (ld_l, ld_r)
+    }
+
+    fn cuda_layout(&self) -> Result<CudaGemm, String> {
+        let p = self.key;
+        if p.c_type != self.d_type {
+            return Err("cuBLAS requires identical C and D datatypes".into());
+        }
+        let [sa, sb, sc, sd] = self.strides;
+        if self.beta != 0.0 && (self.c != self.d.cast_const() || (p.batch_count > 1 && sc != sd)) {
+            return Err(
+                "cuBLAS requires C and D to alias with equal strides when beta is nonzero".into(),
+            );
+        }
+        // (A @ B)^T = B^T @ A^T. GemmKey already swapped the operations.
+        let (lda, ldb) = self.leading_dimensions();
+        Ok(CudaGemm {
+            op_a: cuda_op(p.op_left)?,
+            op_b: cuda_op(p.op_right)?,
+            m: p.n,
+            n: p.m,
+            k: p.k,
+            a: self.b,
+            b: self.a,
+            c: self.d,
+            a_type: cuda_dtype(p.b_type)?,
+            b_type: cuda_dtype(p.a_type)?,
+            c_type: cuda_dtype(self.d_type)?,
+            lda,
+            ldb,
+            ldc: p.n,
+            strides: [sb, sa, sd],
+        })
+    }
+
+    unsafe fn call_cuda(&self, handle: &RocblasHandle, ops: &CublasOps) -> Result<(), String> {
+        let g = self.cuda_layout()?;
+        let alpha = std::ptr::from_ref(&self.alpha).cast();
+        let beta = std::ptr::from_ref(&self.beta).cast();
+        if self.key.batched {
+            let [sa, sb, sc] = g.strides;
+            handle.rt.check(
+                unsafe {
+                    (ops.gemm_strided_batched_ex)(
+                        handle.raw,
+                        g.op_a,
+                        g.op_b,
+                        g.m,
+                        g.n,
+                        g.k,
+                        alpha,
+                        g.a,
+                        g.a_type,
+                        g.lda,
+                        sa,
+                        g.b,
+                        g.b_type,
+                        g.ldb,
+                        sb,
+                        beta,
+                        g.c,
+                        g.c_type,
+                        g.ldc,
+                        sc,
+                        self.key.batch_count,
+                        CUBLAS_COMPUTE_32F,
+                        CUBLAS_GEMM_DEFAULT_TENSOR_OP,
+                    )
+                },
+                "cublasGemmStridedBatchedEx",
+            )
+        } else {
+            handle.rt.check(
+                unsafe {
+                    (ops.gemm_ex)(
+                        handle.raw,
+                        g.op_a,
+                        g.op_b,
+                        g.m,
+                        g.n,
+                        g.k,
+                        alpha,
+                        g.a,
+                        g.a_type,
+                        g.lda,
+                        g.b,
+                        g.b_type,
+                        g.ldb,
+                        beta,
+                        g.c,
+                        g.c_type,
+                        g.ldc,
+                        CUBLAS_COMPUTE_32F,
+                        CUBLAS_GEMM_DEFAULT_TENSOR_OP,
+                    )
+                },
+                "cublasGemmEx",
+            )
+        }
+    }
+}
+
 pub struct RocblasHandle {
     rt: Arc<RocblasRuntime>,
     raw: RocblasHandleRaw,
@@ -552,15 +827,27 @@ impl RocblasHandle {
     pub fn set_stream(&self, stream: &HipStream) -> Result<(), String> {
         self.rt.check(
             unsafe { (self.rt.set_stream)(self.raw, stream.raw()) },
-            "rocblas_set_stream",
+            if self.rt.backend() == GpuBackend::Hip {
+                "rocblas_set_stream"
+            } else {
+                "cublasSetStream_v2"
+            },
         )
     }
 
     pub fn set_pointer_mode(&self, mode: RocblasPointerMode) -> Result<(), String> {
-        self.rt.check(
-            unsafe { (self.rt.set_pointer_mode)(self.raw, mode as c_int) },
-            "rocblas_set_pointer_mode",
-        )
+        let (mode, op) = match self.rt.backend() {
+            GpuBackend::Hip => (mode as c_int, "rocblas_set_pointer_mode"),
+            GpuBackend::Cuda => (
+                match mode {
+                    RocblasPointerMode::Host => CUBLAS_POINTER_MODE_HOST,
+                    RocblasPointerMode::Device => CUBLAS_POINTER_MODE_DEVICE,
+                },
+                "cublasSetPointerMode_v2",
+            ),
+        };
+        self.rt
+            .check(unsafe { (self.rt.set_pointer_mode)(self.raw, mode) }, op)
     }
 
     pub(crate) fn needs_bf16_tuning(
@@ -572,6 +859,9 @@ impl RocblasHandle {
         ta: bool,
         tb: bool,
     ) -> bool {
+        if self.rt.backend() == GpuBackend::Cuda {
+            return false;
+        }
         let ty = RocblasDatatype::Bf16;
         let key = GemmKey::new(batch, m, n, k, ta, tb, ty, ty, ty);
         self.has_solutions(key.batched)
@@ -583,10 +873,13 @@ impl RocblasHandle {
     }
 
     fn has_solutions(&self, batched: bool) -> bool {
+        let BlasOps::Hip(ops) = &self.rt.ops else {
+            return false;
+        };
         if batched {
-            self.rt.batched_solutions.is_some()
+            ops.batched_solutions.is_some()
         } else {
-            self.rt.solutions.is_some()
+            ops.solutions.is_some()
         }
     }
 
@@ -595,6 +888,9 @@ impl RocblasHandle {
     }
 
     unsafe fn execute(&self, g: Gemm) -> Result<(), String> {
+        if let BlasOps::Cuda(ops) = &self.rt.ops {
+            return unsafe { g.call_cuda(self, ops) };
+        }
         let index = if self.available(&g) {
             self.tuned
                 .lock()
@@ -630,7 +926,7 @@ impl RocblasHandle {
         stream: &HipStream,
         g: Gemm,
     ) -> Result<(), String> {
-        if !self.available(&g) {
+        if self.rt.backend() == GpuBackend::Cuda || !self.available(&g) {
             return Ok(());
         }
         let mut map = self.tuned.lock().unwrap_or_else(|e| e.into_inner());
@@ -946,6 +1242,108 @@ impl Drop for RocblasHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cublas_abi_values() {
+        assert_eq!(
+            [
+                cuda_op(111).unwrap(),
+                cuda_op(112).unwrap(),
+                cuda_op(113).unwrap()
+            ],
+            [0, 1, 2]
+        );
+        assert_eq!(
+            [150, 151, 152, 168].map(|x| cuda_dtype(x).unwrap()),
+            [2, 0, 1, 14]
+        );
+        assert_eq!(
+            (CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT_TENSOR_OP),
+            (68, 99)
+        );
+        assert_eq!(
+            (
+                CUBLAS_POINTER_MODE_HOST,
+                CUBLAS_POINTER_MODE_DEVICE,
+                CUBLAS_DEFAULT_MATH
+            ),
+            (0, 1, 0)
+        );
+        assert!(cuda_dtype(-1).is_err());
+        assert!(cuda_op(0).is_err());
+    }
+
+    #[test]
+    fn cublas_layout_swaps_operands_dimensions_and_strides() {
+        use RocblasDatatype::*;
+        let mut storage = [0u8; 3];
+        let [a, b, d] = storage
+            .each_mut()
+            .map(|x| std::ptr::from_mut(x).cast::<c_void>());
+        for ta in [true, false] {
+            for tb in [true, false] {
+                for batch in [None, Some((4, [15, 35, 21, 21]))] {
+                    let gemm = Gemm::new(
+                        3, 7, 5, ta, tb, 1., a, F16, b, Bf16, 1., d, F32, d, F32, batch,
+                    );
+                    let g = gemm.cuda_layout().unwrap();
+                    assert_eq!((g.m, g.n, g.k), (7, 3, 5));
+                    assert_eq!((g.op_a, g.op_b), (tb as i32, ta as i32));
+                    assert_eq!(
+                        (g.lda, g.ldb, g.ldc),
+                        (if tb { 5 } else { 7 }, if ta { 3 } else { 5 }, 7)
+                    );
+                    assert_eq!((g.a, g.b, g.c), (b.cast_const(), a.cast_const(), d));
+                    assert_eq!((g.a_type, g.b_type, g.c_type), (14, 2, 0));
+                    assert_eq!(
+                        g.strides,
+                        if batch.is_some() {
+                            [35, 15, 21]
+                        } else {
+                            [0; 3]
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cublas_in_place_output_constraints() {
+        use RocblasDatatype::*;
+        let mut output = 0f32;
+        let d = std::ptr::from_mut(&mut output).cast::<c_void>();
+        let p = std::ptr::null();
+        let mut g = Gemm::new(
+            2,
+            2,
+            2,
+            false,
+            false,
+            1.,
+            p,
+            Bf16,
+            p,
+            Bf16,
+            1.,
+            p,
+            F32,
+            d,
+            F32,
+            Some((2, [4, 4, 0, 4])),
+        );
+        assert!(g.cuda_layout().is_err());
+        g.c = d;
+        assert!(g.cuda_layout().is_err());
+        g.strides[2] = 4;
+        assert!(g.cuda_layout().is_ok());
+        g.c = p;
+        assert!(g.cuda_layout().is_err());
+        g.beta = 0.;
+        assert_eq!(g.cuda_layout().unwrap().c, d);
+        g.d_type = Bf16 as i32;
+        assert!(g.cuda_layout().is_err());
+    }
 
     #[test]
     fn late_hipblaslt_solutions_are_timed_first() {

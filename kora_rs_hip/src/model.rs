@@ -3163,7 +3163,11 @@ impl Plan {
 // spanning multiple kernel families here.
 const MODEL_HIP: &str = r#"
 using U16 = unsigned short;
+#ifdef __CUDACC__
+using ModelF4 = F4;
+#else
 using ModelF4 = float __attribute__((ext_vector_type(4)));
+#endif
 DEV ModelF4 model_load4(const float*p){return *(const ModelF4*)p;}
 DEV void model_store4(float*p,ModelF4 v,int add){
     if(add)v+=model_load4(p);
@@ -3648,21 +3652,34 @@ DEV float gate_term(const CW&w,const CS&a,int h){return w.peak*height(a)+w.trust
 // lane. Contracting a product into a sum can change the peak tie mask.
 template<int Step>
 DEV ModelF4 pointer_part(const float*a,const float*b,int c=0){
+#ifndef __CUDACC__
     #pragma clang fp contract(off)
+#endif
     if constexpr(Step==32){
+#ifdef __CUDACC__
+        // The padded rows have only scalar alignment. Round before adding
+        // so copy and pointer gradients agree on exact peak ties.
+        return {__fmul_rn(a[c],b[c]),__fmul_rn(a[c+1],b[c+1]),
+                __fmul_rn(a[c+2],b[c+2]),__fmul_rn(a[c+3],b[c+3])};
+#else
         ModelF4 x,y;
         __builtin_memcpy(&x,a+c,sizeof(x));
         __builtin_memcpy(&y,b+c,sizeof(y));
         return x*y;
+#endif
     }else return pointer_part<Step*2>(a,b,c)+pointer_part<Step*2>(a,b,c+Step);
 }
 DEV float pointer_dot(const float*a,const float*b){
     // Keep only half a dot live at once. These compiler barriers prevent
     // hoisting the next LDS reads and emit no hardware instructions.
     ModelF4 even=pointer_part<8>(a,b,0);
+#ifndef __CUDACC__
     asm volatile("" : "+v"(even) : : "memory");
+#endif
     ModelF4 v=even+pointer_part<8>(a,b,4);
+#ifndef __CUDACC__
     asm volatile("" : "+v"(v) : : "memory");
+#endif
     return (v.x+v.z)+(v.y+v.w);
 }
 // Share neighboring queries instead of staging a second copy per wave.
@@ -3692,7 +3709,11 @@ struct alignas(16) PointerTile {
     }
     DEV void load(float*dst,const float*src,int col){
         float4 vec=*(const float4*)(src+col);
+#ifdef __CUDACC__
+        dst[col]=vec.x; dst[col+1]=vec.y; dst[col+2]=vec.z; dst[col+3]=vec.w;
+#else
         __builtin_memcpy(dst+col,&vec,sizeof(vec));
+#endif
     }
 };
 static_assert(sizeof(PointerTile)<=12*1024,"pointer LDS budget");

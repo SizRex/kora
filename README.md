@@ -215,7 +215,7 @@ From the repository root, run `python -B benchmarks/replay.py` with NumPy to [re
 | [kora-rs](kora_rs/README.md) | v1 · CPU, Vulkan or CUDA | Chat or serve the released weights |
 | [kora-rs-v27](kora_rs_v27/README.md) | v2.5–v3.0 · AVX-512, AVX2 or scalar CPU | Decode sparse KORA2 models or serve over HTTP |
 | [kora-rs-burn](kora_rs_burn/README.md) | v3.0–v5.0 · Vulkan or CPU | Train (`CorpusV2`), evaluate, RLVR (`math`/`tool-call`), export and serve OpenAI `tool_calls` in pure Rust with Burn/CubeCL |
-| [kora-rs-hip](kora_rs_hip/README.md) | v5.0 Lean-A · Native ROCm/HIP (`gfx1100`) | Zero-dependency, 0%-Python Rust trainer (`106+` Wave32 HIP kernels, `hipBLASLt` autotuner, `hipGraph`, SHA-256 bit-exact `--resume`, `1.80×–2.00×` Vulkan speed, full `.kbin` interop with Burn) |
+| [kora-rs-hip](kora_rs_hip/README.md) | v5.0 Lean-A · Auto AMD HIP (`gfx1100`) & NVIDIA CUDA (`sm_80–120`) | Zero-dependency, 0%-Python Rust trainer (`153` GPU kernels, PTX `mma.sync` & RDNA3 WMMA `FlashGQA`, `rocBLAS`/`cuBLAS`, CUDA/HIP Graphs, SHA-256 bit-exact `--resume`, `1.80×–2.00×` Vulkan speed, `colab_bootstrap.sh`) |
 
 For v1, [download and chat](#shipped-weights-kora-150m-kora-v1). To try the research engines from the repository root with Rust installed, run any CPU check independently.
 

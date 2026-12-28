@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kora_rs_hip::arena::GpuArena;
-use kora_rs_hip::dynlib::discover_rocm_paths;
+use kora_rs_hip::dynlib::{BackendPreference, GpuBackend, discover_gpu_paths};
 use kora_rs_hip::hip::{HipMemcpyKind, HipRuntime, HipStreamCaptureMode};
 use kora_rs_hip::hiprtc::HiprtcCompiler;
 use kora_rs_hip::kernels_attn::{profile_attn_150m, verify_attn_kernels_gpu};
@@ -118,31 +118,47 @@ fn f32_to_f16(x: f32) -> u16 {
     sign | (h_exp + h_mant)
 }
 
-fn cmd_probe() -> Result<(), String> {
-    let paths = discover_rocm_paths()?;
-    println!("ROCm libraries discovered:");
-    println!("  HIP    : {}", paths.hip_lib.display());
-    println!("  HIPRTC : {}", paths.hiprtc_lib.display());
-    println!("  rocBLAS: {}", paths.rocblas_lib.display());
+fn backend_labels(
+    backend: GpuBackend,
+) -> (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+) {
+    match backend {
+        GpuBackend::Hip => ("ROCm/HIP", "HIP", "HIPRTC", "rocBLAS", "CUs"),
+        GpuBackend::Cuda => ("NVIDIA CUDA", "CUDA", "NVRTC", "cuBLAS", "SMs"),
+    }
+}
 
-    let hip = HipRuntime::load(&paths.hip_lib)?;
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
+fn cmd_probe(pref: BackendPreference) -> Result<(), String> {
+    let paths = discover_gpu_paths(pref)?;
+    let (sdk, drv, rtc, blas_name, unit) = backend_labels(paths.backend);
+    println!("{sdk} libraries discovered:");
+    println!("  {drv:<7}: {}", paths.hip_lib.display());
+    println!("  {rtc:<7}: {}", paths.hiprtc_lib.display());
+    println!("  {blas_name:<7}: {}", paths.rocblas_lib.display());
+
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
     let (rmaj, rmin) = hiprtc.version()?;
     let n_dev = hip.device_count()?;
     println!(
-        "  HIPRTC version: {}.{}, HIP devices: {}",
+        "  {rtc} version: {}.{}, {drv} devices: {}",
         rmaj, rmin, n_dev
     );
 
     for d in 0..n_dev {
         let info = hip.query_device(d)?;
         println!(
-            "  Device {}: {} | gfx{}{:02x} | {} CUs | wave{} | LDS {} KiB | VRAM {:.2}/{:.2} GiB",
+            "  Device {}: {} | {} | {} {} | wave{} | LDS {} KiB | VRAM {:.2}/{:.2} GiB",
             info.device_id,
             info.name,
-            info.compute_major,
-            info.compute_minor,
+            info.arch_string(),
             info.cu_count,
+            unit,
             info.warp_size,
             info.max_lds_bytes / 1024,
             info.free_bytes as f64 / (1024.0 * 1024.0 * 1024.0),
@@ -150,24 +166,25 @@ fn cmd_probe() -> Result<(), String> {
         );
     }
 
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let _handle = rocblas.create_handle()?;
-    println!("  rocBLAS handle initialized cleanly.");
+    println!("  {blas_name} handle initialized cleanly.");
     Ok(())
 }
 
-fn cmd_bench_m1() -> Result<(), String> {
-    let paths = discover_rocm_paths()?;
-    let hip = HipRuntime::load(&paths.hip_lib)?;
+fn cmd_bench_m1(pref: BackendPreference) -> Result<(), String> {
+    let paths = discover_gpu_paths(pref)?;
+    let (sdk, _drv, rtc, blas_name, unit) = backend_labels(paths.backend);
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
     let info = hip.query_device(0)?;
-    let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
+    let arch = info.arch_string();
     println!(
-        "=== kora-rs-hip Milestone 1 Benchmark ({} / {}, {} CUs, wave{}) ===",
+        "=== kora-rs-hip Milestone 1 Benchmark ({sdk} | {} / {}, {} {unit}, wave{}) ===",
         info.name, arch, info.cu_count, info.warp_size
     );
 
     let stream = hip.create_stream()?;
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let blas = rocblas.create_handle()?;
     blas.set_stream(&stream)?;
 
@@ -400,10 +417,10 @@ fn cmd_bench_m1() -> Result<(), String> {
     }
 
     // ------------------------------------------------------------------
-    // 3. HIPRTC In-Process JIT + Zero-Centered RMSNorm Parity & Bandwidth
+    // 3. In-Process JIT + Zero-Centered RMSNorm Parity & Bandwidth
     // ------------------------------------------------------------------
-    println!("\n--- HIPRTC JIT Kernel: Zero-Centered RMSNorm (BF16, Wave32) ---");
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
+    println!("\n--- {rtc} JIT Kernel: Zero-Centered RMSNorm (BF16, Wave32) ---");
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
     let t_jit = Instant::now();
     let offload_flag = format!("--offload-arch={arch}");
     let hsaco = hiprtc.compile(
@@ -689,32 +706,33 @@ fn cmd_bench_m1() -> Result<(), String> {
     );
 
     println!(
-        "\n=== Milestone 1 ALL GATES PASSED (0% Python, 0 Cargo deps, native ROCm 7.2.1 HIP) ==="
+        "\n=== Milestone 1 ALL GATES PASSED (0% Python, 0 Cargo deps, native {sdk} / {blas_name}) ==="
     );
     Ok(())
 }
 
-fn cmd_audit_kernels() -> Result<(), String> {
-    let paths = discover_rocm_paths()?;
-    let hip = HipRuntime::load(&paths.hip_lib)?;
+fn cmd_audit_kernels(pref: BackendPreference) -> Result<(), String> {
+    let paths = discover_gpu_paths(pref)?;
+    let (sdk, _drv, _rtc, _blas_name, unit) = backend_labels(paths.backend);
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
     let info = hip.query_device(0)?;
-    let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
+    let arch = info.arch_string();
     println!(
-        "=== kora-rs-hip Full GPU Kernel Audit ({} / {}, {} CUs, wave{}) ===",
+        "=== kora-rs-hip Full GPU Kernel Audit ({sdk} | {} / {}, {} {unit}, wave{}) ===",
         info.name, arch, info.cu_count, info.warp_size
     );
     let stream = hip.create_stream()?;
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let blas = rocblas.create_handle()?;
     blas.set_stream(&stream)?;
 
     let t0 = Instant::now();
-    println!("\n[1/3] Auditing kernels_core (46 Wave32 HIP kernels)...");
+    println!("\n[1/3] Auditing kernels_core (46 Wave32 kernels)...");
     let r1 = verify_core_kernels_gpu(&hip, &hiprtc, &stream, &arch)?;
     println!("{r1}");
 
-    println!("\n[2/3] Auditing kernels_attn (15 FlashGQA WMMA + Kimi KDA kernels)...");
+    println!("\n[2/3] Auditing kernels_attn (15 FlashGQA TensorCore/WMMA + Kimi KDA kernels)...");
     let r2 = verify_attn_kernels_gpu(&hip, &hiprtc, &stream, &arch);
     match &r2 {
         Ok(s) => println!("{s}"),
@@ -722,56 +740,67 @@ fn cmd_audit_kernels() -> Result<(), String> {
     }
 
     println!(
-        "\n[3/3] Auditing kernels_moe_ce_optim (39 MoE + DualCopyDoc + Copy-CE + Optim510M kernels)..."
+        "\n[3/3] Auditing kernels_moe_ce_optim (45 MoE + DualCopyDoc + Copy-CE + Optim510M kernels)..."
     );
     let r3 = verify_moe_ce_optim_gpu(&hip, &hiprtc, &blas, &stream, &arch)?;
     println!("{r3}");
     r2?;
 
     println!(
-        "\n=== ALL 100 HIP KERNELS PASSED LIVE RX 7900 XTX PARITY IN {:.2}s ===",
+        "\n=== ALL GPU KERNELS PASSED LIVE {} ({}) PARITY IN {:.2}s ===",
+        info.name,
+        arch,
         t0.elapsed().as_secs_f64()
     );
     Ok(())
 }
 
-fn cmd_audit_model_optim() -> Result<(), String> {
-    let paths = discover_rocm_paths()?;
-    let hip = HipRuntime::load(&paths.hip_lib)?;
+fn cmd_audit_model_optim(pref: BackendPreference) -> Result<(), String> {
+    let paths = discover_gpu_paths(pref)?;
+    let (sdk, _drv, _rtc, _blas_name, _unit) = backend_labels(paths.backend);
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
     let info = hip.query_device(0)?;
-    let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
+    let arch = info.arch_string();
     println!(
-        "=== kora-rs-hip Model + Optim Live GPU Audit ({} / {}) ===",
+        "=== kora-rs-hip Model + Optim Live GPU Audit ({sdk} | {} / {}) ===",
         info.name, arch
     );
     let stream = hip.create_stream()?;
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let blas = Arc::new(rocblas.create_handle()?);
     blas.set_stream(&stream)?;
 
     let t0 = Instant::now();
     println!(
-        "\n[1/2] Auditing KoraHipModel (FP32 finite-diff, BF16 eager vs 4-segment hipGraph, KBIN roundtrip)..."
+        "\n[1/2] Auditing KoraHipModel (FP32 finite-diff, BF16 eager vs 4-segment Graph, KBIN roundtrip)..."
     );
     let m_res = verify_model_gpu_smoke(&hip, &hiprtc, &blas, &stream, &arch)?;
     println!("{m_res}");
 
     println!(
-        "\n[2/2] Auditing Optim510MHip (ZClip-4, NorMuon2D/3D+E5, Polar-Express, Sinkhorn D1, AdamW, RouterBias)..."
+        "\n[2/2] Auditing Optim510MHip (ZClip-4, NorMuon2D/3D+E5, Polar-Express, Sinkhorn D1, AdamW, RouterBias, Resume)..."
     );
     let o_res = verify_optim_gpu(&hip, &hiprtc, &blas, &stream, &arch)?;
     println!("{o_res}");
 
     println!(
-        "\n=== MODEL + OPTIM LIVE RX 7900 XTX AUDIT PASSED IN {:.2}s ===",
+        "\n=== MODEL + OPTIM LIVE {} ({}) AUDIT PASSED IN {:.2}s ===",
+        info.name,
+        arch,
         t0.elapsed().as_secs_f64()
     );
     Ok(())
 }
 
-fn parse_train_args(args: &[String]) -> Result<TrainArgs, String> {
-    let mut cfg = TrainArgs::default();
+fn parse_train_args(
+    args: &[String],
+    default_backend: BackendPreference,
+) -> Result<TrainArgs, String> {
+    let mut cfg = TrainArgs {
+        backend: default_backend,
+        ..TrainArgs::default()
+    };
     let mut i = 0;
     while i < args.len() {
         let next = |i: &mut usize, flag: &str| -> Result<String, String> {
@@ -781,6 +810,7 @@ fn parse_train_args(args: &[String]) -> Result<TrainArgs, String> {
                 .ok_or_else(|| format!("missing value for {flag}"))
         };
         match args[i].as_str() {
+            "--backend" => cfg.backend = BackendPreference::parse(&next(&mut i, "--backend")?)?,
             "--preset" => cfg.preset = next(&mut i, "--preset")?,
             "--batch" => {
                 cfg.batch = next(&mut i, "--batch")?
@@ -870,31 +900,56 @@ fn parse_train_args(args: &[String]) -> Result<TrainArgs, String> {
     Ok(cfg)
 }
 
+fn extract_global_backend(args: &[String]) -> Result<(BackendPreference, Vec<String>), String> {
+    let mut pref = BackendPreference::from_env();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == "--backend" {
+            let val = args
+                .get(i + 1)
+                .ok_or_else(|| "missing value for --backend (auto|hip|cuda)".to_string())?;
+            pref = BackendPreference::parse(val)?;
+            i += 2;
+        } else if let Some(val) = args[i].strip_prefix("--backend=") {
+            pref = BackendPreference::parse(val)?;
+            i += 1;
+        } else {
+            rest.push(args[i].clone());
+            i += 1;
+        }
+    }
+    Ok((pref, rest))
+}
+
 fn main() {
     let argv: Vec<String> = std::env::args().collect();
-    let arg = argv.get(1).map(|s| s.as_str()).unwrap_or("probe");
-    let res = match arg {
-        "probe" => cmd_probe(),
-        "bench-m1" => cmd_bench_m1(),
-        "audit-kernels" => cmd_audit_kernels(),
-        "audit-model" => cmd_audit_model_optim(),
-        "audit-all" => cmd_audit_kernels().and_then(|()| cmd_audit_model_optim()),
-        "train" => parse_train_args(&argv[2..]).and_then(|a| run_train(&a)),
-        "profile" => parse_train_args(&argv[2..]).and_then(|a| run_profile(&a)),
-        "profile-attn" => discover_rocm_paths().and_then(|p| {
-            let hip = HipRuntime::load(&p.hip_lib)?;
-            let info = hip.query_device(0)?;
-            let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
-            let stream = hip.create_stream()?;
-            let hiprtc = HiprtcCompiler::load(&p.hiprtc_lib)?;
-            let out = profile_attn_150m(&hip, &hiprtc, &stream, &arch)?;
-            println!("{out}");
-            Ok(())
-        }),
-        other => Err(format!(
-            "unknown command '{other}' (expected: probe | bench-m1 | audit-kernels | audit-model | audit-all | train | profile)"
-        )),
-    };
+    let res = extract_global_backend(&argv[1..]).and_then(|(pref, rest)| {
+        let arg = rest.first().map(|s| s.as_str()).unwrap_or("probe");
+        let tail = if rest.len() > 1 { &rest[1..] } else { &[] };
+        match arg {
+            "probe" => cmd_probe(pref),
+            "bench-m1" => cmd_bench_m1(pref),
+            "audit-kernels" => cmd_audit_kernels(pref),
+            "audit-model" => cmd_audit_model_optim(pref),
+            "audit-all" => cmd_audit_kernels(pref).and_then(|()| cmd_audit_model_optim(pref)),
+            "train" => parse_train_args(tail, pref).and_then(|a| run_train(&a)),
+            "profile" => parse_train_args(tail, pref).and_then(|a| run_profile(&a)),
+            "profile-attn" => discover_gpu_paths(pref).and_then(|p| {
+                let hip = HipRuntime::load_for_backend(&p.hip_lib, p.backend)?;
+                let info = hip.query_device(0)?;
+                let arch = info.arch_string();
+                let stream = hip.create_stream()?;
+                let hiprtc = HiprtcCompiler::load_for_backend(&p.hiprtc_lib, p.backend)?;
+                let out = profile_attn_150m(&hip, &hiprtc, &stream, &arch)?;
+                println!("{out}");
+                Ok(())
+            }),
+            other => Err(format!(
+                "unknown command '{other}' (expected: probe | bench-m1 | audit-kernels | audit-model | audit-all | train | profile | profile-attn; optional --backend auto|hip|cuda)"
+            )),
+        }
+    });
     if let Err(e) = res {
         eprintln!("ERROR: {e}");
         std::process::exit(1);

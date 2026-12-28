@@ -285,20 +285,48 @@ using Channels=Broadcast<32>;
 struct Padded {float v[33];};
 D void load4(Padded& row,const float *src,int c){
     // Neither the padded row nor the 82-float State requires 16-byte alignment.
+#ifdef __CUDACC__
+    #pragma unroll
+    for(int j=0;j<4;++j) row.v[c+j]=src[c+j];
+#else
     float4 vec;
     __builtin_memcpy(&vec,src+c,sizeof(vec));
     __builtin_memcpy(row.v+c,&vec,sizeof(vec));
+#endif
 }
 // Preserve the old XOR(16,8,4,2,1) FP32 reduction tree, including for
 // near-ties recomputed by the parameter-gradient kernel in the model.
+#ifdef __CUDACC__
+// CUDA float4 has no indexing or arithmetic operators.
+struct alignas(16) Vec4 {
+    float x,y,z,w;
+    D float& operator[](int i) { return i==0?x:i==1?y:i==2?z:w; }
+};
+D Vec4 operator+(Vec4 a,Vec4 b) { return {a.x+b.x,a.y+b.y,a.z+b.z,a.w+b.w}; }
+D Vec4 operator-(Vec4 a,Vec4 b) { return {a.x-b.x,a.y-b.y,a.z-b.z,a.w-b.w}; }
+D Vec4 operator*(Vec4 a,Vec4 b) { return {a.x*b.x,a.y*b.y,a.z*b.z,a.w*b.w}; }
+D Vec4 operator*(Vec4 a,float s) { return {a.x*s,a.y*s,a.z*s,a.w*s}; }
+D Vec4 operator*(float s,Vec4 a) { return a*s; }
+D Vec4& operator+=(Vec4& a,Vec4 b) { return a=a+b; }
+#else
 using Vec4 = float __attribute__((ext_vector_type(4)));
+#endif
 template<int Step=4> D Vec4 part_dot(const float *a,const float *b,int c=0){
+#ifndef __CUDACC__
     #pragma clang fp contract(off)
+#endif
     if constexpr(Step==32){
+#ifdef __CUDACC__
+        // The padded rows have only scalar alignment. Round before adding
+        // so copy and pointer gradients agree on exact peak ties.
+        return {__fmul_rn(a[c],b[c]),__fmul_rn(a[c+1],b[c+1]),
+                __fmul_rn(a[c+2],b[c+2]),__fmul_rn(a[c+3],b[c+3])};
+#else
         Vec4 va,vb;
         __builtin_memcpy(&va,a+c,sizeof(va));
         __builtin_memcpy(&vb,b+c,sizeof(vb));
         return va*vb;
+#endif
     }else return part_dot<Step*2>(a,b,c)+part_dot<Step*2>(a,b,c+Step);
 }
 D float pair_dot(const float *a,const float *b){
@@ -467,7 +495,11 @@ template<Pass P> D void scan_keys(const Copy& p,const CopyGrad& g){
             tile.dc[BQ].v[l]=n.dc[l];
         }
     }
+#ifdef __CUDACC__
+    const float empty=-__uint_as_float(0x7f800000u);
+#else
     const float empty=-__builtin_inff();
+#endif
     float mx=empty,den=0,count=0,ctx=0,mass=0,rs=0,hits=0,ties=0,sum=0,tied=0;
     // Inactive waves still stage the tile and participate in both barriers.
     int first_doc=p.doc[b.first];
@@ -736,7 +768,14 @@ K sum_rows(const float *x,float *out,int n,int add){
 }
 // The host checks both the extent and the alignment of every packed operand.
 // Vec4 is a native four-float vector. The BF16 shadow uses one 64-bit store.
+#ifdef __CUDACC__
+struct alignas(8) BF4 {
+    BF v[4];
+    D BF operator[](int i) const { return v[i]; }
+};
+#else
 using BF4 = BF __attribute__((ext_vector_type(4)));
+#endif
 D Vec4 read4(const float *p){return *reinterpret_cast<const Vec4*>(p);}
 D void write4(float *p,Vec4 v){*reinterpret_cast<Vec4*>(p)=v;}
 D void shadow4(BF *p,Vec4 v){

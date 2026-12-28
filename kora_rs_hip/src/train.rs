@@ -10,7 +10,7 @@ use crate::corpus::{
     BatchData, CorpusV2Cursor, ShardedCorpusV2, Val510mDoc, evaluate_val_510m, load_val_510m,
     synthetic_batch,
 };
-use crate::dynlib::discover_rocm_paths;
+use crate::dynlib::{BackendPreference, GpuBackend, discover_gpu_paths};
 use crate::hip::{HipRuntime, HipStream};
 use crate::hiprtc::HiprtcCompiler;
 use crate::kbin::KbinFile;
@@ -20,6 +20,7 @@ use crate::rocblas::RocblasRuntime;
 
 #[derive(Clone, Debug)]
 pub struct TrainArgs {
+    pub backend: BackendPreference,
     pub preset: String,
     pub batch: usize,
     pub seq: usize,
@@ -49,6 +50,7 @@ pub struct TrainArgs {
 impl Default for TrainArgs {
     fn default() -> Self {
         Self {
+            backend: BackendPreference::from_env(),
             preset: "kora150m".to_string(),
             batch: 2,
             seq: 4096,
@@ -304,13 +306,17 @@ fn parse_resume_meta(path: &Path) -> Result<ResumeMeta, String> {
 pub fn run_train(args: &TrainArgs) -> Result<(), String> {
     let cfg = build_v50_config(args)?;
     let (stored, active) = cfg.param_census();
-    let paths = discover_rocm_paths()?;
-    let hip = HipRuntime::load(&paths.hip_lib)?;
+    let paths = discover_gpu_paths(args.backend)?;
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
     let info = hip.query_device(0)?;
-    let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
+    let arch = info.arch_string();
+    let backend_tag = match paths.backend {
+        GpuBackend::Hip => "HIP/ROCm",
+        GpuBackend::Cuda => "CUDA/cuBLAS",
+    };
     let stream = hip.create_stream()?;
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let blas = Arc::new(rocblas.create_handle()?);
     blas.set_stream(&stream)?;
 
@@ -324,7 +330,7 @@ pub fn run_train(args: &TrainArgs) -> Result<(), String> {
     };
 
     println!(
-        "=== kora-rs-hip Train | preset={} | stored={} active={} | B={}xT={}xA={} ({} tok/step) ===",
+        "=== kora-rs-hip Train ({backend_tag}) | preset={} | stored={} active={} | B={}xT={}xA={} ({} tok/step) ===",
         args.preset,
         stored,
         active,
@@ -334,7 +340,7 @@ pub fn run_train(args: &TrainArgs) -> Result<(), String> {
         args.batch * args.seq * args.accum
     );
     println!(
-        "    device={} ({}) | dtype={} | hipGraph={} | grad_ckpt={} | ce_chunk={} | loop_passes={} | adaptive={}",
+        "    device={} ({}) | dtype={} | graph={} | grad_ckpt={} | ce_chunk={} | loop_passes={} | adaptive={}",
         info.name,
         arch,
         if args.use_bf16 { "BF16" } else { "FP32" },
@@ -718,13 +724,13 @@ pub fn run_train(args: &TrainArgs) -> Result<(), String> {
 
 pub fn run_profile(args: &TrainArgs) -> Result<(), String> {
     let cfg = build_v50_config(args)?;
-    let paths = discover_rocm_paths()?;
-    let hip = HipRuntime::load(&paths.hip_lib)?;
+    let paths = discover_gpu_paths(args.backend)?;
+    let hip = HipRuntime::load_for_backend(&paths.hip_lib, paths.backend)?;
     let info = hip.query_device(0)?;
-    let arch = format!("gfx{}{:02x}", info.compute_major, info.compute_minor);
+    let arch = info.arch_string();
     let stream = hip.create_stream()?;
-    let hiprtc = HiprtcCompiler::load(&paths.hiprtc_lib)?;
-    let rocblas = RocblasRuntime::load(&paths.rocblas_lib)?;
+    let hiprtc = HiprtcCompiler::load_for_backend(&paths.hiprtc_lib, paths.backend)?;
+    let rocblas = RocblasRuntime::load_for_backend(&paths.rocblas_lib, paths.backend)?;
     let blas = Arc::new(rocblas.create_handle()?);
     blas.set_stream(&stream)?;
 

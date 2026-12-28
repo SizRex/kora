@@ -1,4 +1,4 @@
-//! Native BSHD attention for gfx1100. Compile once before stream capture.
+//! Native BSHD attention for RDNA3 and CUDA SM80+. Compile once before stream capture.
 //! All training launches borrow device storage. Keep the module and every
 //! allocation alive through the last replay. Only the verifier allocates.
 //! Flash uses the input dtype for O and dO, FP32 for all other outputs.
@@ -13,8 +13,10 @@ const HIP: &str = r#"
 #define DEV __device__ __forceinline__
 using U16 = unsigned short;
 using I64 = long long;
+#ifndef __CUDACC__
 using A16 = short __attribute__((ext_vector_type(16)));
 using Acc = float __attribute__((ext_vector_type(8)));
+#endif
 DEV float fp(U16 x) { return __uint_as_float(unsigned(x) << 16); }
 DEV float fp(float x) { return x; }
 DEV U16 bf(float x) {
@@ -107,6 +109,7 @@ KERNEL void flash_gqa_bshd_fwd_f32(Shape s,Flash x) { exact<Fwd>(s,x,Back{},0); 
 KERNEL void flash_gqa_bshd_bwd_dq_f32(Shape s,Flash x,Back y) { exact<Dq>(s,x,y,0); }
 KERNEL void flash_gqa_bshd_bwd_dkdv_f32(Shape s,Flash x,Back y,int add) { exact<Dkv>(s,x,y,add); }
 
+#ifndef __CUDACC__
 // Wave32 WMMA: the two half-waves replicate A row and B column lane%16.
 // Component i of C is (2*i + lane/16, lane%16). Each half-wave therefore
 // reduces 16 columns of the same eight rows. LDS converts C back to A.
@@ -118,13 +121,223 @@ DEV A16 load16(const U16 *p) {
     __builtin_memcpy(&a,p,sizeof(a));
     return a;
 }
+#endif
 // The public buffers need only scalar alignment. Copy a full vector
 // without imposing a stricter alignment or aliasing contract on callers.
 template<class Vec,class T> DEV void stage(T *dst,const T *src) {
+#ifdef __CUDACC__
+    #pragma unroll
+    for(int i=0;i<int(sizeof(Vec)/sizeof(T));++i) dst[i]=src[i];
+#else
     Vec v;
     __builtin_memcpy(&v,src,sizeof(v));
     __builtin_memcpy(dst,&v,sizeof(v));
+#endif
 }
+#ifdef __CUDACC__
+// One warp owns 16 rows. Within each four-lane group, lane t owns
+// columns 2*t and 2*t+1 in both rows g and g+8 of each 16x8 result.
+struct FragA { unsigned a0,a1,a2,a3; };
+struct FragB { unsigned b0,b1; };
+struct FragC { float d[4]; };
+DEV unsigned pair16(U16 lo,U16 hi) { return unsigned(lo)|(unsigned(hi)<<16); }
+DEV unsigned pair16(const U16 *p) { return pair16(p[0],p[1]); }
+DEV FragA left(const U16 *a,const U16 *b) {
+    return {pair16(a),pair16(b),pair16(a+8),pair16(b+8)};
+}
+DEV void mma(FragC &c,FragA a,FragB b) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32 "
+                 "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                 : "+f"(c.d[0]), "+f"(c.d[1]), "+f"(c.d[2]), "+f"(c.d[3])
+                 : "r"(a.a0), "r"(a.a1), "r"(a.a2), "r"(a.a3),
+                   "r"(b.b0), "r"(b.b1));
+}
+template<Mode M> struct alignas(16) FlashTile {
+    U16 key[16][72],val[16][72];
+    int doc[16];
+    float lse[M==Dkv?16:1],delta[M==Dkv?16:1];
+};
+static_assert(sizeof(FlashTile<Dkv>)<=24*1024,"Flash shared memory");
+DEV FragB column(const U16 panel[][72],int d,int k,unsigned mask) {
+    // Drop unrelated rows before the multiply, even for Inf/NaN payloads.
+    return {pair16((mask>>k)&1?panel[k][d]:0,(mask>>(k+1))&1?panel[k+1][d]:0),
+            pair16((mask>>(k+8))&1?panel[k+8][d]:0,(mask>>(k+9))&1?panel[k+9][d]:0)};
+}
+DEV void product(FragC (&acc)[8],const U16 (&a)[2][4],const U16 panel[][72],
+                 int g,int k,unsigned mask) {
+    FragA w={pair16(a[0]),pair16(a[1]),pair16(a[0]+2),pair16(a[1]+2)};
+    #pragma unroll
+    for(int f=0;f<8;++f) mma(acc[f],w,column(panel,f*8+g,k,mask));
+}
+// A mixed owner tile may need a different mask for every row. Broadcast
+// each weight within its four lanes and skip illegal terms altogether.
+template<Mode M> DEV void masked_product(FragC (&acc)[8],const U16 (&a)[2][4],
+        const U16 panel[][72],const int *docs,int pos,const int (&ids)[2],int tile,int len,int k) {
+    #pragma unroll 1
+    for(int j=0;j<16;++j) {
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            unsigned pair=__shfl_sync(0xffffffffu,pair16(a[r]+(j>=8?2:0)),(j/2)%4,4);
+            int i=pos+r*8,u=tile+j;
+            if(i>=len || u>=len || (M==Dkv?i>u:i<u) || ids[r]!=docs[j]) continue;
+            float w=fp(U16(pair>>(16*(j&1))));
+            #pragma unroll
+            for(int f=0;f<8;++f) {
+                #pragma unroll
+                for(int c=0;c<2;++c) acc[f].d[2*r+c]+=w*fp(panel[j][8*f+k+c]);
+            }
+        }
+    }
+}
+template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm) {
+    int tid=threadIdx.x,lane=tid%32,g=lane/4,k=2*(lane%4);
+    int b=blockIdx.z,base=b*s.T,head=blockIdx.y,lo=blockIdx.x*64;
+    int own=lo+16*(tid/32),hi=smaller(lo+63,s.T-1),pos=own+g;
+    int group=s.H/s.G,kv=M==Dkv?head:head/group;
+    int first=M==Dkv?head*group:head,last=M==Dkv?first+group:first+1;
+    const int *doc=x.doc+base;
+    const U16 *lhs=(const U16*)(M==Dkv?x.k:x.q);
+    const U16 *lhs2=(const U16*)(M==Dkv?x.v:y.go);
+    const U16 *rhs=(const U16*)(M==Dkv?x.q:x.k);
+    const U16 *rhs2=(const U16*)(M==Dkv?y.go:x.v);
+    int begin_doc=doc[smaller(own,hi)],end_doc=doc[smaller(own+15,hi)];
+    int ids[2]={doc[smaller(pos,hi)],doc[smaller(pos+8,hi)]};
+    I64 a=row(base+smaller(pos,hi),head,M==Dkv?s.G:s.H)+k;
+    I64 a8=row(base+smaller(pos+8,hi),head,M==Dkv?s.G:s.H)+k;
+    FragA l[4],l2[4];
+    #pragma unroll
+    for(int f=0;f<4;++f) {
+        l[f]=left(lhs+a+16*f,lhs+a8+16*f);
+        if constexpr(M!=Fwd) l2[f]=left(lhs2+a+16*f,lhs2+a8+16*f);
+    }
+    FragC acc[8]={},dv[8]={};
+    float mx[2]={},den[2]={},lse[2]={},delta[2]={};
+    if constexpr(M==Dq) {
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            int idx=(b*s.H+head)*s.T+smaller(pos+r*8,hi);
+            lse[r]=x.lse[idx]; delta[r]=y.delta[idx];
+        }
+    }
+    for(int h=first;h<last;++h) {
+        for(int tile=M==Dkv?lo:0;tile<=(M==Dkv?s.T-1:hi);tile+=16) {
+            int end=smaller(tile+15,s.T-1);
+            if(doc[end]<doc[lo]) continue;
+            if(doc[tile]>doc[hi]) break;
+            if(tid<16) {
+                int u=smaller(tile+tid,end);
+                sm.doc[tid]=doc[u];
+                if constexpr(M==Dkv) {
+                    int idx=(b*s.H+h)*s.T+u;
+                    sm.lse[tid]=x.lse[idx]; sm.delta[tid]=y.delta[idx];
+                }
+            }
+            int n=tid/8,d=(tid%8)*8;
+            I64 src=row(base+smaller(tile+n,end),M==Dkv?h:kv,M==Dkv?s.H:s.G)+d;
+            stage<uint4>(sm.key[n]+d,rhs+src);
+            stage<uint4>(sm.val[n]+d,rhs2+src);
+            // Check each element once, by the thread that staged it. A zero
+            // causal weight cannot suppress a nonfinite future value.
+            bool bad=false;
+            if(tile>=lo && tile<=hi) {
+                #pragma unroll
+                for(int j=0;j<8;++j)
+                    bad|=(sm.key[n][d+j]&0x7f80)==0x7f80 || (sm.val[n][d+j]&0x7f80)==0x7f80;
+            }
+            bool nonfinite=__syncthreads_or(bad);
+            // The entire warp must take the same branch around every MMA.
+            if(own<s.T && (M==Dkv?tile>=own:tile<=own) &&
+               sm.doc[15]>=begin_doc && sm.doc[0]<=end_doc) {
+                FragC score[2]={},dp[2]={};
+                #pragma unroll
+                for(int j=0;j<2;++j) {
+                    #pragma unroll
+                    for(int f=0;f<4;++f) {
+                        const U16 *p=sm.key[j*8+g]+16*f+k;
+                        mma(score[j],l[f],{pair16(p),pair16(p+8)});
+                        if constexpr(M!=Fwd) {
+                            p=sm.val[j*8+g]+16*f+k;
+                            mma(dp[j],l2[f],{pair16(p),pair16(p+8)});
+                        }
+                    }
+                }
+                U16 w[2][4],prob[2][4];
+                #pragma unroll
+                for(int r=0;r<2;++r) {
+                    int i=pos+r*8;
+                    bool live[4];
+                    float z[4],top=-__uint_as_float(0x7f800000u);
+                    #pragma unroll
+                    for(int j=0;j<4;++j) {
+                        int c=8*(j/2)+k+j%2,u=tile+c;
+                        live[j]=i<s.T && u<s.T && (M==Dkv?i<=u:i>=u) && ids[r]==sm.doc[c];
+                        z[j]=0.125f*score[j/2].d[2*r+j%2];
+                        if(live[j]) top=fmaxf(top,z[j]);
+                    }
+                    if constexpr(M==Fwd) {
+                        top=fmaxf(top,__shfl_xor(top,2,4));
+                        top=fmaxf(top,__shfl_xor(top,1,4));
+                        float next=den[r]?fmaxf(mx[r],top):(top==-__uint_as_float(0x7f800000u)?0.f:top);
+                        float carry=den[r]?weight(mx[r]-next):0.f,sum=0.f;
+                        #pragma unroll
+                        for(int j=0;j<4;++j) {
+                            float p=live[j]?weight(z[j]-next):0.f;
+                            w[r][j]=bf(p); sum+=p;
+                        }
+                        sum+=__shfl_xor(sum,2,4);
+                        sum+=__shfl_xor(sum,1,4);
+                        den[r]=den[r]*carry+sum; mx[r]=next;
+                        #pragma unroll
+                        for(int f=0;f<8;++f) {
+                            acc[f].d[2*r]*=carry; acc[f].d[2*r+1]*=carry;
+                        }
+                    } else {
+                        #pragma unroll
+                        for(int j=0;j<4;++j) {
+                            int c=8*(j/2)+k+j%2;
+                            float norm=M==Dkv?sm.lse[c]:lse[r],bias=M==Dkv?sm.delta[c]:delta[r];
+                            float p=live[j]?weight(z[j]-norm):0.f;
+                            w[r][j]=live[j]?bf(0.125f*p*(dp[j/2].d[2*r+j%2]-bias)):0;
+                            if constexpr(M==Dkv) prob[r][j]=bf(p);
+                        }
+                    }
+                }
+                bool scalar=begin_doc!=end_doc || (tile==own && nonfinite);
+                if(scalar) {
+                    masked_product<M>(acc,w,M==Fwd?sm.val:sm.key,sm.doc,pos,ids,tile,s.T,k);
+                    if constexpr(M==Dkv) masked_product<M>(dv,prob,sm.val,sm.doc,pos,ids,tile,s.T,k);
+                } else {
+                    unsigned mask=__ballot(lane<16 && tile+lane<s.T && sm.doc[lane]==begin_doc);
+                    product(acc,w,M==Fwd?sm.val:sm.key,g,k,mask);
+                    if constexpr(M==Dkv) product(dv,prob,sm.val,g,k,mask);
+                }
+            }
+            __syncthreads();
+        }
+    }
+    #pragma unroll
+    for(int r=0;r<2;++r) {
+        int i=pos+r*8;
+        if(i>=s.T) continue;
+        I64 dest=row(base+i,head,M==Dkv?s.G:s.H)+k;
+        if constexpr(M==Fwd) if(!k) x.lse[(b*s.H+head)*s.T+i]=mx[r]+logf(den[r]);
+        #pragma unroll
+        for(int f=0;f<8;++f) {
+            #pragma unroll
+            for(int c=0;c<2;++c) {
+                I64 idx=dest+8*f+c;
+                float z=acc[f].d[2*r+c];
+                if constexpr(M==Fwd) ((U16*)x.out)[idx]=bf(z/den[r]);
+                else if constexpr(M==Dq) y.dq[idx]=z;
+                else {
+                    y.dk[idx]=z+(add?y.dk[idx]:0.f);
+                    y.dv[idx]=dv[f].d[2*r+c]+(add?y.dv[idx]:0.f);
+                }
+            }
+        }
+    }
+}
+#else
 template<Mode M> struct alignas(16) FlashTile {
     // Shift consecutive rows by four LDS banks while keeping vector alignment.
     U16 key[32][72],val[32][72],weights[M==Dkv?2:1][64][32];
@@ -334,6 +547,7 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
         }
     }
 }
+#endif
 KERNEL __launch_bounds__(128) void flash_gqa_bshd_fwd_bf16(Shape s,Flash x) {
     __shared__ FlashTile<Fwd> sm;
     tiled<Fwd>(s,x,Back{},0,sm);
@@ -525,6 +739,9 @@ KERNEL void kda_du_solve(Shape s,Kda x,float *buf,Grad y) {
     solve<true>(s,x,buf,y,tri,rhs,packed);
 }
 
+#ifdef __CUDACC__
+DEV float kda_sum(float x) { return wave(x); }
+#else
 // Same XOR reduction tree as wave(). After exchanging lanes 16 and 8,
 // the two half-rows agree, so rotating by four also pairs lane ^ 4.
 // DPP keeps these reductions off the LDS permute path on gfx1100.
@@ -541,6 +758,7 @@ DEV float kda_sum(float x) {
     return x;
 }
 
+#endif
 // Two 32x64 panels per workgroup. Each thread copies complete vectors,
 // including on the last chunk where only the first n rows exist.
 struct alignas(16) ScanTile {
@@ -1949,6 +2167,325 @@ pub fn profile_attn_150m(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Software warp. The input closures address logical matrices, including
+    // the transposed panel in the second product. Never read them in the MAC
+    // loop: every operand must travel through its packed register and lane.
+    mod sm80 {
+        use super::*;
+
+        type Tile = [[f32; 64]; 16];
+        type Weights = [[f32; 16]; 16];
+
+        fn mma(
+            a: impl Fn(usize, usize) -> f32,
+            b: impl Fn(usize, usize) -> f32,
+            c: &mut Tile,
+            col: usize,
+        ) {
+            let pack = |x, y| u32::from(bf16(x)) | (u32::from(bf16(y)) << 16);
+            let mut ar = [[0u32; 4]; 32];
+            let mut br = [[0u32; 2]; 32];
+            for lane in 0..32 {
+                let (g, k) = (lane >> 2, 2 * (lane & 3));
+                let ap = |i, p| pack(a(i, p), a(i, p + 1));
+                let bp = |p| pack(b(p, g), b(p + 1, g));
+                ar[lane] = [ap(g, k), ap(g + 8, k), ap(g, k + 8), ap(g + 8, k + 8)];
+                br[lane] = [bp(k), bp(k + 8)];
+            }
+            for lane in 0..32 {
+                let (g, t) = (lane >> 2, lane & 3);
+                for d in 0..4 {
+                    let i = g + 8 * (d / 2);
+                    let j = 2 * t + d % 2;
+                    let mut acc = c[i][col + j];
+                    for k in 0..16 {
+                        let pair = (k % 8) / 2;
+                        let unpack = |reg: u32| widen((reg >> (16 * (k % 2))) as u16);
+                        let x = unpack(ar[4 * (i % 8) + pair][2 * (k / 8) + i / 8]);
+                        let y = unpack(br[4 * j + pair][k / 8]);
+                        acc = x.mul_add(y, acc);
+                    }
+                    c[i][col + j] = acc;
+                }
+            }
+        }
+
+        fn scores(a: &Tile, b: &Tile) -> Tile {
+            let mut z = [[0.; 64]; 16];
+            for col in [0, 8] {
+                for f in (0..64).step_by(16) {
+                    mma(|i, k| a[i][f + k], |k, j| b[col + j][f + k], &mut z, col);
+                }
+            }
+            z
+        }
+
+        fn product(
+            acc: &mut Tile,
+            w: &Weights,
+            panel: &Tile,
+            scalar: bool,
+            valid: impl Fn(usize, usize) -> bool,
+            keep: impl Fn(usize) -> bool,
+        ) {
+            if scalar {
+                for (i, dst) in acc.iter_mut().enumerate() {
+                    for (j, src) in panel.iter().enumerate() {
+                        if valid(i, j) {
+                            for (v, &x) in dst.iter_mut().zip(src) {
+                                *v = w[i][j].mul_add(x, *v);
+                            }
+                        }
+                    }
+                }
+            } else {
+                for col in (0..64).step_by(8) {
+                    mma(
+                        |i, k| w[i][k],
+                        |k, j| if keep(k) { panel[k][col + j] } else { 0. },
+                        acc,
+                        col,
+                    );
+                }
+            }
+        }
+
+        #[derive(Clone, Copy, PartialEq)]
+        enum Mode {
+            Fwd,
+            Dq,
+            Dkv,
+        }
+
+        fn tiled(x: &Case, prior: Option<&ResultSet>) -> ResultSet {
+            use Mode::*;
+            let mut y = ResultSet::zeros(x, false);
+            let round = |z| widen(bf16(z));
+            let exp = |z: f32| (z * std::f32::consts::LOG2_E).exp2();
+            let group = x.h / x.g;
+            for mode in [Fwd, Dq, Dkv] {
+                let rev = mode == Dkv;
+                let heads = if rev { x.g } else { x.h };
+                for b in 0..x.b {
+                    let base = b * x.t;
+                    let doc = |i: usize| x.doc[base + i.min(x.t - 1)];
+                    let stat = |i, h| (b * x.h + h) * x.t + i;
+                    let load = |src: &[f32], start: usize, h: usize, count: usize| -> Tile {
+                        std::array::from_fn(|r| {
+                            let i = ((base + (start + r).min(x.t - 1)) * count + h) * 64;
+                            src[i..i + 64].try_into().unwrap()
+                        })
+                    };
+                    for head in 0..heads {
+                        let kv = if rev { head } else { head / group };
+                        let range = if rev {
+                            head * group..(head + 1) * group
+                        } else {
+                            head..head + 1
+                        };
+                        // Four consecutive warps form one 64-row block.
+                        for own in (0..x.t).step_by(16) {
+                            let left = load(if rev { &x.k } else { &x.q }, own, head, heads);
+                            let left2 = load(if rev { &x.v } else { &x.go }, own, head, heads);
+                            let mut acc = [[0.; 64]; 16];
+                            let mut dv = [[0.; 64]; 16];
+                            let mut mx = [0f32; 16];
+                            let mut den = [0f32; 16];
+                            for h in range.clone() {
+                                let tiles = if rev { own..x.t } else { 0..own + 1 };
+                                for tile in tiles.step_by(16) {
+                                    if doc(tile + 15) < doc(own) || doc(tile) > doc(own + 15) {
+                                        continue;
+                                    }
+                                    let panel = |q: &[f32], k: &[f32]| {
+                                        if rev {
+                                            load(q, tile, h, x.h)
+                                        } else {
+                                            load(k, tile, kv, x.g)
+                                        }
+                                    };
+                                    let key = panel(&x.q, &x.k);
+                                    let val = panel(&x.go, &x.v);
+                                    let score = scores(&left, &key);
+                                    let dp = if mode == Fwd {
+                                        [[0.; 64]; 16]
+                                    } else {
+                                        scores(&left2, &val)
+                                    };
+                                    let mut w = [[0.; 16]; 16];
+                                    let mut prob = [[0.; 16]; 16];
+                                    let live = |r: usize, j: usize| {
+                                        let (i, u) = (own + r, tile + j);
+                                        i < x.t
+                                            && u < x.t
+                                            && (if rev { i <= u } else { i >= u })
+                                            && doc(i) == doc(u)
+                                    };
+                                    for r in 0..16.min(x.t - own) {
+                                        let z = |j: usize| score[r][j] * 0.125;
+                                        if mode == Fwd {
+                                            let top = (0..16)
+                                                .filter(|&j| live(r, j))
+                                                .map(z)
+                                                .fold(f32::NEG_INFINITY, f32::max);
+                                            let next = if den[r] != 0. {
+                                                mx[r].max(top)
+                                            } else if top == f32::NEG_INFINITY {
+                                                0.
+                                            } else {
+                                                top
+                                            };
+                                            let carry =
+                                                if den[r] != 0. { exp(mx[r] - next) } else { 0. };
+                                            let mut sums = [0.; 4];
+                                            for j in 0..16 {
+                                                if live(r, j) {
+                                                    let p = exp(z(j) - next);
+                                                    w[r][j] = round(p);
+                                                    sums[(j % 8) / 2] += p;
+                                                }
+                                            }
+                                            let sum = (sums[0] + sums[2]) + (sums[1] + sums[3]);
+                                            den[r] = den[r] * carry + sum;
+                                            mx[r] = next;
+                                            for a in &mut acc[r] {
+                                                *a *= carry;
+                                            }
+                                        } else {
+                                            for j in 0..16 {
+                                                if !live(r, j) {
+                                                    continue;
+                                                }
+                                                let idx =
+                                                    stat(if rev { tile + j } else { own + r }, h);
+                                                let p = exp(z(j) - y.lse[idx]);
+                                                w[r][j] =
+                                                    round(0.125 * p * (dp[r][j] - y.delta[idx]));
+                                                prob[r][j] = round(p);
+                                            }
+                                        }
+                                    }
+                                    let scalar = doc(own) != doc(own + 15)
+                                        || (tile == own
+                                            && key
+                                                .iter()
+                                                .chain(&val)
+                                                .flatten()
+                                                .any(|a| !a.is_finite()));
+                                    let keep = |j| tile + j < x.t && doc(tile + j) == doc(own);
+                                    product(
+                                        &mut acc,
+                                        &w,
+                                        if mode == Fwd { &val } else { &key },
+                                        scalar,
+                                        live,
+                                        keep,
+                                    );
+                                    if rev {
+                                        product(&mut dv, &prob, &val, scalar, live, keep);
+                                    }
+                                }
+                            }
+                            for r in 0..16.min(x.t - own) {
+                                let i = own + r;
+                                let dst = ((base + i) * heads + head) * 64;
+                                for f in 0..64 {
+                                    let n = dst + f;
+                                    match mode {
+                                        Fwd => y.out[n] = round(acc[r][f] / den[r]),
+                                        Dq => y.dq[n] = acc[r][f],
+                                        Dkv => {
+                                            y.dk[n] = acc[r][f] + prior.map_or(0., |p| p.dk[n]);
+                                            y.dv[n] = dv[r][f] + prior.map_or(0., |p| p.dv[n]);
+                                        }
+                                    }
+                                }
+                                if mode == Fwd {
+                                    let idx = stat(i, head);
+                                    y.lse[idx] = mx[r] + den[r].ln();
+                                    let term = |j: usize| y.out[dst + j] * x.go[dst + j];
+                                    let mut delta: [f32; 32] =
+                                        std::array::from_fn(|j| term(j) + term(j + 32));
+                                    for d in [16, 8, 4, 2, 1] {
+                                        for j in 0..d {
+                                            delta[j] += delta[j + d];
+                                        }
+                                    }
+                                    y.delta[idx] = delta[0];
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            y
+        }
+
+        #[test]
+        fn flash_bf16_grouped_parity_and_isolation() {
+            let mut x = Case::new(2, 69, 4, 2);
+            x.round_inputs();
+            let mut prior = ResultSet::zeros(&x, false);
+            prior.dk.fill(0.25);
+            prior.dv.fill(-0.125);
+            for add in [false, true] {
+                let old = add.then_some(&prior);
+                let got = tiled(&x, old);
+                let err = got.compare(&flash_reference(&x, old), 2e-3).unwrap();
+                // Exercise mixed/mixed, mixed/uniform and partial final tiles.
+                let mut leak = 0f32;
+                for (batch, cut) in [(1, 15), (0, 5), (0, 39), (1, 65)] {
+                    assert!(x.reset(batch * x.t + cut));
+                    for prefix in [true, false] {
+                        let changed =
+                            |token: usize| token / x.t == batch && (token % x.t < cut) == prefix;
+                        for poison in [false, true] {
+                            let mut z = x.clone();
+                            for (a, heads) in [
+                                (&mut z.q, x.h),
+                                (&mut z.k, x.g),
+                                (&mut z.v, x.g),
+                                (&mut z.go, x.h),
+                            ] {
+                                for (i, v) in a.iter_mut().enumerate() {
+                                    let token = i / (heads * 64);
+                                    if changed(token) {
+                                        *v = if !poison {
+                                            -*v
+                                        } else if i % 2 == 0 {
+                                            f32::NAN
+                                        } else {
+                                            f32::INFINITY
+                                        };
+                                    }
+                                }
+                            }
+                            let other = tiled(&z, old);
+                            for ((name, a), (_, b)) in got.fields().into_iter().zip(other.fields())
+                            {
+                                for (i, (&v, &w)) in a.iter().zip(b).enumerate() {
+                                    let token = if matches!(name, "lse" | "delta") {
+                                        i / (x.h * x.t) * x.t + i % x.t
+                                    } else {
+                                        i / (a.len() / (x.b * x.t))
+                                    };
+                                    if !changed(token) {
+                                        leak = leak.max((v - w).abs());
+                                        assert_eq!(v, w, "{name}[{i}] cross-BOS leak at {cut}");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                eprintln!(
+                    "m16n8k16 accum_kv={} max_abs={err:.3e} cross-BOS={leak:.2e}",
+                    u8::from(add)
+                );
+            }
+        }
+    }
 
     fn field(c: &mut Case, j: usize) -> &mut [f32] {
         match j {

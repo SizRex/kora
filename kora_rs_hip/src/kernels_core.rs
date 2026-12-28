@@ -63,12 +63,35 @@ DEV Pack load16(const void* p) { Pack a; a.u=*(const uint4*)p; return a; }
 DEV void store16(void* p,Pack a) { *(uint4*)p=a.u; }
 
 // Native vector arithmetic with the HIP float4 / uint2 memory layout.
+#ifdef __CUDACC__
+// CUDA float4 has no indexing or arithmetic operators.
+struct alignas(16) F4 {
+    float x,y,z,w;
+    DEV float& operator[](int i) { return i==0?x:i==1?y:i==2?z:w; }
+};
+DEV F4 operator+(F4 a,F4 b) { return {a.x+b.x,a.y+b.y,a.z+b.z,a.w+b.w}; }
+DEV F4 operator-(F4 a,F4 b) { return {a.x-b.x,a.y-b.y,a.z-b.z,a.w-b.w}; }
+DEV F4 operator*(F4 a,F4 b) { return {a.x*b.x,a.y*b.y,a.z*b.z,a.w*b.w}; }
+DEV F4 operator*(F4 a,float s) { return {a.x*s,a.y*s,a.z*s,a.w*s}; }
+DEV F4 operator*(float s,F4 a) { return a*s; }
+DEV F4& operator+=(F4& a,F4 b) { return a=a+b; }
+DEV F4 operator+(F4 a,float s) { return {a.x+s,a.y+s,a.z+s,a.w+s}; }
+DEV bool aligned4(const void* p,int bf=0) {
+    return !(reinterpret_cast<unsigned long long>(p)&(bf?7:15));
+}
+DEV F4 load4(const float* p) {
+    float4 a=*(const float4*)p;
+    return {a.x,a.y,a.z,a.w};
+}
+DEV void store4(float* p,F4 a) { *(float4*)p=float4{a.x,a.y,a.z,a.w}; }
+#else
 using F4 = float __attribute__((ext_vector_type(4)));
 DEV bool aligned4(const void* p,int bf=0) {
     return !(reinterpret_cast<__UINTPTR_TYPE__>(p)&(bf?7:15));
 }
 DEV F4 load4(const float* p) { return __builtin_bit_cast(F4,*(const float4*)p); }
 DEV void store4(float* p,F4 a) { *(float4*)p=__builtin_bit_cast(float4,a); }
+#endif
 DEV F4 unpack4(const B* p) {
     uint2 a=*(const uint2*)p;
     return F4{up(B(a.x)),up(B(a.x>>16)),up(B(a.y)),up(B(a.y>>16))};

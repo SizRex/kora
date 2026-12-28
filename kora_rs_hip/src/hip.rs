@@ -1,11 +1,11 @@
-//! Native ROCm HIP runtime FFI wrapper with RAII streams, buffers, modules, events, and graphs.
+//! Native ROCm HIP and CUDA Driver FFI wrapper with RAII streams, buffers, modules, events, and graphs.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use crate::dynlib::DynLib;
+use crate::dynlib::{DynLib, GpuBackend};
 
 pub type HipError = c_int;
 pub type HipStreamHandle = *mut c_void;
@@ -97,42 +97,212 @@ type FnHipModuleLaunchKernel = unsafe extern "C" fn(
 ) -> HipError;
 type FnHipGetErrorString = unsafe extern "C" fn(HipError) -> *const c_char;
 
-pub struct HipRuntime {
-    _lib: DynLib,
-    hip_init: FnHipInit,
-    hip_get_device_count: FnHipGetDeviceCount,
+const CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK: i32 = 8;
+const CU_DEVICE_ATTRIBUTE_WARP_SIZE: i32 = 10;
+const CU_DEVICE_ATTRIBUTE_CLOCK_RATE: i32 = 13;
+const CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT: i32 = 16;
+const CU_DEVICE_ATTRIBUTE_MEMORY_CLOCK_RATE: i32 = 36;
+const CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR: i32 = 75;
+const CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR: i32 = 76;
+
+fn cuda_attribute(attr: i32) -> Result<i32, String> {
+    Ok(match attr {
+        HIP_DEV_ATTR_MAX_SHARED_MEM_PER_BLOCK => CU_DEVICE_ATTRIBUTE_MAX_SHARED_MEMORY_PER_BLOCK,
+        HIP_DEV_ATTR_WARP_SIZE => CU_DEVICE_ATTRIBUTE_WARP_SIZE,
+        HIP_DEV_ATTR_CLOCK_RATE => CU_DEVICE_ATTRIBUTE_CLOCK_RATE,
+        HIP_DEV_ATTR_MULTIPROCESSOR_COUNT => CU_DEVICE_ATTRIBUTE_MULTIPROCESSOR_COUNT,
+        HIP_DEV_ATTR_MEMORY_CLOCK_RATE => CU_DEVICE_ATTRIBUTE_MEMORY_CLOCK_RATE,
+        HIP_DEV_ATTR_COMPUTE_CAPABILITY_MAJOR => CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MAJOR,
+        HIP_DEV_ATTR_COMPUTE_CAPABILITY_MINOR => CU_DEVICE_ATTRIBUTE_COMPUTE_CAPABILITY_MINOR,
+        _ => return Err(format!("no CUDA mapping for HIP device attribute {attr}")),
+    })
+}
+
+type CuErrorText = unsafe extern "C" fn(c_int, *mut *const c_char) -> c_int;
+type CuCreate = unsafe extern "C" fn(*mut *mut c_void, c_uint) -> c_int;
+type CuModuleLoadEx = unsafe extern "C" fn(
+    *mut HipModuleHandle,
+    *const c_void,
+    c_uint,
+    *mut c_int,
+    *mut *mut c_void,
+) -> c_int;
+enum ModuleLoad {
+    Ex(CuModuleLoadEx),
+    Basic(FnHipModuleLoadData),
+}
+enum GraphInstantiate {
+    Flags(unsafe extern "C" fn(*mut HipGraphExecHandle, HipGraphHandle, u64) -> c_int),
+    Legacy(FnHipGraphInstantiate),
+}
+
+struct CudaOps {
+    device_get: unsafe extern "C" fn(*mut c_int, c_int) -> c_int,
+    retain: unsafe extern "C" fn(*mut *mut c_void, c_int) -> c_int,
+    release: unsafe extern "C" fn(c_int) -> c_int,
+    set_current: unsafe extern "C" fn(*mut c_void) -> c_int,
+    retained: Mutex<Vec<i32>>,
+    alloc: unsafe extern "C" fn(*mut u64, usize) -> c_int,
+    free: unsafe extern "C" fn(u64) -> c_int,
+    htod: unsafe extern "C" fn(u64, *const c_void, usize) -> c_int,
+    dtoh: unsafe extern "C" fn(*mut c_void, u64, usize) -> c_int,
+    dtod: unsafe extern "C" fn(u64, u64, usize) -> c_int,
+    copy: unsafe extern "C" fn(u64, u64, usize) -> c_int,
+    htod_async: unsafe extern "C" fn(u64, *const c_void, usize, HipStreamHandle) -> c_int,
+    dtoh_async: unsafe extern "C" fn(*mut c_void, u64, usize, HipStreamHandle) -> c_int,
+    dtod_async: unsafe extern "C" fn(u64, u64, usize, HipStreamHandle) -> c_int,
+    copy_async: unsafe extern "C" fn(u64, u64, usize, HipStreamHandle) -> c_int,
+    memset: unsafe extern "C" fn(u64, u8, usize, HipStreamHandle) -> c_int,
+    stream_create: CuCreate,
+    event_create: CuCreate,
+    graph_instantiate: GraphInstantiate,
+    module_load: ModuleLoad,
+    error_string: CuErrorText,
+    error_name: CuErrorText,
+}
+
+impl CudaOps {
+    unsafe fn load(lib: &DynLib) -> Result<Self, String> {
+        unsafe {
+            Ok(Self {
+                device_get: lib.get_fn("cuDeviceGet")?,
+                retain: lib.get_fn("cuDevicePrimaryCtxRetain")?,
+                release: lib
+                    .get_fn("cuDevicePrimaryCtxRelease_v2")
+                    .or_else(|_| lib.get_fn("cuDevicePrimaryCtxRelease"))?,
+                set_current: lib.get_fn("cuCtxSetCurrent")?,
+                retained: Mutex::new(Vec::new()),
+                alloc: lib.get_fn("cuMemAlloc_v2")?,
+                free: lib.get_fn("cuMemFree_v2")?,
+                htod: lib.get_fn("cuMemcpyHtoD_v2")?,
+                dtoh: lib.get_fn("cuMemcpyDtoH_v2")?,
+                dtod: lib.get_fn("cuMemcpyDtoD_v2")?,
+                copy: lib.get_fn("cuMemcpy")?,
+                htod_async: lib.get_fn("cuMemcpyHtoDAsync_v2")?,
+                dtoh_async: lib.get_fn("cuMemcpyDtoHAsync_v2")?,
+                dtod_async: lib.get_fn("cuMemcpyDtoDAsync_v2")?,
+                copy_async: lib.get_fn("cuMemcpyAsync")?,
+                memset: lib.get_fn("cuMemsetD8Async")?,
+                stream_create: lib.get_fn("cuStreamCreate")?,
+                event_create: lib.get_fn("cuEventCreate")?,
+                graph_instantiate: match lib.get_fn("cuGraphInstantiateWithFlags") {
+                    Ok(f) => GraphInstantiate::Flags(f),
+                    Err(_) => GraphInstantiate::Legacy(lib.get_fn("cuGraphInstantiate_v2")?),
+                },
+                module_load: match lib.get_fn("cuModuleLoadDataEx") {
+                    Ok(f) => ModuleLoad::Ex(f),
+                    Err(_) => ModuleLoad::Basic(lib.get_fn("cuModuleLoadData")?),
+                },
+                error_string: lib.get_fn("cuGetErrorString")?,
+                error_name: lib.get_fn("cuGetErrorName")?,
+            })
+        }
+    }
+
+    fn error_text(&self, err: i32) -> String {
+        let text = |f: CuErrorText| {
+            let mut p = std::ptr::null();
+            if unsafe { f(err, &mut p) } == 0 && !p.is_null() {
+                unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+            } else {
+                "unknown".into()
+            }
+        };
+        format!("{}: {}", text(self.error_name), text(self.error_string))
+    }
+
+    unsafe fn memcpy(
+        &self,
+        dst: *mut c_void,
+        src: *const c_void,
+        n: usize,
+        kind: HipMemcpyKind,
+        stream: Option<HipStreamHandle>,
+    ) -> i32 {
+        use HipMemcpyKind::*;
+        let (d, s) = (dst as u64, src as u64);
+        unsafe {
+            match (kind, stream) {
+                (HostToHost, _) => {
+                    std::ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), n);
+                    0
+                }
+                (HostToDevice, None) => (self.htod)(d, src, n),
+                (DeviceToHost, None) => (self.dtoh)(dst, s, n),
+                (DeviceToDevice, None) => (self.dtod)(d, s, n),
+                (Default, None) => (self.copy)(d, s, n),
+                (HostToDevice, Some(q)) => (self.htod_async)(d, src, n, q),
+                (DeviceToHost, Some(q)) => (self.dtoh_async)(dst, s, n, q),
+                (DeviceToDevice, Some(q)) => (self.dtod_async)(d, s, n, q),
+                (Default, Some(q)) => (self.copy_async)(d, s, n, q),
+            }
+        }
+    }
+}
+
+enum RuntimeOps {
+    Hip(HipOps),
+    Cuda(CudaOps),
+}
+
+struct HipOps {
     hip_set_device: FnHipSetDevice,
-    hip_device_get_name: FnHipDeviceGetName,
-    hip_device_get_attribute: FnHipDeviceGetAttribute,
-    hip_mem_get_info: FnHipMemGetInfo,
     hip_malloc: FnHipMalloc,
     hip_free: FnHipFree,
     hip_memcpy: FnHipMemcpy,
     hip_memcpy_async: FnHipMemcpyAsync,
     hip_memset_async: FnHipMemsetAsync,
     hip_stream_create: FnHipStreamCreate,
+    hip_event_create: FnHipEventCreate,
+    hip_graph_instantiate: FnHipGraphInstantiate,
+    hip_module_load_data: FnHipModuleLoadData,
+    hip_get_error_string: FnHipGetErrorString,
+}
+
+pub struct HipRuntime {
+    pub backend: GpuBackend,
+    ops: RuntimeOps,
+    // These functions have identical signatures in both APIs.
+    hip_init: FnHipInit,
+    hip_get_device_count: FnHipGetDeviceCount,
+    hip_device_get_name: FnHipDeviceGetName,
+    hip_device_get_attribute: FnHipDeviceGetAttribute,
+    hip_mem_get_info: FnHipMemGetInfo,
     hip_stream_destroy: FnHipStreamDestroy,
     hip_stream_synchronize: FnHipStreamSynchronize,
-    hip_event_create: FnHipEventCreate,
     hip_event_destroy: FnHipEventDestroy,
     hip_event_record: FnHipEventRecord,
     hip_event_synchronize: FnHipEventSynchronize,
     hip_event_elapsed_time: FnHipEventElapsedTime,
     hip_stream_begin_capture: FnHipStreamBeginCapture,
     hip_stream_end_capture: FnHipStreamEndCapture,
-    hip_graph_instantiate: FnHipGraphInstantiate,
     hip_graph_launch: FnHipGraphLaunch,
     hip_graph_destroy: FnHipGraphDestroy,
     hip_graph_exec_destroy: FnHipGraphExecDestroy,
-    hip_module_load_data: FnHipModuleLoadData,
     hip_module_unload: FnHipModuleUnload,
     hip_module_get_function: FnHipModuleGetFunction,
     hip_module_launch_kernel: FnHipModuleLaunchKernel,
-    hip_get_error_string: FnHipGetErrorString,
+    _lib: DynLib,
+}
+
+impl Drop for HipRuntime {
+    fn drop(&mut self) {
+        if let RuntimeOps::Cuda(cu) = &mut self.ops {
+            for dev in cu
+                .retained
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .drain(..)
+            {
+                unsafe { (cu.release)(dev) };
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct DeviceInfo {
+    pub backend: GpuBackend,
     pub device_id: i32,
     pub name: String,
     pub compute_major: i32,
@@ -146,41 +316,85 @@ pub struct DeviceInfo {
     pub total_bytes: usize,
 }
 
+impl DeviceInfo {
+    pub fn arch_string(&self) -> String {
+        match self.backend {
+            GpuBackend::Hip => format!("gfx{}{:02x}", self.compute_major, self.compute_minor),
+            GpuBackend::Cuda => format!("sm_{}{}", self.compute_major, self.compute_minor),
+        }
+    }
+}
+
 impl HipRuntime {
+    pub fn backend(&self) -> GpuBackend {
+        self.backend
+    }
+
     pub fn load(path: &Path) -> Result<Arc<Self>, String> {
+        Self::load_for_backend(path, GpuBackend::from_filename(path, "cuda"))
+    }
+
+    pub fn load_for_backend(path: &Path, backend: GpuBackend) -> Result<Arc<Self>, String> {
         let lib = DynLib::open(path)?;
+        let symbol = |hip, cuda| {
+            if backend == GpuBackend::Hip {
+                hip
+            } else {
+                cuda
+            }
+        };
         let rt = unsafe {
             Self {
-                hip_init: lib.get_fn("hipInit")?,
-                hip_get_device_count: lib.get_fn("hipGetDeviceCount")?,
-                hip_set_device: lib.get_fn("hipSetDevice")?,
-                hip_device_get_name: lib.get_fn("hipDeviceGetName")?,
-                hip_device_get_attribute: lib.get_fn("hipDeviceGetAttribute")?,
-                hip_mem_get_info: lib.get_fn("hipMemGetInfo")?,
-                hip_malloc: lib.get_fn("hipMalloc")?,
-                hip_free: lib.get_fn("hipFree")?,
-                hip_memcpy: lib.get_fn("hipMemcpy")?,
-                hip_memcpy_async: lib.get_fn("hipMemcpyAsync")?,
-                hip_memset_async: lib.get_fn("hipMemsetAsync")?,
-                hip_stream_create: lib.get_fn("hipStreamCreate")?,
-                hip_stream_destroy: lib.get_fn("hipStreamDestroy")?,
-                hip_stream_synchronize: lib.get_fn("hipStreamSynchronize")?,
-                hip_event_create: lib.get_fn("hipEventCreate")?,
-                hip_event_destroy: lib.get_fn("hipEventDestroy")?,
-                hip_event_record: lib.get_fn("hipEventRecord")?,
-                hip_event_synchronize: lib.get_fn("hipEventSynchronize")?,
-                hip_event_elapsed_time: lib.get_fn("hipEventElapsedTime")?,
-                hip_stream_begin_capture: lib.get_fn("hipStreamBeginCapture")?,
-                hip_stream_end_capture: lib.get_fn("hipStreamEndCapture")?,
-                hip_graph_instantiate: lib.get_fn("hipGraphInstantiate")?,
-                hip_graph_launch: lib.get_fn("hipGraphLaunch")?,
-                hip_graph_destroy: lib.get_fn("hipGraphDestroy")?,
-                hip_graph_exec_destroy: lib.get_fn("hipGraphExecDestroy")?,
-                hip_module_load_data: lib.get_fn("hipModuleLoadData")?,
-                hip_module_unload: lib.get_fn("hipModuleUnload")?,
-                hip_module_get_function: lib.get_fn("hipModuleGetFunction")?,
-                hip_module_launch_kernel: lib.get_fn("hipModuleLaunchKernel")?,
-                hip_get_error_string: lib.get_fn("hipGetErrorString")?,
+                backend,
+                ops: match backend {
+                    GpuBackend::Hip => RuntimeOps::Hip(HipOps {
+                        hip_set_device: lib.get_fn("hipSetDevice")?,
+                        hip_malloc: lib.get_fn("hipMalloc")?,
+                        hip_free: lib.get_fn("hipFree")?,
+                        hip_memcpy: lib.get_fn("hipMemcpy")?,
+                        hip_memcpy_async: lib.get_fn("hipMemcpyAsync")?,
+                        hip_memset_async: lib.get_fn("hipMemsetAsync")?,
+                        hip_stream_create: lib.get_fn("hipStreamCreate")?,
+                        hip_event_create: lib.get_fn("hipEventCreate")?,
+                        hip_graph_instantiate: lib.get_fn("hipGraphInstantiate")?,
+                        hip_module_load_data: lib.get_fn("hipModuleLoadData")?,
+                        hip_get_error_string: lib.get_fn("hipGetErrorString")?,
+                    }),
+                    GpuBackend::Cuda => RuntimeOps::Cuda(CudaOps::load(&lib)?),
+                },
+                hip_init: lib.get_fn(symbol("hipInit", "cuInit"))?,
+                hip_get_device_count: lib
+                    .get_fn(symbol("hipGetDeviceCount", "cuDeviceGetCount"))?,
+                hip_device_get_name: lib.get_fn(symbol("hipDeviceGetName", "cuDeviceGetName"))?,
+                hip_device_get_attribute: lib
+                    .get_fn(symbol("hipDeviceGetAttribute", "cuDeviceGetAttribute"))?,
+                hip_mem_get_info: lib.get_fn(symbol("hipMemGetInfo", "cuMemGetInfo_v2"))?,
+                hip_stream_destroy: lib.get_fn(symbol("hipStreamDestroy", "cuStreamDestroy_v2"))?,
+                hip_stream_synchronize: lib
+                    .get_fn(symbol("hipStreamSynchronize", "cuStreamSynchronize"))?,
+                hip_event_destroy: lib.get_fn(symbol("hipEventDestroy", "cuEventDestroy_v2"))?,
+                hip_event_record: lib.get_fn(symbol("hipEventRecord", "cuEventRecord"))?,
+                hip_event_synchronize: lib
+                    .get_fn(symbol("hipEventSynchronize", "cuEventSynchronize"))?,
+                hip_event_elapsed_time: lib
+                    .get_fn(symbol("hipEventElapsedTime", "cuEventElapsedTime"))?,
+                hip_stream_begin_capture: match backend {
+                    GpuBackend::Hip => lib.get_fn("hipStreamBeginCapture")?,
+                    GpuBackend::Cuda => lib
+                        .get_fn("cuStreamBeginCapture_v2")
+                        .or_else(|_| lib.get_fn("cuStreamBeginCapture"))?,
+                },
+                hip_stream_end_capture: lib
+                    .get_fn(symbol("hipStreamEndCapture", "cuStreamEndCapture"))?,
+                hip_graph_launch: lib.get_fn(symbol("hipGraphLaunch", "cuGraphLaunch"))?,
+                hip_graph_destroy: lib.get_fn(symbol("hipGraphDestroy", "cuGraphDestroy"))?,
+                hip_graph_exec_destroy: lib
+                    .get_fn(symbol("hipGraphExecDestroy", "cuGraphExecDestroy"))?,
+                hip_module_unload: lib.get_fn(symbol("hipModuleUnload", "cuModuleUnload"))?,
+                hip_module_get_function: lib
+                    .get_fn(symbol("hipModuleGetFunction", "cuModuleGetFunction"))?,
+                hip_module_launch_kernel: lib
+                    .get_fn(symbol("hipModuleLaunchKernel", "cuLaunchKernel"))?,
                 _lib: lib,
             }
         };
@@ -192,8 +406,15 @@ impl HipRuntime {
         if err == HIP_SUCCESS {
             Ok(())
         } else {
+            let hip = match &self.ops {
+                RuntimeOps::Hip(hip) => hip,
+                RuntimeOps::Cuda(cu) => {
+                    let op = op.strip_prefix("hip").unwrap_or(op);
+                    return Err(format!("CUDA {op} failed ({err}): {}", cu.error_text(err)));
+                }
+            };
             let msg = unsafe {
-                let p = (self.hip_get_error_string)(err);
+                let p = (hip.hip_get_error_string)(err);
                 if p.is_null() {
                     "unknown HIP error".to_string()
                 } else {
@@ -214,10 +435,42 @@ impl HipRuntime {
     }
 
     pub fn set_device(&self, dev: i32) -> Result<(), String> {
-        self.check(unsafe { (self.hip_set_device)(dev) }, "hipSetDevice")
+        match &self.ops {
+            RuntimeOps::Hip(hip) => {
+                self.check(unsafe { (hip.hip_set_device)(dev) }, "hipSetDevice")
+            }
+            RuntimeOps::Cuda(cu) => {
+                let device = self.cuda_device(cu, dev)?;
+                let mut retained = cu.retained.lock().unwrap_or_else(|e| e.into_inner());
+                // cuCtxSetCurrent is thread-local. Reacquire the context pointer on
+                // every thread, but keep only one reference per device at rest.
+                let mut ctx = std::ptr::null_mut();
+                self.check(
+                    unsafe { (cu.retain)(&mut ctx, device) },
+                    "cuDevicePrimaryCtxRetain",
+                )?;
+                let status = unsafe { (cu.set_current)(ctx) };
+                if status != 0 || retained.contains(&device) {
+                    unsafe { (cu.release)(device) };
+                } else {
+                    retained.push(device);
+                }
+                self.check(status, "cuCtxSetCurrent")
+            }
+        }
+    }
+
+    fn cuda_device(&self, cu: &CudaOps, ordinal: i32) -> Result<i32, String> {
+        let mut dev = 0;
+        self.check(unsafe { (cu.device_get)(&mut dev, ordinal) }, "cuDeviceGet")?;
+        Ok(dev)
     }
 
     pub fn device_attr(&self, dev: i32, attr: c_int) -> Result<i32, String> {
+        let (dev, attr) = match &self.ops {
+            RuntimeOps::Hip(_) => (dev, attr),
+            RuntimeOps::Cuda(cu) => (self.cuda_device(cu, dev)?, cuda_attribute(attr)?),
+        };
         let mut val = 0;
         self.check(
             unsafe { (self.hip_device_get_attribute)(&mut val, attr, dev) },
@@ -238,10 +491,18 @@ impl HipRuntime {
 
     pub fn query_device(&self, dev: i32) -> Result<DeviceInfo, String> {
         self.set_device(dev)?;
+        let device = match &self.ops {
+            RuntimeOps::Hip(_) => dev,
+            RuntimeOps::Cuda(cu) => self.cuda_device(cu, dev)?,
+        };
         let mut buf = [0u8; 256];
         self.check(
             unsafe {
-                (self.hip_device_get_name)(buf.as_mut_ptr() as *mut c_char, buf.len() as c_int, dev)
+                (self.hip_device_get_name)(
+                    buf.as_mut_ptr() as *mut c_char,
+                    buf.len() as c_int,
+                    device,
+                )
             },
             "hipDeviceGetName",
         )?;
@@ -249,6 +510,7 @@ impl HipRuntime {
         let name = String::from_utf8_lossy(&buf[..end]).trim().to_string();
         let (free_bytes, total_bytes) = self.mem_info()?;
         Ok(DeviceInfo {
+            backend: self.backend,
             device_id: dev,
             name,
             compute_major: self.device_attr(dev, HIP_DEV_ATTR_COMPUTE_CAPABILITY_MAJOR)?,
@@ -264,22 +526,39 @@ impl HipRuntime {
     }
 
     pub fn alloc_raw(&self, bytes: usize) -> Result<*mut c_void, String> {
-        let mut ptr: *mut c_void = std::ptr::null_mut();
         let alloc_bytes = bytes.max(1);
-        self.check(
-            unsafe { (self.hip_malloc)(&mut ptr, alloc_bytes) },
-            "hipMalloc",
-        )?;
-        Ok(ptr)
+        match &self.ops {
+            RuntimeOps::Hip(hip) => {
+                let mut ptr = std::ptr::null_mut();
+                self.check(
+                    unsafe { (hip.hip_malloc)(&mut ptr, alloc_bytes) },
+                    "hipMalloc",
+                )?;
+                Ok(ptr)
+            }
+            RuntimeOps::Cuda(cu) => {
+                let mut addr = 0;
+                self.check(
+                    unsafe { (cu.alloc)(&mut addr, alloc_bytes) },
+                    "cuMemAlloc_v2",
+                )?;
+                Ok(addr as *mut c_void)
+            }
+        }
     }
 
     /// Free a device allocation returned by [`Self::alloc_raw`].
     ///
     /// # Safety
-    /// `ptr` must be null or a valid live pointer from `hipMalloc` not already freed.
+    /// `ptr` must be null or a valid live pointer from this runtime not already freed.
     pub unsafe fn free_raw(&self, ptr: *mut c_void) {
         if !ptr.is_null() {
-            let _ = unsafe { (self.hip_free)(ptr) };
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => (hip.hip_free)(ptr),
+                    RuntimeOps::Cuda(cu) => (cu.free)(ptr as u64),
+                }
+            };
         }
     }
 
@@ -298,7 +577,12 @@ impl HipRuntime {
             return Ok(());
         }
         self.check(
-            unsafe { (self.hip_memcpy)(dst, src, bytes, kind as c_int) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => (hip.hip_memcpy)(dst, src, bytes, kind as c_int),
+                    RuntimeOps::Cuda(cu) => cu.memcpy(dst, src, bytes, kind, None),
+                }
+            },
             "hipMemcpy",
         )
     }
@@ -319,7 +603,14 @@ impl HipRuntime {
             return Ok(());
         }
         self.check(
-            unsafe { (self.hip_memcpy_async)(dst, src, bytes, kind as c_int, stream) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => {
+                        (hip.hip_memcpy_async)(dst, src, bytes, kind as c_int, stream)
+                    }
+                    RuntimeOps::Cuda(cu) => cu.memcpy(dst, src, bytes, kind, Some(stream)),
+                }
+            },
             "hipMemcpyAsync",
         )
     }
@@ -339,7 +630,14 @@ impl HipRuntime {
             return Ok(());
         }
         self.check(
-            unsafe { (self.hip_memset_async)(dst, value as c_int, bytes, stream) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => {
+                        (hip.hip_memset_async)(dst, value as c_int, bytes, stream)
+                    }
+                    RuntimeOps::Cuda(cu) => (cu.memset)(dst as u64, value, bytes, stream),
+                }
+            },
             "hipMemsetAsync",
         )
     }
@@ -347,7 +645,12 @@ impl HipRuntime {
     pub fn create_stream(self: &Arc<Self>) -> Result<HipStream, String> {
         let mut raw: HipStreamHandle = std::ptr::null_mut();
         self.check(
-            unsafe { (self.hip_stream_create)(&mut raw) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => (hip.hip_stream_create)(&mut raw),
+                    RuntimeOps::Cuda(cu) => (cu.stream_create)(&mut raw, 0),
+                }
+            },
             "hipStreamCreate",
         )?;
         Ok(HipStream {
@@ -359,7 +662,12 @@ impl HipRuntime {
     pub fn create_event(self: &Arc<Self>) -> Result<HipEvent, String> {
         let mut raw: HipEventHandle = std::ptr::null_mut();
         self.check(
-            unsafe { (self.hip_event_create)(&mut raw) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => (hip.hip_event_create)(&mut raw),
+                    RuntimeOps::Cuda(cu) => (cu.event_create)(&mut raw, 0),
+                }
+            },
             "hipEventCreate",
         )?;
         Ok(HipEvent {
@@ -372,9 +680,28 @@ impl HipRuntime {
         if hsaco.is_empty() {
             return Err("cannot load empty HSACO image".to_string());
         }
+        if self.backend == GpuBackend::Cuda && hsaco.last() != Some(&0) {
+            return Err("CUDA PTX must be NUL-terminated".into());
+        }
         let mut raw: HipModuleHandle = std::ptr::null_mut();
         self.check(
-            unsafe { (self.hip_module_load_data)(&mut raw, hsaco.as_ptr() as *const c_void) },
+            unsafe {
+                match &self.ops {
+                    RuntimeOps::Hip(hip) => {
+                        (hip.hip_module_load_data)(&mut raw, hsaco.as_ptr() as *const c_void)
+                    }
+                    RuntimeOps::Cuda(cu) => match cu.module_load {
+                        ModuleLoad::Ex(f) => f(
+                            &mut raw,
+                            hsaco.as_ptr().cast(),
+                            0,
+                            std::ptr::null_mut(),
+                            std::ptr::null_mut(),
+                        ),
+                        ModuleLoad::Basic(f) => f(&mut raw, hsaco.as_ptr().cast()),
+                    },
+                }
+            },
             "hipModuleLoadData",
         )?;
         Ok(HipModule {
@@ -494,13 +821,16 @@ impl HipGraph {
         let mut exec: HipGraphExecHandle = std::ptr::null_mut();
         self.hip.check(
             unsafe {
-                (self.hip.hip_graph_instantiate)(
-                    &mut exec,
-                    self.raw,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
-                )
+                let legacy = |f: FnHipGraphInstantiate, out: &mut HipGraphExecHandle| {
+                    f(out, self.raw, std::ptr::null_mut(), std::ptr::null_mut(), 0)
+                };
+                match &self.hip.ops {
+                    RuntimeOps::Hip(hip) => legacy(hip.hip_graph_instantiate, &mut exec),
+                    RuntimeOps::Cuda(cu) => match cu.graph_instantiate {
+                        GraphInstantiate::Flags(f) => f(&mut exec, self.raw, 0),
+                        GraphInstantiate::Legacy(f) => legacy(f, &mut exec),
+                    },
+                }
             },
             "hipGraphInstantiate",
         )?;
@@ -588,7 +918,7 @@ unsafe impl Send for HipFunction {}
 unsafe impl Sync for HipFunction {}
 
 impl HipFunction {
-    /// Launch a compiled HIP kernel on `stream`.
+    /// Launch a compiled kernel on `stream`.
     ///
     /// # Safety
     /// `params` must point to valid kernel argument pointers matching the exact C ABI of the kernel.
@@ -747,5 +1077,51 @@ impl<T> Drop for HipBuffer<T> {
         if !self.ptr.is_null() {
             unsafe { self.hip.free_raw(self.ptr as *mut c_void) };
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn architecture_names() {
+        let mut info = DeviceInfo {
+            backend: GpuBackend::Hip,
+            device_id: 0,
+            name: String::new(),
+            compute_major: 11,
+            compute_minor: 0,
+            cu_count: 0,
+            warp_size: 32,
+            max_lds_bytes: 0,
+            clock_khz: 0,
+            mem_clock_khz: 0,
+            free_bytes: 0,
+            total_bytes: 0,
+        };
+        assert_eq!(info.arch_string(), "gfx1100");
+        info.compute_minor = 10;
+        assert_eq!(info.arch_string(), "gfx110a");
+        info.backend = GpuBackend::Cuda;
+        info.compute_minor = 0;
+        for (major, name) in [(9, "sm_90"), (12, "sm_120")] {
+            info.compute_major = major;
+            assert_eq!(info.arch_string(), name);
+        }
+    }
+
+    #[test]
+    fn hip_attribute_ids_are_translated_only_for_cuda() {
+        for (hip, cuda) in [
+            (74, 8),
+            (87, 10),
+            (5, 13),
+            (63, 16),
+            (60, 36),
+            (23, 75),
+            (61, 76),
+        ] {
+            assert_eq!(cuda_attribute(hip), Ok(cuda));
+        }
+        assert!(cuda_attribute(-1).is_err());
     }
 }

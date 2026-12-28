@@ -1,4 +1,4 @@
-//! Zero-dependency dynamic library loader with ROCm SDK auto-discovery.
+//! Zero-dependency dynamic library loader with ROCm and CUDA SDK auto-discovery.
 
 use std::ffi::{CString, c_void};
 use std::path::{Path, PathBuf};
@@ -117,6 +117,7 @@ mod os {
     const RTLD_NOW: c_int = 2;
     const RTLD_GLOBAL: c_int = 0x100;
 
+    #[link(name = "dl")]
     unsafe extern "C" {
         fn dlopen(filename: *const c_char, flags: c_int) -> LibHandle;
         fn dlsym(handle: LibHandle, symbol: *const c_char) -> *const c_void;
@@ -168,6 +169,8 @@ mod os {
 
 pub struct DynLib {
     handle: os::LibHandle,
+    #[cfg(unix)]
+    _sibling: Option<Box<DynLib>>,
     path: PathBuf,
 }
 
@@ -177,10 +180,18 @@ unsafe impl Sync for DynLib {}
 
 impl DynLib {
     pub fn open(path: &Path) -> Result<Self, String> {
+        // Wheel installs may lack an rpath for the companion library. Keep its
+        // global handle alive until after the main library is unloaded.
+        #[cfg(unix)]
+        let _sibling = sibling_library(path)
+            .and_then(|p| Self::open(&p).ok())
+            .map(Box::new);
         let handle = os::load_library(path)?;
         Ok(Self {
             handle,
             path: path.to_path_buf(),
+            #[cfg(unix)]
+            _sibling,
         })
     }
 
@@ -209,9 +220,59 @@ impl Drop for DynLib {
     }
 }
 
-/// Discovered ROCm runtime library paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuBackend {
+    Hip,
+    Cuda,
+}
+
+impl GpuBackend {
+    pub(crate) fn from_filename(path: &Path, cuda_marker: &str) -> Self {
+        if path.file_name().is_some_and(|s| {
+            s.to_string_lossy()
+                .to_ascii_lowercase()
+                .contains(cuda_marker)
+        }) {
+            Self::Cuda
+        } else {
+            Self::Hip
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BackendPreference {
+    Auto,
+    Hip,
+    Cuda,
+}
+
+impl BackendPreference {
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" => Ok(Self::Auto),
+            "hip" | "rocm" | "amd" => Ok(Self::Hip),
+            "cuda" | "nvidia" => Ok(Self::Cuda),
+            _ => Err(format!(
+                "invalid KORA_GPU_BACKEND {s:?}, expected auto, hip or cuda"
+            )),
+        }
+    }
+
+    pub fn from_env() -> Self {
+        std::env::var("KORA_GPU_BACKEND")
+            .ok()
+            .and_then(|s| Self::parse(&s).ok())
+            .unwrap_or(Self::Auto)
+    }
+}
+
+pub type GpuLibPaths = RocmPaths;
+
+/// The legacy field names denote the driver, runtime compiler and BLAS library.
 #[derive(Debug, Clone)]
 pub struct RocmPaths {
+    pub backend: GpuBackend,
     pub search_dirs: Vec<PathBuf>,
     pub hip_lib: PathBuf,
     pub hiprtc_lib: PathBuf,
@@ -222,6 +283,15 @@ fn push_unique(vec: &mut Vec<PathBuf>, path: PathBuf) {
     if path.is_dir() && !vec.iter().any(|p| p == &path) {
         vec.push(path);
     }
+}
+
+fn library_name_matches(name: &str, prefixes: &[&str]) -> bool {
+    let low = name.to_ascii_lowercase();
+    (low.ends_with(".dll") || low.ends_with(".so") || low.contains(".so."))
+        && prefixes.iter().any(|pre| {
+            name.get(..pre.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(pre))
+        })
 }
 
 fn find_first_matching(
@@ -236,23 +306,16 @@ fn find_first_matching(
                 return Some(p);
             }
         }
-        if let Ok(entries) = std::fs::read_dir(dir) {
+        if !prefixes.is_empty()
+            && let Ok(entries) = std::fs::read_dir(dir)
+        {
             let mut matches: Vec<PathBuf> = entries
                 .filter_map(|e| e.ok().map(|x| x.path()))
                 .filter(|p| {
-                    p.is_file()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .map(|s| {
-                                let low = s.to_ascii_lowercase();
-                                prefixes.iter().any(|pre| {
-                                    low.starts_with(pre)
-                                        && (low.ends_with(".dll")
-                                            || low.ends_with(".so")
-                                            || low.contains(".so."))
-                                })
-                            })
-                            .unwrap_or(false)
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|s| library_name_matches(s, prefixes))
+                        && p.is_file()
                 })
                 .collect();
             matches.sort();
@@ -265,7 +328,7 @@ fn find_first_matching(
 }
 
 /// Auto-discover ROCm shared library directories from environment variables or local `.venv_rocm`.
-pub fn discover_rocm_paths() -> Result<RocmPaths, String> {
+fn discover_hip_paths() -> Result<RocmPaths, String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
 
     for var in [
@@ -357,9 +420,361 @@ pub fn discover_rocm_paths() -> Result<RocmPaths, String> {
         .ok_or_else(|| format!("rocBLAS library not found in {:?}", dirs))?;
 
     Ok(RocmPaths {
+        backend: GpuBackend::Hip,
         search_dirs: dirs,
         hip_lib,
         hiprtc_lib,
         rocblas_lib,
     })
+}
+
+#[cfg(unix)]
+fn sibling_library(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_str()?;
+    let (base, version) = if let Some(v) = name.strip_prefix("libcublas.so") {
+        ("libcublasLt.so", v)
+    } else {
+        ("libnvrtc-builtins.so", name.strip_prefix("libnvrtc.so")?)
+    };
+    let dir = path.parent()?;
+    let exact = dir.join(format!("{base}{version}"));
+    if exact.is_file() {
+        return Some(exact);
+    }
+    let major = version.trim_start_matches('.').split('.').next()?;
+    let soname = if major.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}.{major}")
+    };
+    let prefix = format!("{soname}.");
+    find_first_matching(&[dir.to_owned()], &[&soname, base], &[&prefix])
+}
+
+fn wheel_dirs(dirs: &mut Vec<PathBuf>, site: &Path) {
+    let root = site.join("nvidia");
+    for package in ["cuda_nvrtc", "cublas", "cuda_runtime", "cu13"] {
+        for sub in ["lib", "bin"] {
+            push_unique(dirs, root.join(package).join(sub));
+        }
+    }
+}
+
+fn python_lib_dirs(dirs: &mut Vec<PathBuf>, lib: &Path) {
+    wheel_dirs(dirs, &lib.join("site-packages"));
+    if let Ok(entries) = lib.read_dir() {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("python3") {
+                for site in ["site-packages", "dist-packages"] {
+                    wheel_dirs(dirs, &entry.path().join(site));
+                }
+            }
+        }
+    }
+}
+
+fn cuda_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for var in ["KORA_CUDA_LIB_DIR", "CUDA_PATH", "CUDA_HOME"] {
+        if let Some(root) = std::env::var_os(var).filter(|s| !s.is_empty()) {
+            let root = PathBuf::from(root);
+            push_unique(&mut dirs, root.clone());
+            for sub in [
+                "bin",
+                "bin/x64",
+                "lib/x64",
+                "lib64",
+                "targets/x86_64-linux/lib",
+                "lib",
+            ] {
+                push_unique(&mut dirs, root.join(sub));
+            }
+        }
+    }
+    if let Some(paths) = std::env::var_os("LD_LIBRARY_PATH") {
+        for dir in std::env::split_paths(&paths) {
+            push_unique(&mut dirs, dir);
+        }
+    }
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        push_unique(&mut dirs, PathBuf::from(root).join("System32"));
+    }
+    #[cfg(unix)]
+    for dir in [
+        "/usr/local/cuda/lib64",
+        "/usr/local/cuda/targets/x86_64-linux/lib",
+        "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib64",
+        "/lib/x86_64-linux-gnu",
+        "/usr/local/nvidia/lib64",
+        "/usr/local/nvidia/lib",
+        "/usr/lib/wsl/lib",
+    ] {
+        push_unique(&mut dirs, dir.into());
+    }
+    if let Some(paths) = std::env::var_os("PYTHONPATH") {
+        for site in std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()) {
+            wheel_dirs(&mut dirs, &site);
+        }
+    }
+    for var in ["VIRTUAL_ENV", "CONDA_PREFIX"] {
+        if let Some(root) = std::env::var_os(var).filter(|s| !s.is_empty()) {
+            python_lib_dirs(&mut dirs, &PathBuf::from(root).join("lib"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for root in cwd.ancestors().take(6) {
+            python_lib_dirs(&mut dirs, &root.join(".venv/lib"));
+        }
+    }
+    #[cfg(unix)]
+    {
+        for lib in [
+            "/usr/local/lib",
+            "/usr/lib",
+            "/opt/conda/lib",
+            "/usr/local/lib64",
+            "/usr/lib64",
+        ] {
+            python_lib_dirs(&mut dirs, Path::new(lib));
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            python_lib_dirs(&mut dirs, &PathBuf::from(home).join(".local/lib"));
+        }
+    }
+    dirs
+}
+
+fn discover_cuda_paths() -> Result<RocmPaths, String> {
+    let dirs = cuda_dirs();
+    #[cfg(windows)]
+    let (rtc, rtc_prefix, blas, blas_prefix) = (
+        &[
+            "nvrtc64_130_0.dll",
+            "nvrtc64_120_0.dll",
+            "nvrtc64_112_0.dll",
+        ][..],
+        "nvrtc64_",
+        &["cublas64_13.dll", "cublas64_12.dll", "cublas64_11.dll"][..],
+        "cublas64_",
+    );
+    #[cfg(unix)]
+    let (rtc, rtc_prefix, blas, blas_prefix) = (
+        &[
+            "libnvrtc.so.13",
+            "libnvrtc.so.12",
+            "libnvrtc.so.11.2",
+            "libnvrtc.so",
+        ][..],
+        "libnvrtc.so",
+        &[
+            "libcublas.so.13",
+            "libcublas.so.12",
+            "libcublas.so.11",
+            "libcublas.so",
+        ][..],
+        "libcublas.so",
+    );
+    let hiprtc_lib = find_first_matching(&dirs, rtc, &[rtc_prefix])
+        .ok_or_else(|| format!("NVRTC library not found in {dirs:?}"))?;
+    let rocblas_lib = find_first_matching(&dirs, blas, &[blas_prefix])
+        .ok_or_else(|| format!("cuBLAS library not found in {dirs:?}"))?;
+    #[cfg(windows)]
+    let hip_lib = find_first_matching(&dirs, &["nvcuda.dll"], &[])
+        .ok_or_else(|| format!("CUDA driver not found in {dirs:?}"))?;
+    // The driver can be mounted in a directory known only to ld.so.
+    #[cfg(unix)]
+    let hip_lib = find_first_matching(&dirs, &["libcuda.so.1", "libcuda.so"], &[])
+        .unwrap_or_else(|| "libcuda.so.1".into());
+    os::enable_user_dll_dirs();
+    for dir in &dirs {
+        let _ = os::add_search_dir(dir);
+    }
+    Ok(RocmPaths {
+        backend: GpuBackend::Cuda,
+        search_dirs: dirs,
+        hip_lib,
+        hiprtc_lib,
+        rocblas_lib,
+    })
+}
+
+fn visibility(value: Option<&str>) -> i8 {
+    match value.map(str::trim) {
+        Some("" | "-1") => -1,
+        None => 0,
+        Some(_) => 1,
+    }
+}
+
+// Probe just the driver, never the compiler or BLAS. A single SDK needs no
+// extra initialization: the caller will load it and report any driver error.
+#[cfg(not(test))]
+fn has_device(paths: &RocmPaths) -> bool {
+    let Ok(lib) = DynLib::open(&paths.hip_lib) else {
+        return false;
+    };
+    let (init, count) = match paths.backend {
+        GpuBackend::Cuda => ("cuInit", "cuDeviceGetCount"),
+        GpuBackend::Hip => ("hipInit", "hipGetDeviceCount"),
+    };
+    unsafe {
+        let Ok(init) = lib.get_fn::<unsafe extern "C" fn(u32) -> i32>(init) else {
+            return false;
+        };
+        let Ok(count) = lib.get_fn::<unsafe extern "C" fn(*mut i32) -> i32>(count) else {
+            return false;
+        };
+        let mut n = 0;
+        init(0) == 0 && count(&mut n) == 0 && n > 0
+    }
+}
+
+#[cfg(test)]
+fn has_device(_: &RocmPaths) -> bool {
+    false
+}
+
+fn select_auto(
+    hip: Result<RocmPaths, String>,
+    cuda: Result<RocmPaths, String>,
+    hip_hint: Option<&str>,
+    cuda_hint: Option<&str>,
+    probe: impl Fn(&RocmPaths) -> bool,
+) -> Result<RocmPaths, String> {
+    match (hip, cuda) {
+        (Ok(paths), Err(_)) | (Err(_), Ok(paths)) => Ok(paths),
+        (Err(h), Err(c)) => Err(format!("GPU discovery failed: {h}. {c}")),
+        (Ok(h), Ok(c)) => {
+            let (first, second) = if visibility(hip_hint) > visibility(cuda_hint) {
+                (h, c)
+            } else {
+                (c, h)
+            };
+            for paths in [first, second] {
+                let hint = if paths.backend == GpuBackend::Hip {
+                    hip_hint
+                } else {
+                    cuda_hint
+                };
+                if visibility(hint) >= 0 && probe(&paths) {
+                    return Ok(paths);
+                }
+            }
+            Err("no visible GPU detected by CUDA or HIP".into())
+        }
+    }
+}
+
+pub fn discover_gpu_paths(pref: BackendPreference) -> Result<RocmPaths, String> {
+    match pref {
+        BackendPreference::Hip => discover_hip_paths(),
+        BackendPreference::Cuda => discover_cuda_paths(),
+        BackendPreference::Auto => select_auto(
+            discover_hip_paths(),
+            discover_cuda_paths(),
+            std::env::var("HIP_VISIBLE_DEVICES").ok().as_deref(),
+            std::env::var("CUDA_VISIBLE_DEVICES").ok().as_deref(),
+            has_device,
+        ),
+    }
+}
+
+pub fn discover_rocm_paths() -> Result<RocmPaths, String> {
+    discover_gpu_paths(BackendPreference::from_env())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_aliases() {
+        use BackendPreference::*;
+        for (s, expected) in [
+            ("auto", Auto),
+            (" hip ", Hip),
+            ("ROCm", Hip),
+            ("amd", Hip),
+            ("cuda", Cuda),
+            ("NVIDIA", Cuda),
+        ] {
+            assert_eq!(BackendPreference::parse(s), Ok(expected));
+        }
+        assert!(BackendPreference::parse("cpu").is_err());
+    }
+
+    #[test]
+    fn versioned_library_prefixes_exclude_unrelated_files() {
+        assert!(library_name_matches(
+            "libcublasLt.so.12.5.1",
+            &["libcublasLt.so.12."]
+        ));
+        assert!(library_name_matches(
+            "libnvrtc-builtins.so.12.8",
+            &["libnvrtc-builtins.so.12."]
+        ));
+        assert!(library_name_matches("NVRTC64_129_0.DLL", &["nvrtc64_"]));
+        assert!(!library_name_matches(
+            "libcublasLt.so.13",
+            &["libcublas.so"]
+        ));
+        assert!(!library_name_matches(
+            "libnvrtc-builtins.so.11",
+            &["libnvrtc.so"]
+        ));
+        assert!(!library_name_matches("cublas64_12.lib", &["cublas64_"]));
+    }
+
+    #[test]
+    fn detection_only_uses_the_filename() {
+        for (name, marker) in [
+            ("NVCUDA.DLL", "cuda"),
+            ("libcuda.so.1", "cuda"),
+            ("nvrtc64_120_0.dll", "nvrtc"),
+            ("libcublas.so.13", "cublas"),
+        ] {
+            assert_eq!(
+                GpuBackend::from_filename(Path::new(name), marker),
+                GpuBackend::Cuda
+            );
+        }
+        assert_eq!(
+            GpuBackend::from_filename(Path::new("cuda/amdhip64_7.dll"), "cuda"),
+            GpuBackend::Hip
+        );
+    }
+
+    #[test]
+    fn auto_honors_hints_falls_back_and_skips_unnecessary_probes() {
+        use GpuBackend::*;
+        let paths = |backend| {
+            Ok(RocmPaths {
+                backend,
+                search_dirs: vec![],
+                hip_lib: PathBuf::new(),
+                hiprtc_lib: PathBuf::new(),
+                rocblas_lib: PathBuf::new(),
+            })
+        };
+        let both = |hip, cuda, live: Option<GpuBackend>| {
+            select_auto(paths(Hip), paths(Cuda), hip, cuda, |p| {
+                live.is_none_or(|b| b == p.backend)
+            })
+            .map(|p| p.backend)
+        };
+        assert_eq!(both(None, None, None), Ok(Cuda));
+        assert_eq!(both(Some("0"), None, None), Ok(Hip));
+        assert_eq!(both(None, None, Some(Hip)), Ok(Hip));
+        assert_eq!(both(Some("-1"), None, None), Ok(Cuda));
+        assert_eq!(both(None, Some(""), None), Ok(Hip));
+        assert!(both(Some(""), Some(""), None).is_err());
+        assert_eq!(
+            select_auto(paths(Hip), Err("missing".into()), None, None, |_| panic!())
+                .unwrap()
+                .backend,
+            Hip
+        );
+    }
 }

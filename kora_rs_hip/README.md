@@ -1,8 +1,12 @@
 # kora-rs-hip
 
-Pure-Rust 2024 native ROCm/HIP training engine for **Kora v5.0 Iso-Param Lean-A** on AMD RDNA3 (`gfx1100`, RX 7900 XTX) with **zero external Cargo dependencies** (`Cargo.toml` has an empty `[dependencies]` table) and **zero Python runtime**.
+Pure-Rust 2024 native GPU training engine for **Kora v5.0 Iso-Param Lean-A** with **automatic AMD ROCm/HIP & NVIDIA CUDA vendor detection** (`--backend auto|hip|cuda`), **zero external Cargo dependencies** (`Cargo.toml` has an empty `[dependencies]` table), and **zero Python runtime**.
 
-`kora-rs-hip` binds directly to ROCm 7.2+ shared libraries (`amdhip64`, `hiprtc`, `rocblas`) via OS dynamic loading (`kernel32` on Windows, `dlopen` on Linux), JIT-compiles **106+ hand-tuned Wave32 HIP kernels** with on-disk `.hip_cache/*.hsaco` caching, autotunes `hipBLASLt` WMMA GEMM solutions, and replays both the model and optimizer inside WDDM-safe `hipGraphExec_t` graphs. It reads and writes the exact `KBIN0001` checkpoint format shared with [`kora-rs-burn`](../kora_rs_burn/README.md).
+`kora-rs-hip` binds directly at runtime via OS dynamic loading (`kernel32` on Windows, `dlopen` on Linux) to either:
+- **AMD ROCm 7.2+ (`gfx1100`, RX 7900 XTX):** `amdhip64`, `hiprtc` (`.hip_cache/*.hsaco`), and `rocblas` (256-solution `hipBLASLt` WMMA autotuner); or
+- **NVIDIA CUDA 11/12/13 (`sm_80` A100, `sm_89` L4, `sm_90` H100, `sm_100` B200, `sm_120` G4 Blackwell):** `libcuda`/`nvcuda` Driver API, `nvrtc` (`.hip_cache/*.ptx`), and `cublas` (`CUBLAS_COMPUTE_32F` BF16/FP16/FP32 Tensor Cores).
+
+It JIT-compiles **153 GPU kernel entry points** (Wave32 / Warp32, `0` atomics, `0 B` scratch spills on `gfx1100`, native PTX `mma.sync.aligned.m16n8k16` BF16 Tensor Core `FlashGQA` on NVIDIA), replays both the model and optimizer inside CUDA/HIP Graphs, and reads/writes the exact `KBIN0001` checkpoint format shared with [`kora-rs-burn`](../kora_rs_burn/README.md).
 
 ## Live RX 7900 XTX Throughput (Kora v5.0 Iso-Param Lean-A)
 
@@ -31,7 +35,7 @@ Raw `rocBLAS` (`hipBLASLt`) peak throughput measured by `bench-m1` on the same c
 
 ## Verification & Mini-Pretrain Proof
 
-- **Static & CPU gates:** `cargo clippy --release --all-targets -- -D warnings` (`0` warnings), `cargo test --release` (**82/82 PASS** in `0.10 s`), offline Clang `gfx1100 -O3` check (`0` atomic instructions, `0 B` scratch spills across all kernels).
+- **Static, CPU & offline CUDA IR gates:** `cargo fmt --check`, `cargo clippy --release --all-targets -- -D warnings` (`0` warnings), `cargo test --release` (**96/96 PASS** in `0.60 s`, including 16 unified HIP/CUDA FFI + NVRTC + cuBLAS tests and a CPU emulator verifying NVIDIA `mma.sync.m16n8k16` FlashGQA parity `1.049e-3` and `0.00e0` cross-BOS even with `NaN`/`Inf` in neighboring documents), offline Clang `gfx1100 -O3` check (`0` atomics, `0 B` scratch spills, byte-identical AMD assembly), and offline Clang CUDA LLVM IR check for `sm_80`, `sm_89`, `sm_90`, `sm_100`, and `sm_120`. *(Live hardware execution on NVIDIA GPUs awaits Colab/H100 run via `colab_bootstrap.sh`.)*
 - **Live RX 7900 XTX `audit-all`:** `kernels_core` (`2.66e-7`), `kernels_attn` (`FlashGQA FP32 9.54e-7`, `BF16 1.22e-3`, `KDA 1.04e-7`, **`cross-BOS = 0.00e0`**), `kernels_moe_ce_optim`, `KoraHipModel` (5 directional VJPs `2.98e-4`, bit-exact 4-graph replay), and `Optim510MHip` (bit-exact graph + `save_state_kbin` resume replay) — **100% PASS**.
 - **End-to-end bit-exact `--resume`:** verified live on RX 7900 XTX (`Arena 25M` + real `CorpusV2`): 6 continuous steps vs 3 + 3 steps (`--stop-at-step 3` then `--resume`) produced identical SHA-256 hashes for both `model.kbin` and `model_optim.kbin`.
 - **Cross-engine `.kbin` interop (`kora-rs-hip` ↔ `kora-rs-burn`):** verified on both Mini roundtrip and a live 65.54M-token **Kora-150M v5.0 Lean-A @ 4K** mini-pretrain (`1,000` steps, `29m 07s`, `9.35 GiB` VRAM, `0` overflows):
@@ -47,13 +51,16 @@ cargo test --release
 cargo build --release
 ```
 
-On a machine with ROCm 7.2+ libraries installed (set `ROCM_PATH` if not in a standard location):
+On any Linux/Windows machine with AMD ROCm 7.2+ or NVIDIA CUDA 11/12/13 drivers installed (`--backend auto|hip|cuda` or `KORA_GPU_BACKEND=auto|hip|cuda`):
 
 ```bash
-# 1. Probe device, HIPRTC, and rocBLAS
+# 0. One-command Google Colab / Modal / Linux GPU bootstrap (installs rustc if missing, builds, runs probe + audit-all)
+bash colab_bootstrap.sh
+
+# 1. Probe auto-detected AMD or NVIDIA GPU, HIPRTC/NVRTC, and rocBLAS/cuBLAS
 ./target/release/kora-rs-hip probe
 
-# 2. Run full live GPU kernel, model, and optimizer audits
+# 2. Run full live GPU kernel, model, and optimizer audits (force --backend cuda or --backend hip if both SDKs exist)
 ./target/release/kora-rs-hip audit-all
 
 # 3. Train Kora-150M v5.0 Lean-A @ 4K with crash-safe --resume
