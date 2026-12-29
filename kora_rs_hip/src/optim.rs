@@ -20,6 +20,7 @@ use crate::rocblas::{RocblasDatatype, RocblasHandle, RocblasPointerMode};
 use std::{
     collections::HashSet,
     ffi::c_void,
+    mem::size_of_val,
     path::Path,
     ptr::{null, null_mut},
     sync::Arc,
@@ -290,10 +291,15 @@ const ROUTER: &str = r#"
 struct Rate { float lr,wd,b1,b2,eps,bc1,bc2; };
 struct StepControl { double lr, taper; Rate common; float bias_rate; };
 static_assert(sizeof(StepControl)==48,"router step control ABI");
+struct Router { float *bias,*ema,*counts; int experts,pad; };
+static_assert(sizeof(Router)==32,"router ABI");
 extern "C" __global__ void moe_router_bias_update_kernel(
-    float *bias, float *ema, float *counts, int experts,
+    const Router *routers,
     const StepControl *ctrl, float clip, const unsigned int *nonfinite_flag) {
     if (nonfinite_flag && nonfinite_flag[0] != 0u) return;
+    Router p=routers[blockIdx.x];
+    float *bias=p.bias,*ema=p.ema,*counts=p.counts;
+    int experts=p.experts;
     __shared__ float s[64];
     int e = threadIdx.x;
     float c = e < experts ? counts[e] : 0.f;
@@ -372,9 +378,136 @@ D BF bf(float x) {
     unsigned v=__float_as_uint(x);
     return (v&0x7fffffffu)>0x7f800000u ? 0x7fc0u : (v+0x7fffu+((v>>16)&1u))>>16;
 }
-K softcap_shadow(const float *w,BF *out,int n,const unsigned *flag){
-    int i=blockIdx.x*blockDim.x+threadIdx.x;
-    if(i<n && !flag[0])out[i]=bf(w[i]);
+// Match the wave32 reduction tree of sq_norm, sum_rows and mhc_rownorm_softcap.
+D float wave_sum(float x){
+    for(int s=16;s;s>>=1)x+=__shfl_xor(x,s,32);
+    return x;
+}
+D float sum256(float x){
+    __shared__ float part[8];
+    int lane=threadIdx.x&31;
+    x=wave_sum(x);
+    if(!lane)part[threadIdx.x/32]=x;
+    __syncthreads();
+    float y=wave_sum(lane<8?part[lane]:0.f);
+    __syncthreads();
+    return y;
+}
+// All threads in a block select the same contiguous span.
+template<class T> D T span(const T *table,int count){
+    int lo=0,hi=count;
+    while(lo+1<hi){
+        int mid=lo+(hi-lo)/2;
+        if(table[mid].first<=blockIdx.x)lo=mid;else hi=mid;
+    }
+    return table[lo];
+}
+struct GradSpan { const float *g; unsigned first,blocks,n; int bucket; };
+struct Total { float value; int bucket; };
+static_assert(sizeof(GradSpan)==24 && sizeof(Total)==8,"scan ABI");
+struct alignas(16) Quad { float x,y,z,w; };
+// Bucketed inputs already propagate NaN/Inf through their squared norms.
+// For unbucketed inputs test only the exponent, so finite FLT_MAX is valid.
+K check_many_grads_finite(const GradSpan *table,int count,float *part){
+    GradSpan p=span(table,count);
+    unsigned i=(blockIdx.x-p.first)*256+threadIdx.x,step=p.blocks*256;
+    float z=0.f;
+    bool packed=!(p.n&3u) && !(reinterpret_cast<unsigned long long>(p.g)&15u);
+    if(p.bucket<0){
+        unsigned bad=0;
+        if(packed){
+            for(;i<p.n/4;i+=step){
+                Quad v=reinterpret_cast<const Quad*>(p.g)[i];
+                bad|=!isfinite(v.x)|!isfinite(v.y)|!isfinite(v.z)|!isfinite(v.w);
+            }
+        }else for(;i<p.n;i+=step)bad|=!isfinite(p.g[i]);
+        z=float(bad);
+    }else if(packed){
+        Quad a={};
+        for(;i<p.n/4;i+=step){
+            Quad v=reinterpret_cast<const Quad*>(p.g)[i];
+            a.x+=v.x*v.x;a.y+=v.y*v.y;a.z+=v.z*v.z;a.w+=v.w*v.w;
+        }
+        z=(a.x+a.z)+(a.y+a.w);
+    }else for(;i<p.n;i+=step)z+=p.g[i]*p.g[i];
+    z=sum256(z);
+    if(!threadIdx.x)part[blockIdx.x]=z;
+}
+K grad_totals(const GradSpan *table,const float *part,Total *totals){
+    GradSpan p=table[blockIdx.x];
+    float z=0.f;
+    for(unsigned i=threadIdx.x;i<p.blocks;i+=256)z+=part[p.first+i];
+    z=sum256(z);
+    if(!threadIdx.x)totals[blockIdx.x]={z,p.bucket};
+}
+// One writer per bucket, in registry order. The fifth writer publishes
+// the unbucketed flag. Checked ZClip then also rejects overflowing norms.
+K prepare_clip(const Total *totals,unsigned count,unsigned *flag,
+               const unsigned *clip,unsigned *work,int mask){
+    __shared__ Total tile[256];
+    unsigned t=threadIdx.x;
+    if(mask && t>=4 && t<28)work[t]=clip[t];
+    float z=0.f;
+    for(unsigned base=0;base<count;base+=256){
+        if(base+t<count)tile[t]=totals[base+t];
+        __syncthreads();
+        if(t<=4)for(unsigned j=0;j<256 && base+j<count;j++)
+            if(tile[j].bucket==(t==4?-1:int(t)))z+=tile[j].value;
+        __syncthreads();
+    }
+    if(t==4)*flag=z!=0.f;
+    if(mask && t<4)reinterpret_cast<float*>(work)[t]=z;
+}
+struct AdamSpan {
+    float *w; const float *g; BF *shadow; unsigned long long state;
+    unsigned first,n,rate; int bucket;
+};
+struct CapSpan { float *w; BF *shadow; unsigned first; int cols; };
+static_assert(sizeof(AdamSpan)==48 && sizeof(CapSpan)==24,"Adam ABI");
+K adam_many(const AdamSpan *table,int count,float *base,const Rate *rates,
+            const float *scale,const unsigned *flag){
+    if(*flag)return;
+    AdamSpan p=span(table,count);
+    unsigned i=(blockIdx.x-p.first)*256+threadIdx.x;
+    if(i>=p.n)return;
+    float *m=base+p.state,*v=m+((p.n+63u)&~63u);
+    Rate a=rates[p.rate];
+    float grad=p.g[i]*(p.bucket<0?1.f:scale[p.bucket]);
+    float mn=m[i]*a.b1+grad*(1.f-a.b1),vn=v[i]*a.b2+grad*grad*(1.f-a.b2);
+    float w=p.w[i],wi=a.wd>0?w*(1.f-a.lr*a.wd):w;
+    float next=wi-(mn/a.bc1/(sqrtf(fmaxf(0.f,vn/a.bc2))+a.eps))*a.lr;
+    m[i]=mn;v[i]=vn;p.w[i]=next;
+    if(p.shadow)p.shadow[i]=bf(next);
+}
+// Negative cols encodes an identity vector. Positive cols is one mHC row.
+K cap_many(const CapSpan *table,int count,const StepControl *ctrl,const unsigned *flag){
+    if(*flag)return;
+    CapSpan p=span(table,count);
+    float lr=ctrl->common.lr;
+    unsigned row=blockIdx.x-p.first,t=threadIdx.x;
+    if(p.cols<0){
+        unsigned i=row*256+t;
+        if(i>=unsigned(-p.cols))return;
+        float w=p.w[i];
+        if(w>2.5f)w-=(w-2.5f)*(.004f*lr);
+        p.w[i]=w;
+        if(p.shadow)p.shadow[i]=bf(w);
+        return;
+    }
+    unsigned c=p.cols,base=row*c;
+    float nr=0.f;
+    if(lr>0.f){
+        float sq=0.f;
+        for(unsigned j=t;j<c;j+=256)sq+=p.w[base+j]*p.w[base+j];
+        nr=fmaxf(sqrtf(sum256(sq)),1e-8f);
+    }
+    float shrink=nr>.50f?fmaxf(0.f,1.f-(1.f/nr)*.50f):0.f,alpha=.005f*lr;
+    for(unsigned j=t;j<c;j+=256){
+        float w=p.w[base+j];
+        if(nr>.50f)w-=w*shrink*alpha;
+        p.w[base+j]=w;
+        if(p.shadow)p.shadow[base+j]=bf(w);
+    }
 }
 "#;
 
@@ -712,16 +845,20 @@ impl Tile {
         };
         let n = b * r * c;
         let sq = b * r.min(c).pow(2);
-        let u = take(4 * n).cast();
+        // After the initial cast, U is dead. Reuse it for Gram and square.
+        // Each polynomial consumes square before the product GEMM overwrites
+        // that region. This holds for both polar variants, including tuning.
+        let x = take(2 * n).cast();
+        let u = take((aligned(2 * n) + aligned(2 * sq)).max(4 * n));
         let p = PolarBuffers {
-            x: take(2 * n).cast(),
-            product: take(2 * n).cast(),
-            gram: take(2 * sq).cast(),
-            square: take(2 * sq).cast(),
+            x,
+            product: u.cast(),
+            gram: u.wrapping_add(aligned(2 * n)).cast(),
+            square: u.cast(),
             scale: take(4 * b).cast(),
             energy: take(4 * b * r).cast(),
         };
-        (bytes, u, p)
+        (bytes, u.cast(), p)
     }
 }
 
@@ -786,22 +923,121 @@ struct Group {
     update: Update,
 }
 
-fn unique_polar_tiles(groups: &[Group]) -> impl Iterator<Item = Tile> + '_ {
+const POLAR_BUDGET: usize = 128 << 20;
+
+struct PolarBatch {
+    shape: Tile,
+    // Group index, original E5 tile, first matrix in the packed batch.
+    members: Vec<(usize, Tile, usize)>,
+}
+
+fn polar_batches(groups: &[Group]) -> Vec<PolarBatch> {
+    let mut batches: Vec<PolarBatch> = Vec::new();
+    for (index, g) in groups.iter().enumerate() {
+        let Update::Muon { tiles, .. } = &g.update else {
+            continue;
+        };
+        for &tile in tiles {
+            // Keep each bank intact. An oversized standalone bank still
+            // works, but never grows beyond its original workspace.
+            let slot = batches.iter_mut().rev().find(|b| {
+                let t = b.shape;
+                if (t.rows, t.cols) != (tile.rows, tile.cols) {
+                    return false;
+                }
+                let Some(batch) = t.batch.checked_add(tile.batch) else {
+                    return false;
+                };
+                (Tile { batch, ..t }).workspace(null_mut()).0 <= POLAR_BUDGET
+            });
+            if let Some(b) = slot {
+                b.members.push((index, tile, b.shape.batch as usize));
+                b.shape.batch += tile.batch;
+            } else {
+                batches.push(PolarBatch {
+                    shape: tile,
+                    members: vec![(index, tile, 0)],
+                });
+            }
+        }
+    }
+    batches
+}
+
+fn unique_polar_tiles(batches: &[PolarBatch]) -> impl Iterator<Item = Tile> + '_ {
     let mut seen = HashSet::new();
-    groups
+    batches
         .iter()
-        .filter_map(|g| match &g.update {
-            Update::Muon { tiles, .. } => Some(tiles),
-            _ => None,
-        })
-        .flatten()
-        .copied()
+        .map(|b| b.shape)
         .filter(move |tile| seen.insert(tile.polar_shape()))
+}
+
+#[repr(C)]
+struct GradSpan {
+    grad: *const f32,
+    first: u32,
+    blocks: u32,
+    n: u32,
+    bucket: i32,
+}
+
+#[repr(C)]
+struct AdamSpan {
+    w: *mut f32,
+    grad: *const f32,
+    shadow: *mut u16,
+    state_words: u64,
+    first: u32,
+    n: u32,
+    rate: u32,
+    bucket: i32,
+}
+
+#[repr(C)]
+struct CapSpan {
+    w: *mut f32,
+    shadow: *mut u16,
+    first: u32,
+    cols: i32,
+}
+
+#[repr(C)]
+struct Router {
+    bias: *mut c_void,
+    ema: *mut c_void,
+    counts: *mut c_void,
+    experts: i32,
+    pad: i32,
+}
+
+#[derive(Default)]
+struct Grid {
+    blocks: u32,
+    count: i32,
+}
+
+impl Grid {
+    fn append(&mut self, blocks: u32) -> Result<u32, String> {
+        let first = self.blocks;
+        self.blocks = first
+            .checked_add(blocks)
+            .filter(|&n| n <= i32::MAX as u32)
+            .ok_or("Optimizer grid overflow")?;
+        self.count += 1;
+        Ok(first)
+    }
 }
 
 #[derive(Default)]
 struct Plan {
     groups: Vec<Group>,
+    batches: Vec<PolarBatch>,
+    grads: Vec<GradSpan>,
+    adam: Vec<AdamSpan>,
+    caps: Vec<CapSpan>,
+    scan_grid: Grid,
+    adam_grid: Grid,
+    cap_grid: Grid,
     recipes: Vec<Recipe>,
     mask: i32,
     persistent: usize,
@@ -824,7 +1060,64 @@ impl Plan {
         if plan.recipes.len() > i32::MAX as usize {
             return Err("Too many optimizer groups".into());
         }
+        plan.batches = polar_batches(&plan.groups);
+        for b in &plan.batches {
+            plan.scratch = plan.scratch.max(b.shape.workspace(null_mut()).0);
+        }
+        plan.build_grids()?;
         Ok(plan)
+    }
+
+    fn build_grids(&mut self) -> Result<(), String> {
+        for g in &self.groups {
+            let n = g.n as u32;
+            let bucket = g.bucket.map_or(-1, |b| b as i32);
+            let pack = if n.is_multiple_of(4) && g.grad.addr() & 15 == 0 {
+                4
+            } else {
+                1
+            };
+            // Preserve the original sq_norm block count and grid stride.
+            let blocks = (n / pack).div_ceil(256).min(1024);
+            self.grads.push(GradSpan {
+                grad: g.grad,
+                first: self.scan_grid.append(blocks)?,
+                blocks,
+                n,
+                bucket,
+            });
+            if let Update::Adam { rate, softcap } = g.update {
+                self.adam.push(AdamSpan {
+                    w: g.w,
+                    grad: g.grad,
+                    shadow: if softcap.is_some() {
+                        null_mut()
+                    } else {
+                        g.shadow
+                    },
+                    state_words: (g.state / 4) as u64,
+                    first: self.adam_grid.append(n.div_ceil(256))?,
+                    n,
+                    rate: rate as u32,
+                    bucket,
+                });
+                if let Some(cap) = softcap {
+                    let (blocks, cols) = match cap {
+                        Softcap::IdentityLogit => (n.div_ceil(256), -g.n),
+                        Softcap::MhcRows { rows, cols } => (rows as u32, cols),
+                    };
+                    self.caps.push(CapSpan {
+                        w: g.w,
+                        shadow: g.shadow,
+                        first: self.cap_grid.append(blocks)?,
+                        cols,
+                    });
+                }
+            }
+        }
+        let partials = aligned(4 * self.scan_grid.blocks as usize);
+        self.scratch = self.scratch.max(partials + aligned(8 * self.groups.len()));
+        Ok(())
     }
 
     fn rate(&mut self, group: &str, mult: f64, wd: f32) -> Result<usize, String> {
@@ -855,7 +1148,6 @@ impl Plan {
         let bucket = p.zclip_bucket.filter(|_| opt.enable_zclip4);
         if let Some(b) = bucket {
             self.mask |= 1 << (b as usize);
-            self.scratch = self.scratch.max(aligned(4 * n.div_ceil(256).min(1024)));
         }
         let mut extra = 0;
         let update = match &p.role {
@@ -915,7 +1207,6 @@ impl Plan {
                         row_offset,
                         rate,
                     };
-                    self.scratch = self.scratch.max(tile.workspace(null_mut()).0);
                     tiles.push(tile);
                     row_offset += copies * r;
                 }
@@ -1002,7 +1293,10 @@ impl Plan {
         Ok(())
     }
 
-    fn layout(&self) -> Result<Layout, String> {
+    fn layout(&self, routers: usize) -> Result<Layout, String> {
+        if routers > i32::MAX as usize {
+            return Err("Too many routers".into());
+        }
         let mut bytes = self.persistent;
         let mut take = |n: usize| -> Result<usize, String> {
             let offset = bytes;
@@ -1026,7 +1320,15 @@ impl Plan {
         let rates = take(self.recipes.len() * size_of::<AdamRate>())?;
         let recipes = take(self.recipes.len() * size_of::<Recipe>())?;
         let step_ctrl = take(size_of::<StepControl>())?;
+        let grads = take(size_of_val(self.grads.as_slice()))?;
+        let adam = take(size_of_val(self.adam.as_slice()))?;
+        let caps = take(size_of_val(self.caps.as_slice()))?;
+        let routers = take(routers * size_of::<Router>())?;
         Ok(Layout {
+            grads,
+            adam,
+            caps,
+            routers,
             step_ctrl,
             clip,
             nonfinite_flag,
@@ -1040,6 +1342,10 @@ impl Plan {
 }
 
 struct Layout {
+    grads: usize,
+    adam: usize,
+    caps: usize,
+    routers: usize,
     step_ctrl: usize,
     clip: usize,
     nonfinite_flag: usize,
@@ -1055,7 +1361,15 @@ pub struct Optim510MHip {
     opt_graph: Option<(u32, HipGraphExec)>,
     opt: Optim510MConfig,
     groups: Vec<Group>,
-    routers: Vec<MoeRouterBiasEntry>,
+    batches: Vec<PolarBatch>,
+    routers: *const Router,
+    router_count: u32,
+    grads: *const GradSpan,
+    adam: *const AdamSpan,
+    caps: *const CapSpan,
+    scan_grid: Grid,
+    adam_grid: Grid,
+    cap_grid: Grid,
     mask: i32,
     hip: Arc<HipRuntime>,
     ops: MoeCeOptimKernels,
@@ -1075,7 +1389,11 @@ pub struct Optim510MHip {
     set_rates: HipFunction,
     mask_engram: HipFunction,
     commit_zclip: HipFunction,
-    softcap_shadow: HipFunction,
+    scan: HipFunction,
+    totals: HipFunction,
+    prepare_clip: HipFunction,
+    adam_many: HipFunction,
+    cap_many: HipFunction,
     variants: Option<Variants>,
     _helpers: HipModule,
     router: HipFunction,
@@ -1211,7 +1529,8 @@ impl Optim510MHip {
         arch: &str,
     ) -> Result<Self, String> {
         let plan = Plan::build(cfg, &opt_cfg, params)?;
-        let layout = plan.layout()?;
+        let layout = plan.layout(moe_biases.len())?;
+        let mut routers = Vec::with_capacity(moe_biases.len());
         for b in moe_biases {
             if !(1..=64).contains(&b.experts)
                 || b.bias_ptr.is_null()
@@ -1223,6 +1542,13 @@ impl Optim510MHip {
             {
                 return Err(format!("Invalid MoE bias entry for layer {}", b.layer_idx));
             }
+            routers.push(Router {
+                bias: b.bias_ptr,
+                ema: b.ema_ptr,
+                counts: b.counts_ptr,
+                experts: b.experts as i32,
+                pad: 0,
+            });
         }
         let router_module = compile(&hip, hiprtc, arch, "optim_router.hip", ROUTER)?;
         let router = router_module.function("moe_router_bias_update_kernel")?;
@@ -1236,7 +1562,11 @@ impl Optim510MHip {
         let set_rates = helpers.function("set_rates")?;
         let mask_engram = helpers.function("mask_engram")?;
         let commit_zclip = helpers.function("commit_zclip")?;
-        let softcap_shadow = helpers.function("softcap_shadow")?;
+        let scan = helpers.function("check_many_grads_finite")?;
+        let totals = helpers.function("grad_totals")?;
+        let prepare_clip = helpers.function("prepare_clip")?;
+        let adam_many = helpers.function("adam_many")?;
+        let cap_many = helpers.function("cap_many")?;
         let variants = if plan.variants {
             Some(Variants::new(&helpers)?)
         } else {
@@ -1254,12 +1584,42 @@ impl Optim510MHip {
         // Copy immutable group metadata once. Only persistent state and clip
         // history need clearing. Scratch and rates are overwritten before use.
         unsafe {
-            hip.memcpy_raw(
-                recipes.cast(),
-                plan.recipes.as_ptr().cast(),
-                std::mem::size_of_val(plan.recipes.as_slice()),
-                HipMemcpyKind::HostToDevice,
-            )?;
+            for (offset, src, bytes) in [
+                (
+                    layout.recipes,
+                    plan.recipes.as_ptr().cast(),
+                    size_of_val(plan.recipes.as_slice()),
+                ),
+                (
+                    layout.grads,
+                    plan.grads.as_ptr().cast(),
+                    size_of_val(plan.grads.as_slice()),
+                ),
+                (
+                    layout.adam,
+                    plan.adam.as_ptr().cast(),
+                    size_of_val(plan.adam.as_slice()),
+                ),
+                (
+                    layout.caps,
+                    plan.caps.as_ptr().cast(),
+                    size_of_val(plan.caps.as_slice()),
+                ),
+                (
+                    layout.routers,
+                    routers.as_ptr().cast(),
+                    size_of_val(routers.as_slice()),
+                ),
+            ] {
+                if bytes != 0 {
+                    hip.memcpy_raw(
+                        base.add(offset).cast(),
+                        src,
+                        bytes,
+                        HipMemcpyKind::HostToDevice,
+                    )?;
+                }
+            }
             hip.memset_async_raw(base.cast(), 0, layout.scratch, stream.raw())?;
         }
         let persistent_bytes = plan.persistent;
@@ -1275,7 +1635,15 @@ impl Optim510MHip {
             opt_graph: None,
             opt: opt_cfg,
             groups: plan.groups,
-            routers: moe_biases.to_vec(),
+            batches: plan.batches,
+            routers: base.wrapping_add(layout.routers).cast(),
+            router_count: routers.len() as u32,
+            grads: base.wrapping_add(layout.grads).cast(),
+            adam: base.wrapping_add(layout.adam).cast(),
+            caps: base.wrapping_add(layout.caps).cast(),
+            scan_grid: plan.scan_grid,
+            adam_grid: plan.adam_grid,
+            cap_grid: plan.cap_grid,
             mask: plan.mask,
             hip,
             ops,
@@ -1295,7 +1663,11 @@ impl Optim510MHip {
             set_rates,
             mask_engram,
             commit_zclip,
-            softcap_shadow,
+            scan,
+            totals,
+            prepare_clip,
+            adam_many,
+            cap_many,
             variants,
             _helpers: helpers,
             router,
@@ -1313,7 +1685,7 @@ impl Optim510MHip {
     fn tune_polar_gemms(&self, stream: &HipStream) -> Result<(), String> {
         let ty = RocblasDatatype::Bf16;
         let mut cleared = 0;
-        for tile in unique_polar_tiles(&self.groups) {
+        for tile in unique_polar_tiles(&self.batches) {
             let (batch, k, long) = tile.polar_shape();
             let (bytes, _, p) = tile.workspace(self.scratch);
             // Both polar variants use these packed strides and in-place C/D.
@@ -1646,7 +2018,7 @@ impl Optim510MHip {
         }
         let wd_scale = self.enqueue_control(step_idx, lr, wd_mult, taper, bias_rate, stream)?;
         let key = wd_scale.to_bits();
-        let use_graph = self.opt.use_graph && (!self.groups.is_empty() || !self.routers.is_empty());
+        let use_graph = self.opt.use_graph && (!self.groups.is_empty() || self.router_count != 0);
         if !use_graph || self.opt_graph.is_none() {
             // Warm up kernels and rocBLAS once before the first capture.
             self.step_body(wd_scale, stream)?;
@@ -1703,7 +2075,7 @@ impl Optim510MHip {
         };
         // SAFETY: HIP copies launch arguments by value. The arena outlives
         // all reads and this stream orders each write after the prior replay.
-        if self.rate_count != 0 || !self.routers.is_empty() {
+        if self.rate_count != 0 || self.router_count != 0 {
             unsafe {
                 launch!(
                     self.write_step_ctrl,
@@ -1734,44 +2106,45 @@ impl Optim510MHip {
         // SAFETY: the plan checked every shape, split and optional pointer.
         // Work sharing scratch is serialized on the arena's original stream.
         unsafe {
-            self.hip.memset_async_raw(
-                self.nonfinite_flag.cast(),
-                0,
-                size_of::<u32>(),
-                stream.raw(),
-            )?;
-            // Scan raw inputs before masking Engram rows or updating any history.
-            // This also covers both unbucketed NorMuon roles and disabled ZClip.
-            for g in &self.groups {
-                self.ops
-                    .check_grad_finite_u32(stream, g.grad, g.n, self.nonfinite_flag)?;
-            }
-            if self.mask != 0 {
-                self.hip.memcpy_async_raw(
-                    self.clip_work.cast(),
-                    self.clip.cast(),
-                    size_of::<ZClip4>(),
-                    HipMemcpyKind::DeviceToDevice,
-                    stream.raw(),
+            // Ordered reductions replace all per-parameter finite and norm
+            // launches. No gradient masking or state writes precede this pass.
+            let count = self.scan_grid.count;
+            let totals = self
+                .scratch
+                .add(aligned(4 * self.scan_grid.blocks as usize));
+            if count != 0 {
+                launch!(
+                    self.scan,
+                    stream,
+                    self.scan_grid.blocks,
+                    256,
+                    self.grads,
+                    count,
+                    self.scratch
                 )?;
-                let sq = self
-                    .clip_work
-                    .byte_add(std::mem::offset_of!(ZClip4, sq))
-                    .cast::<f32>();
-                self.hip
-                    .memset_async_raw(sq.cast(), 0, size_of::<[f32; 4]>(), stream.raw())?;
-                for g in &self.groups {
-                    if let Some(b) = g.bucket {
-                        self.ops.sq_norm_accumulate_f32(
-                            stream,
-                            g.grad,
-                            g.n,
-                            self.scratch.cast(),
-                            sq,
-                            b as usize,
-                        )?;
-                    }
-                }
+                launch!(
+                    self.totals,
+                    stream,
+                    count,
+                    256,
+                    self.grads,
+                    self.scratch,
+                    totals
+                )?;
+            }
+            launch!(
+                self.prepare_clip,
+                stream,
+                1,
+                256,
+                totals,
+                count,
+                self.nonfinite_flag,
+                self.clip,
+                self.clip_work,
+                self.mask
+            )?;
+            if self.mask != 0 {
                 self.ops.zclip4_update_checked(
                     stream,
                     self.clip_work,
@@ -1800,143 +2173,38 @@ impl Optim510MHip {
                     self.step_ctrl
                 )?;
             }
+            if self.adam_grid.count != 0 {
+                launch!(
+                    self.adam_many,
+                    stream,
+                    self.adam_grid.blocks,
+                    256,
+                    self.adam,
+                    self.adam_grid.count,
+                    self.base,
+                    self.rates,
+                    self.scale_ptr(),
+                    self.nonfinite_flag
+                )?;
+            }
+            if self.cap_grid.count != 0 {
+                launch!(
+                    self.cap_many,
+                    stream,
+                    self.cap_grid.blocks,
+                    256,
+                    self.caps,
+                    self.cap_grid.count,
+                    self.step_ctrl,
+                    self.nonfinite_flag
+                )?;
+            }
+            for batch in &self.batches {
+                self.muon_batch(batch, wd_scale, stream)?;
+            }
             for g in &self.groups {
-                let (scale, bucket) = match g.bucket {
-                    Some(b) => (
-                        self.clip
-                            .byte_add(std::mem::offset_of!(ZClip4, scale))
-                            .cast::<f32>()
-                            .cast_const(),
-                        b as i32,
-                    ),
-                    None => (null(), 0),
-                };
-                let mom = self.base.add(g.state).cast::<f32>();
-                let aux = mom.byte_add(aligned(4 * g.n as usize));
                 match &g.update {
-                    Update::Adam { rate, softcap } => {
-                        self.ops.adamw_bf16_sync(
-                            stream,
-                            g.w,
-                            g.grad,
-                            mom,
-                            aux,
-                            if softcap.is_some() {
-                                null_mut()
-                            } else {
-                                g.shadow
-                            },
-                            scale,
-                            bucket,
-                            g.n,
-                            1,
-                            self.rates.add(*rate),
-                            null(),
-                        )?;
-                        if let Some(cap) = softcap {
-                            let control_lr = std::ptr::addr_of!((*self.step_ctrl).common.lr);
-                            match *cap {
-                                Softcap::IdentityLogit => self
-                                    .ops
-                                    .identity_logit_softcap(stream, g.w, control_lr, g.n)?,
-                                Softcap::MhcRows { rows, cols } => self
-                                    .ops
-                                    .mhc_rownorm_softcap(stream, g.w, control_lr, rows, cols)?,
-                            }
-                            if !g.shadow.is_null() {
-                                launch!(
-                                    self.softcap_shadow,
-                                    stream,
-                                    (g.n as u32).div_ceil(256),
-                                    256,
-                                    g.w,
-                                    g.shadow,
-                                    g.n,
-                                    self.nonfinite_flag
-                                )?;
-                            }
-                        }
-                    }
-                    Update::Muon { tiles, wd } => {
-                        for &tile in tiles {
-                            let Tile {
-                                batch,
-                                rows: r,
-                                cols: c,
-                                row_offset,
-                                rate,
-                            } = tile;
-                            let offset = row_offset * c as usize;
-                            let w = g.w.add(offset);
-                            let shadow = if g.shadow.is_null() {
-                                null_mut()
-                            } else {
-                                g.shadow.add(offset)
-                            };
-                            let ema = aux.add(row_offset);
-                            let (_, u, p) = tile.workspace(self.scratch);
-                            self.ops.nesterov_momentum(
-                                stream,
-                                mom.add(offset),
-                                g.grad.add(offset),
-                                u,
-                                null_mut(),
-                                scale,
-                                bucket,
-                                batch,
-                                r,
-                                c,
-                                opt.muon_beta,
-                                true,
-                                false,
-                                1.0,
-                                null(),
-                            )?;
-                            if opt.polar_express {
-                                self.ops
-                                    .polar_express4_gpu(stream, &self.blas, u, batch, r, c, p)?;
-                            } else {
-                                self.variants
-                                    .as_ref()
-                                    .unwrap()
-                                    .polar5(stream, &self.blas, tile, u, p)?;
-                            }
-                            let decay = wd * wd_scale;
-                            if opt.muon_row_beta == 0.95 {
-                                self.ops.cautious_muon_update_bf16_sync(
-                                    stream,
-                                    w,
-                                    shadow,
-                                    ema,
-                                    self.rates.add(rate).cast(),
-                                    decay,
-                                    batch,
-                                    r,
-                                    c,
-                                    false,
-                                    p,
-                                )?;
-                            } else {
-                                launch!(
-                                    self.variants.as_ref().unwrap().rows,
-                                    stream,
-                                    batch,
-                                    256,
-                                    w,
-                                    shadow,
-                                    p.x,
-                                    ema,
-                                    p.energy,
-                                    r,
-                                    c,
-                                    opt.muon_row_beta,
-                                    self.rates.add(rate),
-                                    decay,
-                                    self.nonfinite_flag
-                                )?;
-                            }
-                        }
-                    }
+                    Update::Adam { .. } | Update::Muon { .. } => continue,
                     &Update::Table {
                         rate,
                         rows,
@@ -1948,6 +2216,8 @@ impl Optim510MHip {
                         generic,
                         hits,
                     } => {
+                        let (scale, bucket) = self.group_scale(g);
+                        let mom = self.base.add(g.state).cast::<f32>();
                         let a = self.scratch.cast::<f32>();
                         let b = a.byte_add(aligned(4 * rows as usize));
                         let snr = b.byte_add(aligned(4 * cols as usize));
@@ -1992,20 +2262,139 @@ impl Optim510MHip {
                     }
                 }
             }
-            for b in &self.routers {
+            if self.router_count != 0 {
                 launch!(
                     self.router,
                     stream,
-                    1,
+                    self.router_count,
                     64,
-                    b.bias_ptr,
-                    b.ema_ptr,
-                    b.counts_ptr,
-                    b.experts as i32,
+                    self.routers,
                     self.step_ctrl,
                     opt.router_bias_clip,
                     self.nonfinite_flag
                 )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn scale_ptr(&self) -> *const f32 {
+        if self.mask == 0 {
+            return null();
+        }
+        self.clip
+            .wrapping_byte_add(std::mem::offset_of!(ZClip4, scale))
+            .cast()
+    }
+
+    fn group_scale(&self, g: &Group) -> (*const f32, i32) {
+        g.bucket
+            .map_or((null(), 0), |b| (self.scale_ptr(), b as i32))
+    }
+
+    fn muon_batch(
+        &self,
+        batch: &PolarBatch,
+        wd_scale: f32,
+        stream: &HipStream,
+    ) -> Result<(), String> {
+        let shape = batch.shape;
+        let (r, c) = (shape.rows, shape.cols);
+        let size = (r * c) as usize;
+        let (_, u, p) = shape.workspace(self.scratch);
+        // SAFETY: the batch planner packs whole tiles, with no gaps or
+        // overlap. Each launch uses the original group's rate and history.
+        unsafe {
+            for &(index, tile, first) in &batch.members {
+                let g = &self.groups[index];
+                let offset = tile.row_offset * c as usize;
+                let mom = self.base.add(g.state).cast::<f32>();
+                let (scale, bucket) = self.group_scale(g);
+                self.ops.nesterov_momentum(
+                    stream,
+                    mom.add(offset),
+                    g.grad.add(offset),
+                    u.add(first * size),
+                    null_mut(),
+                    scale,
+                    bucket,
+                    tile.batch,
+                    r,
+                    c,
+                    self.opt.muon_beta,
+                    true,
+                    false,
+                    1.0,
+                    null(),
+                )?;
+            }
+            if self.opt.polar_express {
+                self.ops
+                    .polar_express4_gpu(stream, &self.blas, u, shape.batch, r, c, p)?;
+            } else {
+                self.variants
+                    .as_ref()
+                    .unwrap()
+                    .polar5(stream, &self.blas, shape, u, p)?;
+            }
+            for &(index, tile, first) in &batch.members {
+                let g = &self.groups[index];
+                let Update::Muon { wd, .. } = g.update else {
+                    unreachable!()
+                };
+                let offset = tile.row_offset * c as usize;
+                let w = g.w.add(offset);
+                let shadow = if g.shadow.is_null() {
+                    null_mut()
+                } else {
+                    g.shadow.add(offset)
+                };
+                let ema = self
+                    .base
+                    .add(g.state + aligned(4 * g.n as usize))
+                    .cast::<f32>()
+                    .add(tile.row_offset);
+                let rate = self.rates.add(tile.rate);
+                let decay = wd * wd_scale;
+                let local = PolarBuffers {
+                    x: p.x.add(first * size),
+                    energy: p.energy.add(first * r as usize),
+                    scale: p.scale.add(first),
+                    ..p
+                };
+                if self.opt.muon_row_beta == 0.95 {
+                    self.ops.cautious_muon_update_bf16_sync(
+                        stream,
+                        w,
+                        shadow,
+                        ema,
+                        rate.cast(),
+                        decay,
+                        tile.batch,
+                        r,
+                        c,
+                        false,
+                        local,
+                    )?;
+                } else {
+                    launch!(
+                        self.variants.as_ref().unwrap().rows,
+                        stream,
+                        tile.batch,
+                        256,
+                        w,
+                        shadow,
+                        local.x,
+                        ema,
+                        local.energy,
+                        r,
+                        c,
+                        self.opt.muon_row_beta,
+                        rate,
+                        decay,
+                        self.nonfinite_flag
+                    )?;
+                }
             }
         }
         Ok(())
@@ -2239,6 +2628,13 @@ pub fn verify_optim_gpu(
     let core = Arc::new(CoreKernels::compile(hip, hiprtc, arch)?);
     let ops = Arc::new(MoeCeOptimKernels::new(hip, hiprtc, arch)?);
     let mut params = verification_params();
+    // Exercise second-member offsets for both an E5 split and an expert
+    // bank in the graph, nonfinite retry and checkpoint comparisons below.
+    for i in 0..2 {
+        let mut extra = params[i].clone();
+        extra.name = format!("second.{}", extra.name);
+        params.push(extra);
+    }
     let mut storage = Vec::new();
     let mut hits = hip.alloc::<f32>(128)?;
     let hit_counts: Vec<_> = (0..128).map(|r| (r % 5) as f32).collect();
@@ -2312,6 +2708,30 @@ pub fn verify_optim_gpu(
         stream,
         arch,
     )?;
+    // The gradients stay fixed for these steps. Compare the packed scan
+    // against the original per-parameter tree, including bucket fold order.
+    let mut reference_sq = [0.0f32; 4];
+    {
+        let mut sums = hip.alloc::<f32>(4)?;
+        sums.copy_from_host(&reference_sq)?;
+        for g in &optimizer.groups {
+            if let Some(bucket) = g.bucket {
+                // SAFETY: scan scratch fits all partials and is idle until step one.
+                unsafe {
+                    ops.sq_norm_accumulate_f32(
+                        stream,
+                        g.grad,
+                        g.n,
+                        optimizer.scratch.cast(),
+                        sums.as_mut_ptr(),
+                        bucket as usize,
+                    )?;
+                }
+            }
+        }
+        stream.synchronize()?;
+        sums.copy_to_host(&mut reference_sq)?;
+    }
     for step in 1..=3 {
         let mut expected_counts = [0.0, 2.0, 3.0, 7.0];
         counts.copy_from_host(&expected_counts)?;
@@ -2360,6 +2780,12 @@ pub fn verify_optim_gpu(
                 size_of::<ZClip4>(),
                 HipMemcpyKind::DeviceToHost,
             )?;
+        }
+        if clip.sq.map(f32::to_bits) != reference_sq.map(f32::to_bits) {
+            return Err(format!(
+                "Packed ZClip sums differ at step {step}: {:?} vs {reference_sq:?}",
+                clip.sq
+            ));
         }
         if clip.steps != [step as i32; 4]
             || optimizer.read_zclip_fires()? != [step as u32; 4]
@@ -2929,21 +3355,32 @@ mod tests {
             p.recipes[tiles[0].rate].start * f64::from(1.5f32.sqrt()),
             50.0 * 1.5f64.sqrt(),
         );
-        let layout = p.layout().unwrap();
-        assert_eq!(
-            p.scratch,
-            8 * 4 * 96 * 64 + 4 * 4 * 64 * 64 + 256 + 4 * 4 * 96
-        );
+        let layout = p.layout(0).unwrap();
+        assert_eq!(p.scratch, 6 * 4 * 96 * 64 + 256 + 4 * 4 * 96);
         assert_eq!(layout.nonfinite_flag, p.persistent + 256);
         assert_eq!(layout.clip_work, layout.nonfinite_flag + 256);
         assert_eq!(layout.scratch, layout.clip_work + 256);
         assert_eq!(layout.step_ctrl, layout.scratch + p.scratch + 2 * 256);
-        assert_eq!(layout.bytes, layout.step_ctrl + 256);
+        assert_eq!(layout.bytes, layout.step_ctrl + 4 * 256);
         assert_eq!(size_of::<StepControl>(), 48);
         assert_eq!(std::mem::offset_of!(StepControl, common), 16);
         assert_eq!(size_of::<Recipe>(), 24);
         assert_eq!(size_of::<AdamRate>(), 28);
         assert_eq!(size_of::<ZClip4>(), 112);
+        assert_eq!(size_of::<GradSpan>(), 24);
+        assert_eq!(size_of::<AdamSpan>(), 48);
+        assert_eq!(size_of::<CapSpan>(), 24);
+        assert_eq!(size_of::<Router>(), 32);
+        assert_eq!(p.cap_grid.blocks, 5);
+        assert_eq!(p.caps[0].cols, -1);
+        assert_eq!(p.caps[1].first, 1);
+        assert_eq!(p.caps[1].cols, 64);
+        for a in &p.adam {
+            let g = p.groups.iter().find(|g| g.w == a.w).unwrap();
+            assert_eq!(a.state_words as usize * 4, g.state);
+            assert_eq!(a.grad, g.grad);
+            assert_eq!(a.n as i32, g.n);
+        }
     }
 
     #[test]
@@ -2961,20 +3398,171 @@ mod tests {
         }
         params.push(transposed);
         let plan = Plan::build(&cfg, &opt, &params).unwrap();
-        let tiles: Vec<_> = unique_polar_tiles(&plan.groups).collect();
+        let tiles: Vec<_> = unique_polar_tiles(&plan.batches).collect();
         assert_eq!(
             tiles.iter().map(|t| t.polar_shape()).collect::<Vec<_>>(),
             [(2, 32, 64), (1, 64, 64), (4, 64, 96)]
         );
         for tile in tiles {
             let (batch, k, long) = tile.polar_shape();
-            let (bytes, _, p) = tile.workspace(null_mut());
+            let (bytes, u, p) = tile.workspace(null_mut());
             let rect = (batch * k * long) as usize * 2;
             let sq = (batch * k * k) as usize * 2;
             assert!(p.x.addr() + rect <= p.product.addr());
+            assert_eq!(u.addr(), p.product.addr());
+            assert!(u.addr() + 2 * rect <= p.scale.addr());
             assert!(p.product.addr() + rect <= p.gram.addr());
-            assert!(p.gram.addr() + sq <= p.square.addr());
-            assert!(p.square.addr() + sq <= bytes && bytes <= plan.scratch);
+            assert_eq!(p.square, p.product);
+            assert!(p.gram.addr() + sq <= p.scale.addr());
+            assert!(p.square.addr() + sq <= p.gram.addr());
+            assert!(p.scale.addr() + 4 * batch as usize <= p.energy.addr());
+            assert!(
+                p.energy.addr() + 4 * (batch * tile.rows) as usize <= bytes
+                    && bytes <= plan.scratch
+            );
+        }
+    }
+
+    #[test]
+    fn packed_e5_and_experts_cover_every_matrix_once() {
+        let cfg = KoraConfig::mini(KoraArch::Full);
+        let mut ps = entries();
+        ps.extend_from_within(0..2);
+        for polar_express in [true, false] {
+            let p = Plan::build(
+                &cfg,
+                &Optim510MConfig {
+                    polar_express,
+                    ..Default::default()
+                },
+                &ps,
+            )
+            .unwrap();
+            assert_eq!(
+                p.batches
+                    .iter()
+                    .map(|b| b.shape.polar_shape())
+                    .collect::<Vec<_>>(),
+                [(4, 32, 64), (2, 64, 64), (8, 64, 96)]
+            );
+            let mut seen = HashSet::new();
+            for b in &p.batches {
+                let mut next = 0;
+                for &(idx, t, first) in &b.members {
+                    assert_eq!(first, next);
+                    assert_eq!((t.rows, t.cols), (b.shape.rows, b.shape.cols));
+                    next += t.batch as usize;
+                    let Update::Muon { tiles, .. } = &p.groups[idx].update else {
+                        panic!()
+                    };
+                    let orig = tiles.iter().find(|s| s.rate == t.rate).unwrap();
+                    assert_eq!(orig.row_offset, t.row_offset);
+                    assert!(seen.insert((idx, t.row_offset)));
+                }
+                assert_eq!(next, b.shape.batch as usize);
+            }
+            assert_eq!(seen.len(), 6);
+        }
+    }
+
+    #[test]
+    fn expert_banks_respect_polar_budget_and_stay_whole() {
+        for (cfg, per_batch) in [
+            (KoraConfig::kora_150m(KoraArch::Full, 4096), 4),
+            (KoraConfig::flagship_510m(KoraArch::Full, 4096), 1),
+        ] {
+            let (experts, out_dim, in_dim) = (cfg.experts, cfg.expert_width, cfg.d);
+            let mut bank = entries()[1].clone();
+            bank.shape = vec![experts, out_dim, in_dim];
+            bank.numel = experts * out_dim * in_dim;
+            bank.role = ParamRole::NorMuon3D {
+                experts,
+                out_dim,
+                in_dim,
+                mult: 50.,
+                wd: BASE_WD,
+            };
+            let n = cfg.routed_sites().len();
+            let p = Plan::build(&cfg, &Optim510MConfig::default(), &vec![bank; n]).unwrap();
+            assert_eq!(p.batches.len(), n.div_ceil(per_batch));
+            assert!(p.scratch <= POLAR_BUDGET);
+            for b in &p.batches {
+                assert_eq!(b.shape.batch as usize, experts * b.members.len());
+                assert!(b.shape.workspace(null_mut()).0 <= p.scratch);
+            }
+            assert!(p.layout(n).unwrap().bytes - p.persistent <= POLAR_BUDGET + 65536);
+        }
+    }
+
+    #[test]
+    fn scan_grid_matches_raw_buffers_with_tails_padding_and_disabled_clip() {
+        let cfg = KoraConfig::mini(KoraArch::Full);
+        let mut ps = entries();
+        ps[4].shape = vec![1025];
+        ps[4].numel = 1025;
+        // Force a second grid-stride iteration and a misaligned scalar span.
+        ps[5].shape = vec![262148];
+        ps[5].numel = 262148;
+        ps[5].grad_ptr = ps[5].grad_ptr.wrapping_byte_add(4);
+        for enable_zclip4 in [true, false] {
+            let p = Plan::build(
+                &cfg,
+                &Optim510MConfig {
+                    enable_zclip4,
+                    ..Default::default()
+                },
+                &ps,
+            )
+            .unwrap();
+            let mut visited: Vec<_> = ps.iter().map(|q| vec![false; q.numel]).collect();
+            for block in 0..p.scan_grid.blocks {
+                let i = p.grads.partition_point(|g| g.first <= block) - 1;
+                let g = &p.grads[i];
+                assert_eq!(g.grad, ps[i].grad_ptr.cast_const().cast());
+                assert_eq!(
+                    g.bucket,
+                    ps[i]
+                        .zclip_bucket
+                        .filter(|_| enable_zclip4)
+                        .map_or(-1, |b| b as i32)
+                );
+                assert!(block - g.first < g.blocks);
+                let pack = if g.n.is_multiple_of(4) && g.grad.addr() & 15 == 0 {
+                    4
+                } else {
+                    1
+                };
+                for lane in 0..256 {
+                    let mut j = (block - g.first) * 256 + lane;
+                    while j < g.n / pack {
+                        for k in j * pack..(j + 1) * pack {
+                            assert!(!std::mem::replace(&mut visited[i][k as usize], true));
+                        }
+                        j += g.blocks * 256;
+                    }
+                }
+            }
+            assert!(visited.into_iter().flatten().all(|v| v));
+            assert!(aligned(4 * p.scan_grid.blocks as usize) + 8 * ps.len() <= p.scratch);
+            for (i, span) in p.grads.iter().enumerate() {
+                for x in [
+                    0.0f32,
+                    0.125,
+                    f32::NAN,
+                    f32::INFINITY,
+                    f32::NEG_INFINITY,
+                    f32::MAX,
+                ] {
+                    let reject = if span.bucket < 0 {
+                        !x.is_finite()
+                    } else {
+                        !(x * x).is_finite()
+                    };
+                    let original = !x.is_finite()
+                        || (enable_zclip4 && ps[i].zclip_bucket.is_some() && !(x * x).is_finite());
+                    assert_eq!(reject, original);
+                }
+            }
         }
     }
 
@@ -3047,8 +3635,8 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(p.layout().unwrap().nonfinite_flag, p.persistent);
-        assert_eq!(p.layout().unwrap().scratch, p.persistent + 256);
+        assert_eq!(p.layout(0).unwrap().nonfinite_flag, p.persistent);
+        assert_eq!(p.layout(0).unwrap().scratch, p.persistent + 256);
         let t = Plan::build(&cfg, &opt, &params[2..3]).unwrap();
         assert_eq!(t.scratch, 2 * 4 * 128 * 64 + 2 * 4 * 128 + 4 * 64);
     }

@@ -126,8 +126,14 @@ DEV A16 load16(const U16 *p) {
 // without imposing a stricter alignment or aliasing contract on callers.
 template<class Vec,class T> DEV void stage(T *dst,const T *src) {
 #ifdef __CUDACC__
-    #pragma unroll
-    for(int i=0;i<int(sizeof(Vec)/sizeof(T));++i) dst[i]=src[i];
+    static_assert(sizeof(Vec)==16 && alignof(Vec)==16,"Expected a 128-bit CUDA vector");
+    if(((reinterpret_cast<unsigned long long>(dst) | reinterpret_cast<unsigned long long>(src))
+        & (alignof(Vec)-1))==0) {
+        *reinterpret_cast<Vec *>(dst)=*reinterpret_cast<const Vec *>(src);
+    } else {
+        #pragma unroll
+        for(int i=0;i<int(sizeof(Vec)/sizeof(T));++i) dst[i]=src[i];
+    }
 #else
     Vec v;
     __builtin_memcpy(&v,src,sizeof(v));
@@ -153,11 +159,12 @@ DEV void mma(FragC &c,FragA a,FragB b) {
                    "r"(b.b0), "r"(b.b1));
 }
 template<Mode M> struct alignas(16) FlashTile {
-    U16 key[16][72],val[16][72];
-    int doc[16];
-    float lse[M==Dkv?16:1],delta[M==Dkv?16:1];
+    U16 key[32][72],val[32][72];
+    int doc[32];
+    float lse[M==Dkv?32:1],delta[M==Dkv?32:1];
+    unsigned bad[2][4];
 };
-static_assert(sizeof(FlashTile<Dkv>)<=24*1024,"Flash shared memory");
+static_assert(sizeof(FlashTile<Dkv>)<=12*1024,"Flash shared memory");
 DEV FragB column(const U16 panel[][72],int d,int k,unsigned mask) {
     // Drop unrelated rows before the multiply, even for Inf/NaN payloads.
     return {pair16((mask>>k)&1?panel[k][d]:0,(mask>>(k+1))&1?panel[k+1][d]:0),
@@ -186,7 +193,9 @@ template<Mode M> DEV void masked_product(FragC (&acc)[8],const U16 (&a)[2][4],
     for(int j=0;j<16;++j) {
         #pragma unroll
         for(int r=0;r<2;++r) {
-            unsigned pair=__shfl_sync(0xffffffffu,pair16(a[r]+(j>=8?2:0)),(j/2)%4,4);
+            // Select packed registers, avoiding a dynamically indexed local array.
+            unsigned packed=j>=8?pair16(a[r]+2):pair16(a[r]);
+            unsigned pair=__shfl_sync(0xffffffffu,packed,(j/2)%4,4);
             int i=pos+r*8,u=tile+j;
             if(i>=len || u>=len || (M==Dkv?i>u:i<u) || ids[r]!=docs[j]) continue;
             float w=fp(U16(pair>>(16*(j&1))));
@@ -229,43 +238,58 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
         }
     }
     for(int h=first;h<last;++h) {
-        for(int tile=M==Dkv?lo:0;tile<=(M==Dkv?s.T-1:hi);tile+=16) {
-            int end=smaller(tile+15,s.T-1);
+        int limit=M==Dkv?s.T-1:hi;
+        for(int base_tile=M==Dkv?lo:0;base_tile<=limit;base_tile+=32) {
+            int end=smaller(base_tile+31,limit);
             if(doc[end]<doc[lo]) continue;
-            if(doc[tile]>doc[hi]) break;
-            if(tid<16) {
-                int u=smaller(tile+tid,end);
+            if(doc[base_tile]>doc[hi]) break;
+            if(tid<32) {
+                int u=smaller(base_tile+tid,end);
                 sm.doc[tid]=doc[u];
                 if constexpr(M==Dkv) {
                     int idx=(b*s.H+h)*s.T+u;
                     sm.lse[tid]=x.lse[idx]; sm.delta[tid]=y.delta[idx];
                 }
             }
-            int n=tid/8,d=(tid%8)*8;
-            I64 src=row(base+smaller(tile+n,end),M==Dkv?h:kv,M==Dkv?s.H:s.G)+d;
-            stage<uint4>(sm.key[n]+d,rhs+src);
-            stage<uint4>(sm.val[n]+d,rhs2+src);
-            // Check each element once, by the thread that staged it. A zero
-            // causal weight cannot suppress a nonfinite future value.
-            bool bad=false;
-            if(tile>=lo && tile<=hi) {
-                #pragma unroll
-                for(int j=0;j<8;++j)
-                    bad|=(sm.key[n][d+j]&0x7f80)==0x7f80 || (sm.val[n][d+j]&0x7f80)==0x7f80;
+            #pragma unroll
+            for(int r=0;r<2;++r) {
+                int start=base_tile+r*16;
+                if(start>limit) break;
+                int n=tid/8+r*16,d=(tid%8)*8;
+                I64 src=row(base+smaller(base_tile+n,end),M==Dkv?h:kv,M==Dkv?s.H:s.G)+d;
+                stage<uint4>(sm.key[n]+d,rhs+src);
+                stage<uint4>(sm.val[n]+d,rhs2+src);
+                // Only diagonal panels can have masked future values in the same document.
+                // Publish one vote per warp and half with the panel's existing barrier.
+                if(start>=lo && start<=hi) {
+                    bool bad=false;
+                    #pragma unroll
+                    for(int j=0;j<8;++j)
+                        bad|=(sm.key[n][d+j]&0x7f80)==0x7f80 || (sm.val[n][d+j]&0x7f80)==0x7f80;
+                    unsigned bits=__ballot(bad);
+                    if(!lane) sm.bad[r][tid/32]=bits;
+                }
             }
-            bool nonfinite=__syncthreads_or(bad);
-            // The entire warp must take the same branch around every MMA.
-            if(own<s.T && (M==Dkv?tile>=own:tile<=own) &&
-               sm.doc[15]>=begin_doc && sm.doc[0]<=end_doc) {
+            __syncthreads();
+            // Keep the MMA body single and carry the online softmax across both halves.
+            #pragma unroll 1
+            for(int sub=0;sub<2;++sub) {
+                int off=sub*16,tile=base_tile+off;
+                if(tile>limit) break;
+                const int *docs=sm.doc+off;
+                // All predicates controlling warp collectives are uniform within the warp.
+                if(own>=s.T || (M==Dkv?tile<own:tile>own) ||
+                   docs[15]<begin_doc || docs[0]>end_doc) continue;
+                const auto *key=sm.key+off,*val=sm.val+off;
                 FragC score[2]={},dp[2]={};
                 #pragma unroll
                 for(int j=0;j<2;++j) {
                     #pragma unroll
                     for(int f=0;f<4;++f) {
-                        const U16 *p=sm.key[j*8+g]+16*f+k;
+                        const U16 *p=key[j*8+g]+16*f+k;
                         mma(score[j],l[f],{pair16(p),pair16(p+8)});
                         if constexpr(M!=Fwd) {
-                            p=sm.val[j*8+g]+16*f+k;
+                            p=val[j*8+g]+16*f+k;
                             mma(dp[j],l2[f],{pair16(p),pair16(p+8)});
                         }
                     }
@@ -279,7 +303,7 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                     #pragma unroll
                     for(int j=0;j<4;++j) {
                         int c=8*(j/2)+k+j%2,u=tile+c;
-                        live[j]=i<s.T && u<s.T && (M==Dkv?i<=u:i>=u) && ids[r]==sm.doc[c];
+                        live[j]=i<s.T && u<s.T && (M==Dkv?i<=u:i>=u) && ids[r]==docs[c];
                         z[j]=0.125f*score[j/2].d[2*r+j%2];
                         if(live[j]) top=fmaxf(top,z[j]);
                     }
@@ -304,7 +328,7 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                         #pragma unroll
                         for(int j=0;j<4;++j) {
                             int c=8*(j/2)+k+j%2;
-                            float norm=M==Dkv?sm.lse[c]:lse[r],bias=M==Dkv?sm.delta[c]:delta[r];
+                            float norm=M==Dkv?sm.lse[off+c]:lse[r],bias=M==Dkv?sm.delta[off+c]:delta[r];
                             float p=live[j]?weight(z[j]-norm):0.f;
                             w[r][j]=live[j]?bf(0.125f*p*(dp[j/2].d[2*r+j%2]-bias)):0;
                             if constexpr(M==Dkv) prob[r][j]=bf(p);
@@ -312,18 +336,20 @@ template<Mode M> DEV void tiled(Shape s,Flash x,Back y,int add,FlashTile<M> &sm)
                     }
                 }
                 bool mixed=begin_doc!=end_doc;
-                bool scalar=(mixed && sm.doc[0]!=sm.doc[15]) || (tile==own && nonfinite);
+                bool nonfinite=tile==own && (sm.bad[sub][0]|sm.bad[sub][1]|
+                                              sm.bad[sub][2]|sm.bad[sub][3]);
+                bool scalar=(mixed && docs[0]!=docs[15]) || nonfinite;
                 if(scalar) {
-                    masked_product<M>(acc,w,M==Fwd?sm.val:sm.key,sm.doc,pos,ids,tile,s.T,k);
-                    if constexpr(M==Dkv) masked_product<M>(dv,prob,sm.val,sm.doc,pos,ids,tile,s.T,k);
+                    masked_product<M>(acc,w,M==Fwd?val:key,docs,pos,ids,tile,s.T,k);
+                    if constexpr(M==Dkv) masked_product<M>(dv,prob,val,docs,pos,ids,tile,s.T,k);
                 } else if(mixed) {
                     unsigned mask=__ballot(lane<16 && tile+lane<s.T);
-                    product<true>(acc,w,M==Fwd?sm.val:sm.key,g,k,mask,ids,sm.doc[0]);
-                    if constexpr(M==Dkv) product<true>(dv,prob,sm.val,g,k,mask,ids,sm.doc[0]);
+                    product<true>(acc,w,M==Fwd?val:key,g,k,mask,ids,docs[0]);
+                    if constexpr(M==Dkv) product<true>(dv,prob,val,g,k,mask,ids,docs[0]);
                 } else {
-                    unsigned mask=__ballot(lane<16 && tile+lane<s.T && sm.doc[lane]==begin_doc);
-                    product<false>(acc,w,M==Fwd?sm.val:sm.key,g,k,mask,ids,begin_doc);
-                    if constexpr(M==Dkv) product<false>(dv,prob,sm.val,g,k,mask,ids,begin_doc);
+                    unsigned mask=__ballot(lane<16 && tile+lane<s.T && docs[lane]==begin_doc);
+                    product<false>(acc,w,M==Fwd?val:key,g,k,mask,ids,begin_doc);
+                    if constexpr(M==Dkv) product<false>(dv,prob,val,g,k,mask,ids,begin_doc);
                 }
             }
             __syncthreads();
@@ -1027,7 +1053,7 @@ KERNEL void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
 // Eight warps cover 32 adjacent value channels. A warp keeps four
 // columns of the state in registers, split across the 32 key lanes.
 // XOR swizzling permits conflict-free access in either orientation.
-struct CudaScanTile {
+struct alignas(16) CudaScanTile {
     float w[32][64],pr[32][64],io[32][32],aux[32][32];
 };
 static_assert(sizeof(CudaScanTile)==24*1024,"KDA CUDA shared memory");
@@ -1052,14 +1078,12 @@ template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTi
         int dot_begin=Rev?span.suffix:0,dot_end=Rev?c.n:span.prefix;
         int update_begin=Rev?0:span.suffix,update_end=Rev?span.prefix:c.n;
         const float *panel=Rev?c.a->p:c.a->r;
-        for(int i=dot_begin+w;i<dot_end;i+=8) {
-            sm.w[i][lane]=c.a->w[i*64+lane];
-            sm.w[i][lane+32]=c.a->w[i*64+lane+32];
-        }
-        for(int i=update_begin+w;i<update_end;i+=8) {
-            sm.pr[i][lane]=panel[i*64+lane];
-            sm.pr[i][lane+32]=panel[i*64+lane+32];
-        }
+        // Two rows per warp, one contiguous vector per lane.
+        int row_offset=threadIdx.x/16,d=(lane%16)*4;
+        for(int i=dot_begin+row_offset;i<dot_end;i+=16)
+            stage<float4>(sm.w[i]+d,c.a->w+i*64+d);
+        for(int i=update_begin+row_offset;i<update_end;i+=16)
+            stage<float4>(sm.pr[i]+d,panel+i*64+d);
         __syncthreads();
         float *saved=Rev?c.a->fs:c.a->sin;
         #pragma unroll
@@ -1927,7 +1951,12 @@ fn check_poison(
 ) -> Result<(), String> {
     let clean = run(x)?;
     for prefix in [true, false] {
-        for poison in [f32::NAN, f32::INFINITY] {
+        for poison in [
+            f32::NAN,
+            f32::INFINITY,
+            #[cfg(test)]
+            f32::NEG_INFINITY,
+        ] {
             let mut z = x.clone();
             for (data, width) in [
                 (&mut z.q, x.h * 64),
@@ -2772,9 +2801,20 @@ mod tests {
                             let mut mx = [0f32; 16];
                             let mut den = [0f32; 16];
                             for h in range.clone() {
-                                let tiles = if rev { own..x.t } else { 0..own + 1 };
-                                for tile in tiles.step_by(16) {
-                                    if doc(tile + 15) < doc(own) || doc(tile) > doc(own + 15) {
+                                let lo = own / 64 * 64;
+                                let hi = (lo + 63).min(x.t - 1);
+                                let tiles = if rev { lo..x.t } else { 0..hi + 1 };
+                                let limit = tiles.end;
+                                for tile in tiles
+                                    .step_by(32)
+                                    .filter(|&t| doc(t + 31) >= doc(lo) && doc(t) <= doc(hi))
+                                    .flat_map(|t| [t, t + 16])
+                                {
+                                    if tile >= limit
+                                        || (if rev { tile < own } else { tile > own })
+                                        || doc(tile + 15) < doc(own)
+                                        || doc(tile) > doc(own + 15)
+                                    {
                                         continue;
                                     }
                                     let panel = |q: &[f32], k: &[f32]| {
@@ -2902,6 +2942,31 @@ mod tests {
                 }
             }
             y
+        }
+
+        #[test]
+        fn flash_bf16_panel_edges() {
+            let mut max_err = 0f32;
+            for t in [1, 15, 16, 17, 31, 32, 33, 48, 63, 64, 65, 97, 127] {
+                let mut x = Case::new(1, t, 2, 1);
+                x.doc.fill(0);
+                x.round_inputs();
+                let mut prior = ResultSet::zeros(&x, false);
+                prior.dk.fill(0.25);
+                prior.dv.fill(-0.125);
+                for old in [None, Some(&prior)] {
+                    let got = tiled(&x, old);
+                    max_err = max_err.max(got.compare(&flash_reference(&x, old), 2e-3).unwrap());
+                }
+            }
+            eprintln!("BF16 panel edges max error {max_err:.3e}");
+            for cut in [15, 16, 17, 31, 32, 33, 47, 48, 63, 64] {
+                let mut x = Case::new(1, 97, 2, 1);
+                x.doc.fill(0);
+                x.doc[cut..].fill(1);
+                x.round_inputs();
+                check_poison(&x, cut, |z| Ok(tiled(z, None))).unwrap();
+            }
         }
 
         #[test]
@@ -3402,6 +3467,26 @@ mod tests {
             adjoint = next;
         }
         result
+    }
+
+    #[test]
+    fn cuda_scan_vector_ranges() {
+        for begin in 0..=32 {
+            for end in begin..=32 {
+                let mut writes = [[0u8; 64]; 32];
+                for tid in 0..256 {
+                    let d = (tid % 16) * 4;
+                    for i in (begin + tid / 16..end).step_by(16) {
+                        for cell in &mut writes[i][d..d + 4] {
+                            *cell += 1;
+                        }
+                    }
+                }
+                for (i, row) in writes.iter().enumerate() {
+                    assert_eq!(*row, [u8::from((begin..end).contains(&i)); 64]);
+                }
+            }
+        }
     }
 
     #[test]

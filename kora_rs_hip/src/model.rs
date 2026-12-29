@@ -3834,7 +3834,7 @@ KERNEL void pointer_extra(CD p,CG g,CW*partials,float*dc,float*ds,int m){
     const int start=(group/groups)*p.t,end=min(start+p.t,m);
     const int first=start+8*(group%groups),last=min(first+7,end-1);
     const int wave_id=__builtin_amdgcn_readfirstlane(TX/32),row=first+wave_id,i=min(row,last);
-    const int doc_lo=p.doc[first],doc_i=p.doc[i],x_i=p.x[i],target=p.y[i];
+    const int min_q_doc=p.doc[first],doc_i=p.doc[i],x_i=p.x[i],target=p.y[i];
     const int prev=max(i-1,start),next=min(i+1,end-1);
     const int prev_x=p.x[prev],next_x=p.x[next];
     const bool has_next=next!=i&&p.doc[next]==doc_i&&next_x!=p.bos;
@@ -3852,12 +3852,19 @@ KERNEL void pointer_extra(CD p,CG g,CW*partials,float*dc,float*ds,int m){
     }
     const bool active=row<=last&&x_i!=p.bos&&i>start&&a.count!=0.f;
     float sc=0,b1=0,b2=0,credit=0,rec=0,self=0;
-    // Tail waves stay in both barriers. Document IDs are monotone per sequence.
-    for(int hi=__syncthreads_or(active)?last:start;hi>start;hi-=32){
-        if(hi<first&&p.doc[hi]<doc_lo)break;
+    // One writer per wave avoids an LDS atomic for the block vote.
+    __shared__ int live[8];
+    if(!l)live[wave_id]=active;
+    __syncthreads();
+    int any_live=0;
+    #pragma unroll
+    for(int j=0;j<8;j++)any_live|=live[j];
+    for(int hi=any_live?last:start;hi>start;hi-=32){
         int lo=hi-31;
         tile.stage(p,keys,h,lo,start,end);
         __syncthreads();
+        // As in scan_keys, lo-2 is the last lagged key of the next tile.
+        const bool done=tile.doc[1]<min_q_doc;
         int s=lo+l,j=l+3;
         int tile_wave=wave_id;
 #ifndef __CUDACC__
@@ -3914,6 +3921,7 @@ KERNEL void pointer_extra(CD p,CG g,CW*partials,float*dc,float*ds,int m){
             if(i==s)self+=adj;
         }
         __syncthreads();
+        if(done)break;
     }
     if(row>last)return;
     sc=wave(sc);b1=wave(b1);b2=wave(b2);

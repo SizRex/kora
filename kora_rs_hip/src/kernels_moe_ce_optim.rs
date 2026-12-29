@@ -178,13 +178,21 @@ K combine_bwd(Routes r,const BF *y,const float *g,BF *dy,float *dp,float *dl,int
 }
 // One tile per grid row. The launch chooses aligned 16-byte transfers
 // whenever the stride and both base pointers permit them.
-K select_w(const int *owner,const BF *bank,BF *out,int rc,int pack){
-    int t=blockIdx.y,c=idx()*pack;
-    if(c>=rc)return;
-    const BF *src=bank+owner[t]*rc+c;
-    BF *dst=out+t*rc+c;
-    if(pack==8)*(uint4*)dst=*(const uint4*)src;
-    else *dst=*src;
+K select_w(const int *owner,const BF *__restrict__ bank,BF *__restrict__ out,int rc,int pack){
+    int t=blockIdx.y;
+    const BF *src=bank+owner[t]*rc;
+    BF *dst=out+t*rc;
+    if(pack==8){
+        // Two coalesced stripes per block. Issue both reads before either store.
+        int stride=blockDim.x,j=2*blockIdx.x*stride+tid(),n=rc/8;
+        const uint4 *in4=(const uint4*)src;
+        uint4 *out4=(uint4*)dst;
+        if(j+stride<n){
+            uint4 a=in4[j],b=in4[j+stride];
+            out4[j]=a;
+            out4[j+stride]=b;
+        }else if(j<n)out4[j]=in4[j];
+    }else if(idx()<rc)dst[idx()]=src[idx()];
 }
 K reduce_dw(const int *owner,const float *tiles_grad,float *bank,int tiles,int rc,int accum,int pack){
     int h=blockIdx.y,c=idx()*pack;
@@ -528,12 +536,14 @@ template<Pass P> D void scan_keys(const Copy& p,const CopyGrad& g){
 #endif
     float mx=empty,den=0,count=0,ctx=0,mass=0,rs=0,hits=0,ties=0,sum=0,tied=0;
     // Inactive waves still stage the tile and participate in both barriers.
-    int first_doc=p.doc[b.first];
+    const int min_q_doc=p.doc[b.first];
     for(int hi=any256(active)?b.last:b.base;hi>b.base;hi-=BK){
-        if(hi<b.first && p.doc[hi]!=first_doc)break;
         int lo=hi-BK+1;
         tile.stage(p,b,lo);
         __syncthreads();
+        // The next tile ends at source lo-1, whose lagged key is lo-2.
+        // Even a BOS at lo-1 cannot match. Read the shared halo before reuse.
+        const bool done=tile.doc[1]<min_q_doc;
         if(active){
             int s=lo+l,r=l+1,dist=i-s;
             SourceRow k=tile.get(p,r);
@@ -596,6 +606,7 @@ template<Pass P> D void scan_keys(const Copy& p,const CopyGrad& g){
             }
         }
         __syncthreads();
+        if(done)break;
     }
     if(b.row>b.last)return;
     if constexpr(P==First){
@@ -678,11 +689,12 @@ K copy_kv(Copy p,CopyGrad g){
     bool active=s<=b.last && k.x!=p.missing && k.x!=p.bos && k.prev!=p.missing;
     bool has_next=s+1<b.end && kn.doc==k.doc && kn.x!=p.bos && kn.x!=p.missing;
     float dk=0,dv=0;
-    int last_doc=p.doc[b.last];
+    const int max_k_doc=p.doc[b.last];
     for(int lo=any256(active)?b.first:b.end;lo<b.end;lo+=BK){
-        if(lo>b.last && p.doc[lo]!=last_doc)break;
         tile.stage(p,b,lo);
         __syncthreads();
+        // The successor halo is the first query of the next tile.
+        const bool done=tile.meta[BK+1].q.doc>max_k_doc;
         if(active){
             int i=lo+l,r=l+1,dist=i-s;
             const QueryRow& q=tile.meta[r].q;
@@ -710,6 +722,7 @@ K copy_kv(Copy p,CopyGrad g){
             dv=accumulate<false>(dv,weight,tile.dc+1);
         }
         __syncthreads();
+        if(done)break;
     }
     if(s>b.last)return;
     // Source zero owns the otherwise unused last key in each batch.
@@ -1544,6 +1557,14 @@ fn packed_grid<T>(src: *const T, dst: *mut T, rc: i32, rows: i32) -> ([u32; 3], 
     )
 }
 
+fn select_grid(src: *const u16, dst: *mut u16, rc: i32, tiles: i32) -> ([u32; 3], i32) {
+    let (mut grid, pack) = packed_grid(src, dst, rc, tiles);
+    if pack == 8 {
+        grid[0] = grid[0].div_ceil(2);
+    }
+    (grid, pack)
+}
+
 const COPY_WAVES: u32 = 8;
 const COPY_THREADS: u32 = 32 * COPY_WAVES;
 fn copy_blocks(m: i32, t: i32) -> u32 {
@@ -1673,7 +1694,7 @@ impl MoeCeOptimKernels {
         tiles: i32,
         rc: i32,
     ) -> Launch {
-        let (grid, pack) = packed_grid(bank, out, rc, tiles);
+        let (grid, pack) = select_grid(bank, out, rc, tiles);
         unsafe {
             self.select_w.launch(
                 grid,
@@ -3608,6 +3629,136 @@ mod tests {
         assert_eq!(packed_grid(src, dst, 129, 1), ([2, 1, 1], 1));
         assert_eq!(packed_grid(src.wrapping_add(1), dst, 256, 1).1, 1);
         assert_eq!(packed_grid(src, dst.wrapping_add(1), 256, 1).1, 1);
+    }
+
+    #[test]
+    fn select_weight_stripes_cover_each_bf16_once() {
+        let src = std::ptr::without_provenance::<u16>(16);
+        let dst = std::ptr::without_provenance_mut::<u16>(32);
+        for rc in [1, 8, 129, 1016, 1024, 1032, 2040, 2048, 2056, 512 * 640] {
+            for (a, b) in [
+                (src, dst),
+                (src.wrapping_add(1), dst),
+                (src, dst.wrapping_add(1)),
+            ] {
+                let ([blocks, rows, z], pack) = select_grid(a, b, rc, 79);
+                let vector = a == src && b == dst && rc % 8 == 0;
+                assert_eq!((rows, z, pack), (79, 1, if vector { 8 } else { 1 }));
+                let stripes = if vector { 2 } else { 1 };
+                let mut visits = vec![0u8; rc as usize];
+                for block in 0..blocks as i32 {
+                    for lane in 0..128 {
+                        for stripe in 0..stripes {
+                            let j = (block * stripes + stripe) * 128 + lane;
+                            if j < rc / pack {
+                                for c in j * pack..(j + 1) * pack {
+                                    visits[c as usize] += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                assert!(visits.iter().all(|&n| n == 1));
+            }
+        }
+    }
+
+    #[test]
+    fn copy_doc_halos_preserve_order_and_mask_nonfinite_neighbors() {
+        // All five query-owned passes share the same descending source order.
+        // The transposed pass owns sources and visits queries in ascending order.
+        for (t, bos) in [
+            (1, vec![0]),
+            (4096, vec![0]),
+            (4096, vec![0, 1013, 2026, 3039]),
+            (4096, (0..4096).step_by(256).collect()),
+            (139, vec![0, 31, 32, 63, 64, 65, 98, 137, 138]),
+            (171, vec![7, 8, 39, 72, 103, 104, 136, 169]),
+        ] {
+            let doc: Vec<_> = (0..t).map(|i| bos.partition_point(|&b| b <= i)).collect();
+            let is_bos = |i| bos.binary_search(&i).is_ok();
+            let source = |s: usize| s > 0 && doc[s - 1] == doc[s] && !is_bos(s);
+            for kv in [false, true] {
+                let mut skipped = 0;
+                for first in (0..t).step_by(COPY_WAVES as usize) {
+                    let last = (first + COPY_WAVES as usize - 1).min(t - 1);
+                    let tiles = if kv { t - first } else { last }.div_ceil(32);
+                    let mut keep = tiles;
+                    for tile in 1..tiles {
+                        // The read comes from the previous tile's staged halo.
+                        let done = if kv {
+                            doc[first + 32 * tile] > doc[last]
+                        } else {
+                            doc[last - 32 * tile - 1] < doc[first]
+                        };
+                        if done {
+                            keep = tile;
+                            break;
+                        }
+                    }
+                    skipped += tiles - keep;
+                    for row in first..=last {
+                        // Poison only foreign documents, including in mixed tiles.
+                        let value = |i: usize| {
+                            if doc[i] == doc[row] {
+                                ((i * 17 % 97) as f32 - 48.) / 31.
+                            } else {
+                                [f32::NAN, f32::INFINITY, f32::NEG_INFINITY][i % 3]
+                            }
+                        };
+                        let scan = |n: usize| {
+                            let mut pairs = Vec::new();
+                            // One channel of online softmax or the transposed
+                            // weighted sum. Stage even the masked NaN/Inf rows.
+                            let mut peak = if kv { 0.0 } else { f32::NEG_INFINITY };
+                            let (mut den, mut sum) = (0.0f32, 0.0f32);
+                            for tile in 0..n {
+                                let mut scores = [f32::NEG_INFINITY; 32];
+                                let mut values = [0.0f32; 32];
+                                let mut top = peak;
+                                for j in 0..32 {
+                                    let offset = tile * 32 + j;
+                                    let (q, s) = if kv {
+                                        (first + offset, row)
+                                    } else {
+                                        (row, last.saturating_sub(offset))
+                                    };
+                                    if q >= t {
+                                        break;
+                                    }
+                                    values[j] = value(if kv { q } else { s });
+                                    if s <= q && doc[s] == doc[q] && !is_bos(q) && source(s) {
+                                        pairs.push((q, s));
+                                        scores[j] = value(q) * value(s - 1);
+                                        top = top.max(scores[j]);
+                                    }
+                                }
+                                if !top.is_finite() {
+                                    continue;
+                                }
+                                if !kv {
+                                    let old = (peak - top).exp();
+                                    sum *= old;
+                                    den *= old;
+                                    peak = top;
+                                }
+                                for (score, v) in scores.into_iter().zip(values) {
+                                    let w = (score - peak).exp();
+                                    if w != 0.0 {
+                                        sum += w * v;
+                                        den += w;
+                                    }
+                                }
+                            }
+                            assert!(sum.is_finite() && den.is_finite());
+                            (pairs, sum.to_bits(), den.to_bits(), peak.to_bits())
+                        };
+                        assert_eq!(scan(keep), scan(tiles), "t={t} kv={kv} row={row}");
+                    }
+                }
+                assert_eq!(skipped > 0, bos.len() > 1);
+            }
+        }
     }
 
     #[test]
