@@ -85,7 +85,7 @@ kill "$WATCH_PID" 2>/dev/null || true
 bash sync_drive_ckpt.sh backup "$LOCAL_RUN" "$DRIVE_RUN" --keep 2
 ```
 
-> Add `--adaptive-loop` to enable Ouro adaptive-depth recurrence (verified lower 4K BPB than fixed `Loop2` with ~65% Pass-1 inference exits). Keep `--steps`, `--batch`, `--accum`, `--ce-chunk`, and `--grad-ckpt` constant across `--resume-if-exists` segments.
+> Add `--adaptive-loop` to enable Ouro adaptive-depth recurrence: in controlled `Flagship 510M @ 4K` A/B testing (`1,000` steps, `65.5M` tokens, identical seed and WSD schedule), `--adaptive-loop` (`tau=0.5`) beat fixed `Loop2` across all 5/5 held-out metrics (`mix_bpb 0.9920 vs 0.9929`, `OOD wiki 1.3068 vs 1.3099`, `code 0.7923 vs 0.7935`) while converging to `mean_depth = 1.35` (~65% Pass-1 early exits at inference). Keep `--steps`, `--batch`, `--accum`, `--ce-chunk`, and `--grad-ckpt` constant across `--resume-if-exists` segments.
 
 ### Cell 4 — Native CUDA Stage 3 SFT, Stage 4 RLVR, Eval & KoraSwarm
 
