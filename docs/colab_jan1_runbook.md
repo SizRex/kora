@@ -85,7 +85,7 @@ kill "$WATCH_PID" 2>/dev/null || true
 bash sync_drive_ckpt.sh backup "$LOCAL_RUN" "$DRIVE_RUN" --keep 2
 ```
 
-> Add `--adaptive-loop` to enable Ouro adaptive-depth recurrence: in controlled `Flagship 510M @ 4K` A/B testing (`1,000` steps, `65.5M` tokens, identical seed and WSD schedule), `--adaptive-loop` (`tau=0.5`) beat fixed `Loop2` across all 5/5 held-out metrics (`mix_bpb 0.9920 vs 0.9929`, `OOD wiki 1.3068 vs 1.3099`, `code 0.7923 vs 0.7935`) while converging to `mean_depth = 1.35` (~65% Pass-1 early exits at inference). Keep `--steps`, `--batch`, `--accum`, `--ce-chunk`, and `--grad-ckpt` constant across `--resume-if-exists` segments.
+> Add `--adaptive-loop` to enable Ouro adaptive-depth recurrence: in a full `235.93M`-token (`3,600`-step WSD) + `500`-step Stage 3 SFT `Flagship 510M @ 4K` A/B test (identical seed and schedule), `--adaptive-loop` (`tau=0.5`, `mean_depth = 1.34`, ~66% Pass-1 early exits) beat fixed `Loop2` on OOD Wiki at all 15/15 checkpoints (`1.1636 vs 1.1674`), won independent `Burn eval-4domain` (`mix 0.8457 vs 0.8472`, `prod 0.7927 vs 0.7936`, `wiki 1.1815 vs 1.1848`), and won all 6/6 held-out Stage 3 SFT `val_ksft` evaluations (`1.8169 → 1.5418` vs `1.8240 → 1.5426`). At inference, `--adaptive-exit-threshold 0.50` gives `1.35×` faster decoding, while `>= 0.75` preserves full Pass-2 precision for structured JSON tool-calling and reasoning. Keep `--steps`, `--batch`, `--accum`, `--ce-chunk`, and `--grad-ckpt` constant across `--resume-if-exists` segments.
 
 ### Cell 4 — Native CUDA Stage 3 SFT, Stage 4 RLVR, Eval & KoraSwarm
 
