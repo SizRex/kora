@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1040" height="826" viewBox="0 0 1040 826" role="img" aria-labelledby="v4bench-t v4bench-d">
 <title id="v4bench-t">Kora v4.0 → v5.0 &amp; Pure-Rust GPU Benchmarks</title>
-<desc id="v4bench-d">Minimalist monograph four-panel benchmark chart for Kora v4.0 through v5.0 Iso-Param Lean-A across pure-Rust Burn/CubeCL Vulkan and native ROCm/HIP (kora-rs-hip) on RX 7900 XTX. Shows two-seed 1 GiB unique replication across seeds 4829 and 9059 (1.2572 vs 1.2595 v4.0 and 1.2637 v3.0 Mix BPB, -0.00656 delta, -0.01519 OOD Wikipedia, 82.5 percent smaller 4K KV cache via 3:1 Kimi KDA plus two Shared Global KV banks), the 6.72x Vulkan optimization ladder, and 1.80x to 2.00x native Rust ROCm/HIP speedups (80.6K Arena 25M, 41.5K Kora-150M 4K, 18.2K Flagship 510M 4K) alongside H100 and B200 Pass 5c.</desc>
+<desc id="v4bench-d">Minimalist monograph four-panel benchmark chart for Kora v4.0 through v5.0 Iso-Param Lean-A across pure-Rust Burn/CubeCL Vulkan and native ROCm/HIP (kora-rs-hip) on RX 7900 XTX. Shows two-seed 1 GiB unique replication across seeds 4829 and 9059 (1.2572 vs 1.2595 v4.0 and 1.2637 v3.0 Mix BPB, -0.00656 delta, -0.01519 OOD Wikipedia, 82.5 percent smaller 4K KV cache via 3:1 Kimi KDA plus two Shared Global KV banks), the 6.72x Vulkan optimization ladder, and 1.80x to 2.02x native Rust ROCm/HIP speedups (80.6K Arena 25M, 44.2K Kora-150M 4K, 18.2K Flagship 510M 4K), 500M Kora-150M Ouro reaching 0.8314 Mix and 0.6183 Code BPB, and H100 and B200 Pass 5c.</desc>
 <defs>
 <style>text{font-family:-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.m{font-family:'JetBrains Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;font-variant-numeric:tabular-nums}.n{font-variant-numeric:tabular-nums}</style>
 </defs>
@@ -31,10 +31,10 @@
 <text x="536" y="169" font-size="11" fill="#424A53" class="n">1.80× vs Vulkan (44.8K)</text>
 <text x="536" y="185" font-size="11" fill="#4e5e70" class="n">97.6K synthetic Vulkan peak</text>
 <line x1="766" y1="116" x2="766" y2="186" stroke="#E6EAEF" stroke-width="1"/>
-<text x="782" y="133" font-size="20" fill="#0c7450" font-weight="700" class="m">41.5K tok/s</text>
+<text x="782" y="133" font-size="20" fill="#0c7450" font-weight="700" class="m">44.2K tok/s</text>
 <text x="782" y="152" font-size="11.5" fill="#1F2328" font-weight="600">Kora-150M 4K HIP</text>
-<text x="782" y="169" font-size="11" fill="#424A53" class="n">1.90× vs Vulkan (21.9K) · 9.3 GiB</text>
-<text x="782" y="185" font-size="11" fill="#4e5e70" class="n">510M 4K HIP: 18.2K (2.00×)</text>
+<text x="782" y="169" font-size="11" fill="#424A53" class="n">2.02× vs Vulkan (21.9K) · 45.1K peak</text>
+<text x="782" y="185" font-size="11" fill="#4e5e70" class="n">510M 4K HIP: 18.2K (16.5K ckpt)</text>
 <rect x="28" y="216" width="484" height="286" rx="12" fill="#F6F8FA" stroke="#D0D7DE" stroke-width="1"/>
 <text x="46" y="243" font-size="14" fill="#1F2328" font-weight="600">Two-Seed 1 GiB Replication</text>
 <text x="494" y="242" font-size="11" fill="#4e5e70" font-weight="500" text-anchor="end" class="m">Lower BPB is better</text>
@@ -154,7 +154,7 @@
 <line x1="544" y1="558" x2="996" y2="558" stroke="#E6EAEF" stroke-width="1"/>
 <text x="546" y="580" font-size="12" fill="#1F2328" font-weight="600">RX 7900 XTX · Pure-Rust HIP vs Vulkan</text>
 <rect x="875.7" y="565" width="120.3" height="22" rx="11" fill="#EFF7F3"/>
-<text x="935.85" y="579.8" font-size="11" fill="#0c7450" font-weight="600" text-anchor="middle" class="m">2.00× vs Vulkan</text>
+<text x="935.85" y="579.8" font-size="11" fill="#0c7450" font-weight="600" text-anchor="middle" class="m">2.02× vs Vulkan</text>
 <rect x="538" y="594" width="464" height="20" rx="5" fill="#EFF7F3" stroke="#1A754E" stroke-width="0.9" stroke-opacity="0.5"/>
 <text x="546" y="608" font-size="11" fill="#0c7450" font-weight="700">Arena 25M (1K)</text>
 <rect x="678" y="600" width="142" height="8" rx="4" fill="#E6EAEF"/>
@@ -162,8 +162,8 @@
 <text x="994" y="608" font-size="11" fill="#0c7450" font-weight="700" text-anchor="end" class="m">80.6K HIP · 44.8K Vk</text>
 <text x="546" y="630" font-size="11" fill="#424A53">Kora-150M (4K)</text>
 <rect x="678" y="622" width="142" height="8" rx="4" fill="#E6EAEF"/>
-<rect x="678" y="622" width="69.33" height="8" rx="4" fill="#1A754E"/>
-<text x="994" y="630" font-size="11" fill="#424A53" text-anchor="end" class="m">41.5K HIP · 21.9K Vk</text>
+<rect x="678" y="622" width="73.84" height="8" rx="4" fill="#1A754E"/>
+<text x="994" y="630" font-size="11" fill="#424A53" text-anchor="end" class="m">44.2K HIP · 21.9K Vk</text>
 <text x="546" y="652" font-size="11" fill="#424A53">Flagship 510M (4K)</text>
 <rect x="678" y="644" width="142" height="8" rx="4" fill="#E6EAEF"/>
 <rect x="678" y="644" width="30.4" height="8" rx="4" fill="#2563A8"/>
@@ -180,6 +180,6 @@
 <rect x="678" y="735.5" width="142" height="9" rx="4" fill="#E6EAEF"/>
 <rect x="678" y="735.5" width="136.49" height="9" rx="4" fill="#1A754E"/>
 <text x="994" y="744" font-size="11" fill="#0c7450" font-weight="700" text-anchor="end" class="m">326.8K · 108.0 GiB</text>
-<text x="546" y="773" font-size="11" fill="#4e5e70" class="m">Kora-150M 65.5M tok: 1.0104 Mix · 0.7981 Code · 1.3500 Wiki</text>
-<text x="28" y="808" font-size="11" fill="#4e5e70">Verified: 351/351 Burn + 82/82 HIP CPU tests · 0 atomics · SHA-256 bit-exact --resume · 0 overflows</text>
+<text x="546" y="773" font-size="11" fill="#4e5e70" class="m">150M 500M: 0.8314 Mix · 0.6183 Code · 1.1484 Wiki</text>
+<text x="28" y="808" font-size="11" fill="#4e5e70">Verified: 385/385 Burn + 144/144 HIP CPU tests · 5/5 Stages live · 0 atomics · SHA-256 bit-exact --resume</text>
 </svg>

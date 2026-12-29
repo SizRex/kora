@@ -735,8 +735,9 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
         "two-seed 1 GiB unique replication across seeds 4829 and 9059 (1.2572 vs 1.2595 v4.0 and "
         "1.2637 v3.0 Mix BPB, -0.00656 delta, -0.01519 OOD Wikipedia, 82.5 percent smaller 4K KV "
         "cache via 3:1 Kimi KDA plus two Shared Global KV banks), the 6.72x Vulkan optimization ladder, "
-        "and 1.80x to 2.00x native Rust ROCm/HIP speedups (80.6K Arena 25M, 41.5K Kora-150M 4K, "
-        "18.2K Flagship 510M 4K) alongside H100 and B200 Pass 5c."
+        "and 1.80x to 2.02x native Rust ROCm/HIP speedups (80.6K Arena 25M, 44.2K Kora-150M 4K, "
+        "18.2K Flagship 510M 4K), 500M Kora-150M Ouro reaching 0.8314 Mix and 0.6183 Code BPB, "
+        "and H100 and B200 Pass 5c."
     )
 
     s = _ChartSvg("v4bench", W, H, theme, rd, title, desc)
@@ -786,9 +787,9 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
                 "accent": green,
             },
             {
-                "value": "41.5K tok/s",
+                "value": "44.2K tok/s",
                 "label": "Kora-150M 4K HIP",
-                "subs": ("1.90\u00d7 vs Vulkan (21.9K) \u00b7 9.3 GiB", "510M 4K HIP: 18.2K (2.00\u00d7)"),
+                "subs": ("2.02\u00d7 vs Vulkan (21.9K) \u00b7 45.1K peak", "510M 4K HIP: 18.2K (16.5K ckpt)"),
                 "accent": green,
                 "val_size": 20.0,
             },
@@ -954,12 +955,12 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
 
     # Upper sub-block: Local RX 7900 XTX Native Rust HIP vs Vulkan
     s.text(pd_x + 18, pd_y + 62, "RX 7900 XTX \u00b7 Pure-Rust HIP vs Vulkan", 12.0, c["ink"], weight=600)
-    s.pill(pd_x + pd_w - 16, pd_y + 58, "2.00\u00d7 vs Vulkan", c["green_fill"], green, size=11.0)
+    s.pill(pd_x + pd_w - 16, pd_y + 58, "2.02\u00d7 vs Vulkan", c["green_fill"], green, size=11.0)
 
     fbx, fbw = pd_x + 150, 142
     loc_rows = (
         ("Arena 25M (1K)", 80.6, "80.6K HIP \u00b7 44.8K Vk", green, True),
-        ("Kora-150M (4K)", 41.5, "41.5K HIP \u00b7 21.9K Vk", green, False),
+        ("Kora-150M (4K)", 44.2, "44.2K HIP \u00b7 21.9K Vk", green, False),
         ("Flagship 510M (4K)", 18.2, "18.2K HIP \u00b7 9.1K Vk", blue, False),
     )
     for i, (flbl, ftok, ftxt, col, is_top) in enumerate(loc_rows):
@@ -992,7 +993,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.text(
         pd_x + 18,
         pd_y + 255,
-        "Kora-150M 65.5M tok: 1.0104 Mix \u00b7 0.7981 Code \u00b7 1.3500 Wiki",
+        "150M 500M: 0.8314 Mix \u00b7 0.6183 Code \u00b7 1.1484 Wiki",
         11.0,
         c["ink3"],
         mono=True,
@@ -1002,7 +1003,7 @@ def build_v40_burn_benchmarks(theme: str, rd=None) -> str:
     s.text(
         28,
         H - 18,
-        "Verified: 351/351 Burn + 82/82 HIP CPU tests \u00b7 0 atomics \u00b7 SHA-256 bit-exact --resume \u00b7 0 overflows",
+        "Verified: 385/385 Burn + 144/144 HIP CPU tests \u00b7 5/5 Stages live \u00b7 0 atomics \u00b7 SHA-256 bit-exact --resume",
         11.0,
         c["ink3"],
     )

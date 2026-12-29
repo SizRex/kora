@@ -11,7 +11,7 @@ Kora v2 through v5.0 are research models. They combine multi-timescale memory wi
 - **Released weights.** Choose Base, Instruct or RLVR. The last uses verifiable rewards and solved 25 of 164 HumanEval tasks.
 - **Sparse models.** At 60.31M active parameters, Kora v2 used 10.01% fewer bits per byte than the dense Transformer on the same validation mix.
 - **Latest experiment.** **Kora v5.0 Lean-A** reached **1.25716 Mix BPB** and **1.63038 OOD Wiki BPB** across two seeds (`−0.00656` Mix / `−0.01519` OOD Wiki vs v3.0, `−0.00237` Mix vs v4.0), cutting 4K live KV cache by **82.5%** (`8.41 MiB` vs `48.00 MiB`) while running `+12.5%` faster than v4.5 Full (`44.8K tok/s`).
-- **Flagship & mid-tier training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in Pass 5c hardware tests. On a single local RX 7900 XTX, the zero-dependency pure-Rust ROCm/HIP engine ([`kora-rs-hip`](kora_rs_hip/README.md)) reaches **80.6K tok/s** on Arena 25M (`1.80×` Vulkan), **41.5K tok/s** on **Kora-150M** @ 4K (`143.8M` stored / `52.0M` active, `9.3 GiB`, `1.90×` Vulkan), and **18.2K tok/s** on Flagship 510M @ 4K (`20.65 GiB`, `2.00×` Vulkan) — hitting **1.0104 Mix BPB** (`0.7981` Code, `1.3500` OOD Wiki) in a 29-minute 65.5M-token Kora-150M mini-pretrain. Full multi-billion-token pretraining remains pending for v2–v5.0.
+- **Flagship & mid-tier training.** The 510M model averaged 190.5K tokens/s on H100 and 326.8K on B200 in Pass 5c hardware tests. On a single local RX 7900 XTX, the zero-dependency pure-Rust AMD HIP + NVIDIA CUDA engine ([`kora-rs-hip`](kora_rs_hip/README.md)) reaches **80.6K tok/s** on Arena 25M (`1.80×` Vulkan), **44.2K tok/s** (`45.1K` peak) on **Kora-150M** @ 4K (`143.8M` stored / `52.0M` active, `2.02×` Vulkan), and **18.2K tok/s** (`16.5K` with `--grad-ckpt` in `12.37 GiB`) on Flagship 510M @ 4K (`2.00×` Vulkan). Live 4K RX 7900 XTX runs verified all five pipeline stages end-to-end: **Kora-150M v5.0 Ouro** reached **0.8314 Mix BPB** (**0.6183 Code**, **1.1484 OOD Wiki**) at `500M` tokens, dropped `val_ksft` `1.7785 → 1.4147` in 1-epoch SFT (solving **20% [2/10]** held-out Python `acecode` sandbox tasks greedy pass@1), and completed live Stage 4 Dr.GRPO RLVR (`0` MoE route flips); **Flagship 510M v5.0 Ouro** beat fixed `Loop2` across 15/15 OOD Wiki checkpoints (`1.1636` vs `1.1674`) and 6/6 SFT checkpoints at `235.9M` tokens (`0.7927` Burn production BPB). Full multi-billion-token pretraining remains pending for v2–v5.0.
 
 | Version roadmap | What it is | Evidence available |
 |---|---|---|
@@ -19,7 +19,7 @@ Kora v2 through v5.0 are research models. They combine multi-timescale memory wi
 | **Kora v2–v3.0 · Sparse MoE** | Expert routing and Tri-Memory | Controlled experiments on smaller models |
 | **510M-A160M · Flagship** | 510M stored parameters, 160M active per token (32K vocab) | H100/B200 training & post-training tests, local 4K Vulkan gate |
 | **Kora v4.0 · Hybrid-Loop** | 3:1 Gated DeltaNet + 2× recurrent core (12 stored → 18 eff. L) | Two-seed 1 GiB RX 7900 XTX runs (`1.25953` Mix BPB) |
-| **Kora v4.5 / v5.0 · Lean-A** | Channel-wise KDA + 2 Shared Global KV banks + zero-centered RMSNorm + iso-param FFN (no SemBank/E2) + opt-in Ouro early-exit + `Kora-150M` (`143.4M/51.6M`) | Two-seed 1 GiB RX 7900 XTX runs (`1.25716` Mix BPB, `1.63038` OOD Wiki, `−82.5%` 4K KV) |
+| **Kora v4.5 / v5.0 · Lean-A** | Channel-wise KDA + 2 Shared Global KV banks + zero-centered RMSNorm + iso-param FFN (no SemBank/E2) + Ouro adaptive early-exit + `Kora-150M` (`143.8M/52.0M`) | Two-seed 1 GiB (`1.25716` Mix, `−82.5%` 4K KV), `500M` Kora-150M (`0.8314` Mix, `20%` Python sandbox), `236M` 510M Ouro A/B, live Stages 1–5 |
 
 ## Kora vs a Standard Transformer
 
@@ -100,7 +100,15 @@ In the [600-step probe](benchmarks/kora_rs_burn_v50_report/comparison.md), **v5.
 | v4.5 Full (18L KDA + Shared KV + ZC) | 13.75M | 1.25778 | 1.63912 | **8.41 MiB** |
 | **v5.0 Iso-Param Lean-A (18L, no SemBank/E2)** | **13.69M** | **1.25716** | **1.63038** | **8.41 MiB (−82.5%)** |
 
-On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). The zero-dependency native ROCm/HIP Rust engine ([`kora-rs-hip`](kora_rs_hip/README.md)) pushes real v5.0 Lean-A training **1.80×–2.00×** faster on the same RX 7900 XTX: **80.6K tok/s** on Arena 25M (`4.69 GiB`), **41.5K tok/s** on **Kora-150M** @ 4K (`9.32 GiB`, reaching **1.0104 Mix BPB**, **0.7981 Code**, and **1.3500 OOD Wiki** in a 29-minute 65.5M-token mini-pretrain, verified cross-engine in `kora-rs-burn`), and **18.2K tok/s** on **Flagship 510M** @ 4K without gradient checkpointing (`20.65 GiB`).
+On the 25M v3.0 model with real 1 GiB data, [Vulkan](kora_rs_burn/README.md) averaged **71.4K tokens/s**, 43% above PyTorch ROCm with HIP graphs (49.8K). The zero-dependency native AMD HIP / NVIDIA CUDA Rust engine ([`kora-rs-hip`](kora_rs_hip/README.md)) pushes real v5.0 Lean-A training **1.80×–2.02×** faster on the same RX 7900 XTX: **80.6K tok/s** on Arena 25M (`4.42 GiB`), **44.2K tok/s** (`45.1K` peak, `B4×A4`, `14.92 GiB`; `42.5K` at `B2×A8`, `8.80 GiB`) on **Kora-150M** @ 4K, and **18.2K tok/s** (`20.65 GiB` no ckpt) / **16.5K tok/s** (`12.37 GiB` with `--grad-ckpt`) on **Flagship 510M** @ 4K.
+
+| Live RX 7900 XTX 4K runs (`corpus_v2_32k`) | Active / Stored | Tokens | `val_510m` Mix / Code / Wiki ↓ | Burn `eval-4domain` Mix / Prod ↓ | Stage 3 SFT `val_ksft` ↓ |
+|---|---:|---:|---|---|---|
+| Flagship 510M Fixed `Loop2` | 159.9M / 510.2M | 235.9M | `0.8406` / `0.6304` / `1.1674` | `0.8472` / `0.7936` | `1.8240 → 1.5426` *(500 st)* |
+| **Flagship 510M Ouro Adaptive** | 159.9M / 510.2M | 235.9M | **`0.8407` / `0.6305` / `1.1636`** *(15/15 Wiki)* | **`0.8457` / `0.7927`** | **`1.8169 → 1.4171`** *(1 ep)* |
+| **Kora-150M Ouro Adaptive** | **52.0M / 143.8M** | **500.0M** | **`0.8314` / `0.6183` / `1.1484`** | **`0.8335` / `0.7796`** | **`1.7785 → 1.4147`** *(1 ep)* |
+
+All five v5.0 stages were verified live cross-engine between `kora-rs-hip` and `kora-rs-burn` (`385/385` Burn + `144/144` HIP CPU tests, `16/16` Vulkan CubeCL families including fused `KdaStepCube` `1.27e-7` and active-only `m=1` MoE): Stage 2 `KoraFlash` (`draft_loss 11.69 → 7.10`), Stage 3 native `KSFT0001` SFT (`113,159` dialogues, `0` overfitting; `Kora-150M 500M` solved **2/10 [20%]** held-out Python `acecode` sandbox tasks greedy pass@1), Stage 4 `Dr.GRPO RLVR` (`8/8` active updates on `Kora-150M 500M SFT` with `0` MoE route flips, `max_logp_err <= 2.0e-5`, and `0.8592 → 0.8593` zero forgetting), and Stage 5 `KoraSwarm` + `eval-bench`. See [`docs/colab_jan1_runbook.md`](docs/colab_jan1_runbook.md) for the Colab Ultra H100/B200 scale-up runbook.
 
 <details><summary>Seed counts, cache accounting and Vulkan speed tests</summary>
 

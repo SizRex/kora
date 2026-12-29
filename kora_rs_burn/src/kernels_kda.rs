@@ -1557,7 +1557,88 @@ fn kda_predict_sweep(
     }
 }
 
+// Each group uses two cubes, one per 32-row half of the value axis.
+// A 32-lane row owns two columns per lane and keeps the update in registers
+// for all query heads, so state is read once and written once.
+#[cube(launch_unchecked)]
+fn kda_recurrent_step_kernel(
+    state: &Tensor<f32>,
+    q: &Tensor<f32>,
+    k: &Tensor<f32>,
+    v: &Tensor<f32>,
+    alpha: &Tensor<f32>,
+    beta: &Tensor<f32>,
+    out: &mut Tensor<f32>,
+    next: &mut Tensor<f32>,
+    jobs: usize,
+    #[comptime] heads_per_group: usize,
+    #[comptime] planes: bool,
+) {
+    let job = checked_job(jobs);
+    let bg = job / 2usize;
+    let tx = UNIT_POS_X as usize;
+    let ty = UNIT_POS_Y as usize;
+    let tid = ty * 32usize + tx;
+    let kv = bg * 64usize;
+    let qb = kv * heads_per_group;
+    let mut queries = Shared::<[f32]>::new_slice(512usize);
+    let mut red = Shared::<[f32]>::new_slice(256usize);
+    if tid < 64usize {
+        red[tid] = k[kv + tid];
+        red[64usize + tid] = alpha[kv + tid];
+    }
+    #[unroll]
+    for pass in 0usize..2usize {
+        let i = tid + pass * 256usize;
+        if i < heads_per_group * 64usize {
+            queries[i] = q[qb + i];
+        }
+    }
+    sync_cube();
+    let k0 = red[tx];
+    let k1 = red[tx + 32usize];
+    let a0 = red[tx + 64usize];
+    let a1 = red[tx + 96usize];
+    // The portable reduction reuses the key and decay storage (3 KiB total).
+    if comptime![!planes] {
+        sync_cube();
+    }
+    let strength = beta[bg];
+    for step in 0usize..4usize {
+        let r = job % 2usize * 32usize + ty + step * 8usize;
+        let idx = (kv + r) * 64usize + tx;
+        let p0 = state[idx] * a0;
+        let p1 = state[idx + 32usize] * a1;
+        let pred = reduce_wave32(p0 * k0 + p1 * k1, red.as_mut_slice(), ty, tx, planes);
+        let u = (v[kv + r] - pred) * strength;
+        let n0 = p0 + u * k0;
+        let n1 = p1 + u * k1;
+        next[idx] = n0;
+        next[idx + 32usize] = n1;
+        #[unroll]
+        for qh in 0usize..heads_per_group {
+            let col = qh * 64usize + tx;
+            let part = n0 * queries[col] + n1 * queries[col + 32usize];
+            let dot = reduce_wave32(part, red.as_mut_slice(), ty, tx, planes);
+            if tx == 0usize {
+                out[qb + qh * 64usize + r] = dot;
+            }
+        }
+    }
+}
+
 // Burn dispatch, fusion metadata and five-parent checkpoint rule.
+fn kda_recurrent_meta(
+    state: &TensorSpec,
+    q: &TensorSpec,
+    _k: &TensorSpec,
+    _v: &TensorSpec,
+    _alpha: &TensorSpec,
+    _beta: &TensorSpec,
+) -> (TensorSpec, TensorSpec) {
+    (q.clone(), state.clone())
+}
+
 fn kda_fwd_raw_meta(
     q: &TensorSpec,
     k: &TensorSpec,
@@ -1632,6 +1713,16 @@ trait KoraKdaExt: Backend {
 
 #[backend_extension(Cube, Fusion)]
 trait KoraKdaRawExt: Backend {
+    #[fusion(meta = kda_recurrent_meta)]
+    fn kda_recurrent_step(
+        state: FloatTensor<Self>,
+        q: FloatTensor<Self>,
+        k: FloatTensor<Self>,
+        v: FloatTensor<Self>,
+        alpha: FloatTensor<Self>,
+        beta: FloatTensor<Self>,
+    ) -> (FloatTensor<Self>, FloatTensor<Self>);
+
     #[fusion(meta = kda_fwd_raw_meta)]
     fn kda_bshd_fwd_raw(
         q: FloatTensor<Self>,
@@ -1962,6 +2053,53 @@ fn kda_forward(
 }
 
 impl KoraKdaRawExt for CubeBackend {
+    fn kda_recurrent_step(
+        state: CubeTensor,
+        q: CubeTensor,
+        k: CubeTensor,
+        v: CubeTensor,
+        alpha: CubeTensor,
+        beta: CubeTensor,
+    ) -> (CubeTensor, CubeTensor) {
+        let [state, q, k, v, alpha, beta] = [state, q, k, v, alpha, beta].map(into_contiguous);
+        let [b, h, d] = q.meta.shape.dims::<3>();
+        let g = k.meta.shape.dims::<3>()[1];
+        assert!(b > 0 && g > 0 && h >= g && h.is_multiple_of(g) && h / g <= 8);
+        assert_eq!(d, HD);
+        for tensor in [&state, &q, &k, &v, &alpha, &beta] {
+            assert_eq!(tensor.dtype, DType::F32);
+            assert_eq!(tensor.device, q.device);
+        }
+        assert_eq!(state.meta.shape.dims::<4>(), [b, g, HD, HD]);
+        for tensor in [&k, &v, &alpha] {
+            assert_eq!(tensor.meta.shape.dims::<3>(), [b, g, HD]);
+        }
+        assert_eq!(beta.meta.shape.dims::<2>(), [b, g]);
+        // State is the largest binding even at eight queries per group.
+        let bytes = checked_size(&[b, g, HD, HD, 4]);
+        assert!(
+            bytes <= u32::MAX as usize
+                && bytes as u64 <= q.client.properties().memory.max_page_size
+        );
+        let jobs = b * g * 2;
+        let out = alloc_f32(&q, [b, h, HD]);
+        let next = alloc_f32(&q, [b, g, HD, HD]);
+        // SAFETY: all contiguous bindings are checked above. Each half writes
+        // disjoint rows of both fresh outputs, including on the padded grid.
+        unsafe {
+            launch!(
+                q,
+                jobs,
+                kda_recurrent_step_kernel,
+                [state, q, k, v, alpha, beta, out, next],
+                jobs,
+                h / g,
+                supports_plane_reduce32(&q.client)
+            );
+        }
+        (out, next)
+    }
+
     fn kda_bshd_fwd_raw(
         q: CubeTensor,
         k: CubeTensor,
@@ -2165,6 +2303,30 @@ pub fn kda_deltanet_recurrent_step(
     assert_eq!(v.dims(), [b, g, d]);
     assert_eq!(alpha.dims(), [b, g, d]);
     assert_eq!(beta.dims(), [b, g]);
+    let device = q.device();
+    if d == HD
+        && h / g <= 8
+        && !device.is_autodiff()
+        && supports_deltanet_cube(&device)
+        && [
+            state.dtype(),
+            q.dtype(),
+            k.dtype(),
+            v.dtype(),
+            alpha.dtype(),
+            beta.dtype(),
+        ] == [DType::F32; 6]
+    {
+        let (out, next) = <Dispatch as KoraKdaRawExt>::kda_recurrent_step(
+            state.into_dispatch(),
+            q.into_dispatch(),
+            k.into_dispatch(),
+            v.into_dispatch(),
+            alpha.into_dispatch(),
+            beta.into_dispatch(),
+        );
+        return (BT::from_dispatch(out), BT::from_dispatch(next));
+    }
     let p = state * alpha.unsqueeze_dim::<4>(2);
     let pred = p
         .clone()
@@ -2389,6 +2551,23 @@ impl Fixture {
         token.is_multiple_of(self.t) || self.docs[token] != self.docs[token - 1]
     }
 
+    fn decode(&self, state: &[f32], device: &Device) -> [Vec<f32>; 2] {
+        let (b, h, g, d) = (self.b, self.h, self.g, self.d);
+        let [q, k, v, alpha, beta] = &self.inputs;
+        let tensor = |data: &Vec<f32>, heads| {
+            BT::<3>::from_data(TensorData::new(data.clone(), [b, heads, d]), device)
+        };
+        let (out, next) = kda_deltanet_recurrent_step(
+            BT::from_data(TensorData::new(state.to_vec(), [b, g, d, d]), device),
+            tensor(q, h),
+            tensor(k, g),
+            tensor(v, g),
+            tensor(alpha, g),
+            BT::from_data(TensorData::new(beta.clone(), [b, g]), device),
+        );
+        [out.into_data(), next.into_data()].map(|x| x.try_into_vec::<f32>().unwrap())
+    }
+
     fn run(&self, device: &Device, path: Path) -> Results {
         let (b, t, h, g, d) = (self.b, self.t, self.h, self.g, self.d);
         let [q, k, v, a, beta] = &self.inputs;
@@ -2547,14 +2726,47 @@ fn check_isolation(d: usize, run: impl Fn(&Fixture) -> Results) -> Result<(), St
     Ok(())
 }
 
-/// Live CubeCL versus Flex parity audit for the forward pass and five VJPs.
+fn check_decode_parity(run: impl Fn(&Fixture, &[f32]) -> [Vec<f32>; 2]) -> Result<f32, String> {
+    let cpu = Device::flex();
+    let mut worst = 0.0f32;
+    for ratio in [1, 2, 3, 5, 8] {
+        let (b, g) = (2, 4);
+        let mut case = Fixture::new(b, 1, g * ratio, g, HD);
+        let mut state = splitmix_f32(401, b * g * HD * HD, 0.25);
+        // The first batch item starts a document, the second has live history.
+        state[..g * HD * HD].fill(0.0);
+        case.inputs[3][..g * HD].fill(0.0);
+        let got = run(&case, &state);
+        let want = case.decode(&state, &cpu);
+        for (field, name) in ["out", "next"].into_iter().enumerate() {
+            if got[field].len() != want[field].len() {
+                return Err(format!("decode H/G={ratio} {name} length mismatch"));
+            }
+            for (i, (&x, &y)) in got[field].iter().zip(&want[field]).enumerate() {
+                let diff = (x - y).abs();
+                if !diff.is_finite() || diff >= 1.0e-6 {
+                    return Err(format!(
+                        "decode H/G={ratio} {name}[{i}] got {x:e}, expected {y:e}"
+                    ));
+                }
+                worst = worst.max(diff);
+            }
+        }
+    }
+    Ok(worst)
+}
+
+/// Live CubeCL versus Flex parity audit for decode, the forward pass and five VJPs.
 /// Includes scalar equivalence, Householder writes and exact BOS isolation.
 pub fn verify_kda_deltanet_parity(gpu: &Device) -> Result<String, String> {
     if !supports_deltanet_cube(gpu) {
         return Err("KDA parity requires a supported CubeCL device".into());
     }
-    let gpu = gpu.clone().without_autodiff().autodiff();
-    check_kda_parity(|case| case.run(&gpu, Path::Cube))
+    let gpu = gpu.clone().without_autodiff();
+    let decode = check_decode_parity(|case, state| case.decode(state, &gpu))?;
+    let gpu = gpu.autodiff();
+    let training = check_kda_parity(|case| case.run(&gpu, Path::Cube))?;
+    Ok(format!("{training}, worst_decode={decode:.2e}"))
 }
 
 fn check_kda_parity(run: impl Fn(&Fixture) -> Results) -> Result<String, String> {
@@ -2952,6 +3164,41 @@ mod tests {
             }
         }
         assert!(lower.into_iter().chain(read).all(|written| written));
+    }
+
+    #[test]
+    fn kda_decode_matches_grouped_recurrence_and_bos_on_flex() {
+        check_decode_parity(|case, state| {
+            let [q, k, v, alpha, beta] = &case.inputs;
+            let ratio = case.h / case.g;
+            let mut out = vec![0.0; q.len()];
+            let mut next = vec![0.0; state.len()];
+            for bg in 0..case.b * case.g {
+                let kv = bg * HD;
+                for r in 0..HD {
+                    let row = (kv + r) * HD;
+                    // At BOS the update reduces to the rank-one write beta * v * k.
+                    let decay = |c: usize| {
+                        if bg < case.g {
+                            0.0
+                        } else {
+                            state[row + c] * alpha[kv + c]
+                        }
+                    };
+                    let pred: f32 = (0..HD).map(|c| decay(c) * k[kv + c]).sum();
+                    let u = (v[kv + r] - pred) * beta[bg];
+                    for c in 0..HD {
+                        next[row + c] = decay(c) + u * k[kv + c];
+                    }
+                    for head in 0..ratio {
+                        let base = (bg * ratio + head) * HD;
+                        out[base + r] = (0..HD).map(|c| next[row + c] * q[base + c]).sum();
+                    }
+                }
+            }
+            [out, next]
+        })
+        .unwrap();
     }
 
     #[test]

@@ -2,17 +2,167 @@
 //! subsequent query attends only to its own document's projected keys and values.
 //! Keep the model, load biases, precision and device fixed until the next prefill.
 
-use burn::tensor::activation::{log_softmax, sigmoid, silu, softmax};
+use burn::tensor::activation::{log_softmax, relu, sigmoid, silu, softmax};
 use burn::tensor::module::embedding;
-use burn::tensor::{Device, IndexingUpdateOp, Int, Tensor, TensorData};
+use burn::tensor::{Device, FloatDType, IndexingUpdateOp, Int, Tensor, TensorData};
 
 use crate::config::{self, AmpPrecision, ArchMode, KoraConfig};
 use crate::copy::DualCopyDoc;
 use crate::dynamics::KoraLoadStates;
 use crate::generate::{self, GenerateConfig, GenerateOutput};
-use crate::layers::{self, CanonConv, DepthRoute, DocumentLayout, RopeTable};
+use crate::layers::{self, AmpLinear, CanonConv, DepthRoute, DocumentLayout, RopeTable};
 use crate::memory::NormalizedSemBank;
-use crate::model::{KoraAttention, KoraBlock, KoraModel};
+use crate::model::{KoraAttention, KoraBlock, KoraModel, Relu2Ffn};
+
+/// One device ramp and one padding mask shared by all visits to the same KV bucket.
+struct DecodeBias {
+    positions: Tensor<4, Int>,
+    cached: Option<(usize, usize, Tensor<4>)>,
+}
+
+impl DecodeBias {
+    fn new(context: usize, device: &Device) -> Self {
+        Self {
+            positions: Tensor::<1, Int>::arange(0..context as i64, device)
+                .reshape([1, 1, 1, context]),
+            cached: None,
+        }
+    }
+
+    fn get(&mut self, cap: usize, valid: usize) -> Option<Tensor<4>> {
+        if valid == cap {
+            return None;
+        }
+        if let Some((width, len, bias)) = &self.cached
+            && (*width, *len) == (cap, valid)
+        {
+            return Some(bias.clone());
+        }
+        let padding = self
+            .positions
+            .clone()
+            .narrow(3, 0, cap)
+            .greater_equal_elem(valid as i64);
+        let bias =
+            Tensor::zeros([1, 1, 1, cap], &self.positions.device()).mask_fill(padding, -1.0e9);
+        self.cached = Some((cap, valid, bias.clone()));
+        Some(bias)
+    }
+}
+
+/// Frozen inference operands, indexed by physical layer (including loop revisits).
+struct HalfWeightCache {
+    amp: AmpPrecision,
+    layers: Vec<HalfLayerWeights>,
+}
+
+struct HalfLayerWeights {
+    attn_q: Tensor<2>,
+    attn_kv: Tensor<2>,
+    attn_out: Tensor<2>,
+    attn_output_gate: Option<Tensor<2>>,
+    ffn_up: Tensor<2>,
+    ffn_down: Tensor<2>,
+}
+
+impl HalfWeightCache {
+    fn new(model: &KoraModel, amp: AmpPrecision) -> Self {
+        let cast = |linear: &AmpLinear| linear.weight.val().cast(amp.operand());
+        let layers = model
+            .layers
+            .iter()
+            .map(|block| HalfLayerWeights {
+                attn_q: cast(&block.attn.q),
+                attn_kv: cast(&block.attn.kv),
+                attn_out: cast(&block.attn.out),
+                attn_output_gate: block.attn.output_gate.as_ref().map(cast),
+                ffn_up: cast(&block.ffn.up),
+                ffn_down: cast(&block.ffn.down),
+            })
+            .collect();
+        Self { amp, layers }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Projections<'a> {
+    amp: AmpPrecision,
+    weights: Option<&'a HalfLayerWeights>,
+}
+
+impl Projections<'_> {
+    fn forward_3d_cached(
+        &self,
+        linear: &AmpLinear,
+        x: Tensor<3>,
+        weight: Option<&Tensor<2>>,
+    ) -> Tensor<3> {
+        let Some(w) = weight.filter(|_| linear.bias.is_none()) else {
+            return linear.forward_3d(x, self.amp);
+        };
+        let [b, t, c] = x.dims();
+        x.reshape([b * t, c])
+            .cast(self.amp.operand())
+            .matmul(w.clone())
+            .cast(FloatDType::F32)
+            .reshape([b, t, w.dims()[1]])
+    }
+
+    fn q(&self, attn: &KoraAttention, z: Tensor<3>) -> Tensor<3> {
+        self.forward_3d_cached(&attn.q, z, self.weights.map(|w| &w.attn_q))
+    }
+
+    fn kv(&self, attn: &KoraAttention, z: Tensor<3>) -> Tensor<3> {
+        self.forward_3d_cached(&attn.kv, z, self.weights.map(|w| &w.attn_kv))
+    }
+
+    fn output(&self, attn: &KoraAttention, z: Tensor<3>, mut ctx: Tensor<4>) -> Tensor<3> {
+        let shape = z.dims();
+        if let Some(gate) = &attn.output_gate {
+            let weight = self.weights.and_then(|w| w.attn_output_gate.as_ref());
+            ctx = ctx * sigmoid(self.forward_3d_cached(gate, z, weight)).unsqueeze_dim::<4>(3);
+        }
+        self.forward_3d_cached(
+            &attn.out,
+            ctx.reshape(shape),
+            self.weights.map(|w| &w.attn_out),
+        )
+    }
+
+    fn ffn_forward_cached(&self, ffn: &Relu2Ffn, z: Tensor<3>) -> Tensor<3> {
+        let Some(w) = self
+            .weights
+            .filter(|_| ffn.up.bias.is_none() && ffn.down.bias.is_none())
+        else {
+            return ffn.forward(z, self.amp);
+        };
+        let [b, t, c] = z.dims();
+        let cube = crate::kernels::is_cube_device(&z.device());
+        let op = self.amp.operand();
+        let h = z.reshape([b * t, c]).cast(op).matmul(w.ffn_up.clone());
+        // Match Relu2Ffn::forward: Flex squares in FP32 and prescales both
+        // half formats, whereas the CubeCL activation prescales only F16.
+        let prescale = !ffn.bounded_relu2 && (!cube || self.amp == AmpPrecision::F16);
+        let act = if cube {
+            let scale = if prescale { 0.25 } else { 1.0 };
+            let clamp = if ffn.bounded_relu2 { 16.0 } else { 0.0 };
+            crate::kernels::relu2_amp_cube(h, scale, clamp)
+        } else {
+            let u = relu(h.cast(FloatDType::F32));
+            let u = if ffn.bounded_relu2 {
+                u.clamp_max(16.0)
+            } else {
+                u * 0.25
+            };
+            (u.clone() * u).cast(op)
+        };
+        let y = act
+            .matmul(w.ffn_down.clone())
+            .cast(FloatDType::F32)
+            .reshape([b, t, w.ffn_down.dims()[1]]);
+        if prescale { y * 16.0 } else { y }
+    }
+}
 
 /// Compact heads with spare capacity on the time axis. Only the prefix
 /// 0..len belongs to the current document.
@@ -283,22 +433,22 @@ impl LayerKvState {
         layout: &DocumentLayout,
         anchors: &[Tensor<4>],
         route: Option<&DepthRoute>,
-        amp: AmpPrecision,
+        projections: Projections<'_>,
     ) -> (Tensor<3>, Tensor<4>) {
         let dev = z.device();
-        let [_, t, d] = z.dims();
+        let [_, t, _] = z.dims();
         let (h, kv, hd) = (attn.n_heads, attn.n_kv, attn.head_dim);
         let kv_w = kv * hd;
 
         let q = silu(layers::rms_norm_4d_zc(
             &attn.qn,
-            attn.q.forward_3d(z.clone(), amp).reshape([1, t, h, hd]),
+            projections.q(attn, z.clone()).reshape([1, t, h, hd]),
             attn.zero_centered_rms,
         ));
         let q_norm = q.clone().powf_scalar(2.0).sum_dim(3).sqrt().clamp_min(1e-6);
         let q = q / q_norm;
 
-        let kv_all = attn.kv.forward_3d(z.clone(), amp);
+        let kv_all = projections.kv(attn, z.clone());
         let k = silu(layers::rms_norm_4d_zc(
             &attn.kn,
             kv_all.clone().narrow(2, 0, kv_w).reshape([1, t, kv, hd]),
@@ -323,7 +473,7 @@ impl LayerKvState {
         // Exact ICLR 2025 Householder write strength in (0, 2) matching KoraAttention::forward_deltanet.
         let beta = sigmoid(w_beta.forward_3d(z.clone(), AmpPrecision::F32) - 3.0f32.ln()) * 2.0;
 
-        let mut ctx = if let Some(kda_down) = &attn.delta_kda_down {
+        let ctx = if let Some(kda_down) = &attn.delta_kda_down {
             let kda_up = attn.delta_kda_up.as_ref().expect("delta_kda_up");
             let kda_bias = attn
                 .delta_kda_bias
@@ -473,13 +623,7 @@ impl LayerKvState {
                 Tensor::cat(outs, 1)
             }
         };
-        if let Some(gate) = &attn.output_gate {
-            ctx = ctx * sigmoid(gate.forward_3d(z, amp)).unsqueeze_dim::<4>(3);
-        }
-        (
-            attn.out.forward_3d(ctx.reshape([1, t, d]), amp),
-            v_for_anchor,
-        )
+        (projections.output(attn, z, ctx), v_for_anchor)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -490,29 +634,26 @@ impl LayerKvState {
         layout: &DocumentLayout,
         anchors: &[Tensor<4>],
         route: Option<&DepthRoute>,
-        amp: AmpPrecision,
+        projections: Projections<'_>,
+        decode_bias: Option<&mut DecodeBias>,
         shared_donor: Option<(&KvAppendBuf, &KvAppendBuf)>,
     ) -> (Tensor<3>, Tensor<4>) {
         if attn.is_deltanet() {
-            return self.attention_deltanet(attn, z, layout, anchors, route, amp);
+            return self.attention_deltanet(attn, z, layout, anchors, route, projections);
         }
-        let [_, t, d] = z.dims();
+        let amp = projections.amp;
+        let [_, t, _] = z.dims();
         let (h, kv, hd) = (attn.n_heads, attn.n_kv, attn.head_dim);
-        let q = attn.q.forward_3d(z.clone(), amp).reshape([1, t, h, hd]);
+        let q = projections.q(attn, z.clone()).reshape([1, t, h, hd]);
         let q = layers::apply_split_half_prope(
             layers::rms_norm_4d_zc(&attn.qn, q, attn.zero_centered_rms).swap_dims(1, 2),
             layout,
         );
-        let (mut ctx, v_chunk) = if let Some((donor_k, donor_v)) = shared_donor {
-            if t == 1 && crate::kernels::is_cube_device(&z.device()) {
+        let (ctx, v_chunk) = if let Some((donor_k, donor_v)) = shared_donor {
+            if let Some(masks) = decode_bias {
                 let (keys, valid_len) = donor_k.full_with_len();
                 let (values, _) = donor_v.full_with_len();
-                let cap = keys.dims()[2];
-                let bias = (valid_len < cap).then(|| {
-                    let mut mask = vec![0.0f32; cap];
-                    mask[valid_len..cap].fill(-1.0e9);
-                    Tensor::<4>::from_data(TensorData::new(mask, [1, 1, 1, cap]), &z.device())
-                });
+                let bias = masks.get(keys.dims()[2], valid_len);
                 let v_tail = values.clone().narrow(2, valid_len - t, t);
                 (
                     Self::attend(q, keys, values, bias, amp).swap_dims(1, 2),
@@ -529,7 +670,7 @@ impl LayerKvState {
                 )
             }
         } else {
-            let kv_all = attn.kv.forward_3d(z.clone(), amp);
+            let kv_all = projections.kv(attn, z.clone());
             let k = kv_all.clone().narrow(2, 0, kv * hd).reshape([1, t, kv, hd]);
             let v = kv_all.narrow(2, kv * hd, kv * hd).reshape([1, t, kv, hd]);
             let k = layers::apply_split_half_prope(
@@ -543,15 +684,10 @@ impl LayerKvState {
                 v = route.mix_values_multi(v, anchors);
             }
             // V0/V4 pass just this chunk's mixed values to later layers.
-            let ctx = if t == 1 && crate::kernels::is_cube_device(&z.device()) {
+            let ctx = if let Some(masks) = decode_bias {
                 let (keys, valid_len) = self.k_rot.append_full(k);
                 let (values, _) = self.v_mixed.append_full(v.clone());
-                let cap = keys.dims()[2];
-                let bias = (valid_len < cap).then(|| {
-                    let mut mask = vec![0.0f32; cap];
-                    mask[valid_len..cap].fill(-1.0e9);
-                    Tensor::<4>::from_data(TensorData::new(mask, [1, 1, 1, cap]), &z.device())
-                });
+                let bias = masks.get(keys.dims()[2], valid_len);
                 Self::attend(q, keys, values, bias, amp).swap_dims(1, 2)
             } else {
                 let keys = self.k_rot.append(k);
@@ -560,10 +696,7 @@ impl LayerKvState {
             };
             (ctx, v)
         };
-        if let Some(gate) = &attn.output_gate {
-            ctx = ctx * sigmoid(gate.forward_3d(z, amp)).unsqueeze_dim::<4>(3);
-        }
-        (attn.out.forward_3d(ctx.reshape([1, t, d]), amp), v_chunk)
+        (projections.output(attn, z, ctx), v_chunk)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -576,7 +709,8 @@ impl LayerKvState {
         value_anchors: &[Tensor<4>],
         route: Option<&DepthRoute>,
         moe_load: Option<&crate::moe::MoeLoadState>,
-        amp: AmpPrecision,
+        projections: Projections<'_>,
+        decode_bias: Option<&mut DecodeBias>,
         shared_donor: Option<(&KvAppendBuf, &KvAppendBuf)>,
         route_trace: Option<&mut Vec<Tensor<2, Int>>>,
     ) -> (Tensor<3>, Tensor<3>, Tensor<4>) {
@@ -593,7 +727,8 @@ impl LayerKvState {
             layout,
             value_anchors,
             route,
-            amp,
+            projections,
+            decode_bias,
             shared_donor,
         );
         let (s0, s1) = hc0.write_fused(s0, s1, ctrl, att);
@@ -604,8 +739,9 @@ impl LayerKvState {
             block.post_norm(read),
             layout,
         );
-        let mut delta = block.ffn.forward(z.clone(), amp);
+        let mut delta = projections.ffn_forward_cached(&block.ffn, z.clone());
         if let (Some(experts), Some(load)) = (&block.experts, moe_load) {
+            let amp = projections.amp;
             if let Some(trace) = route_trace {
                 let (routed, _, top_ids) = experts.forward_with_routes(z, load, layout, amp);
                 trace.push(top_ids);
@@ -627,6 +763,21 @@ fn trunk(
     amp: AmpPrecision,
     device: &Device,
 ) -> Tensor<3> {
+    let half_weights = cache.half_weights.as_ref();
+    let projections = |i: usize| Projections {
+        amp,
+        weights: half_weights.map(|w| &w.layers[i]),
+    };
+    let mut decode_bias = if layout.seq_len == 1 && crate::kernels::is_cube_device(device) {
+        let context = cache.log_dist.len();
+        Some(
+            cache
+                .decode_bias
+                .get_or_insert_with(|| DecodeBias::new(context, device)),
+        )
+    } else {
+        None
+    };
     let layers = &mut cache.layers;
     let loop_layers = &mut cache.loop_layers;
     let sem_keys = cache.sem_keys.as_ref();
@@ -639,12 +790,21 @@ fn trunk(
     );
     if model.arch_mode() == ArchMode::Dense {
         let mut x = emb;
-        for (block, cache) in model.layers.iter().zip(layers) {
+        for (i, (block, cache)) in model.layers.iter().zip(layers).enumerate() {
             let z = layers::rms_norm_3d_zc(&block.pre, x.clone(), block.zero_centered_rms);
-            let (delta, _) = cache.attention(&block.attn, z, layout, &[], None, amp, None);
+            let (delta, _) = cache.attention(
+                &block.attn,
+                z,
+                layout,
+                &[],
+                None,
+                projections(i),
+                decode_bias.as_deref_mut(),
+                None,
+            );
             x = x + delta;
             let z = block.post_norm(x.clone());
-            x = x + block.ffn.forward(z, amp);
+            x = x + projections(i).ffn_forward_cached(&block.ffn, z);
         }
         return layers::rms_norm_3d_zc(&model.final_norm, x, model.zero_centered_rms);
     }
@@ -774,7 +934,8 @@ fn trunk(
                 &value_anchors,
                 route,
                 m_load,
-                amp,
+                projections(i),
+                decode_bias.as_deref_mut(),
                 Some((&donor.k_rot, &donor.v_mixed)),
                 trace_routes.then_some(&mut step_routes),
             )
@@ -787,7 +948,8 @@ fn trunk(
                 &value_anchors,
                 route,
                 m_load,
-                amp,
+                projections(i),
+                decode_bias.as_deref_mut(),
                 None,
                 trace_routes.then_some(&mut step_routes),
             )
@@ -864,7 +1026,8 @@ fn trunk(
                         va_slice,
                         dr2,
                         m_load2,
-                        amp,
+                        projections(j),
+                        decode_bias.as_deref_mut(),
                         shared_donor,
                         trace_routes.then_some(&mut step_routes),
                     );
@@ -990,8 +1153,8 @@ impl PointerKvState {
         // sources 1..=col are exactly the legal ones. The previous two tokens
         // are direct offsets into ids, even for a window starting without BOS.
         let plane = m * width;
-        let mut features = vec![0.0f32; 5 * plane];
-        let mut confirmed = vec![0.0f32; width];
+        // Append the final Witness row to the five feature planes in the same upload.
+        let mut features = vec![0.0f32; 5 * plane + width];
         for r in 0..m {
             let col = t - m + r;
             for s in 1..=col {
@@ -1004,16 +1167,18 @@ impl PointerKvState {
                     if s >= 2 {
                         features[2 * plane + at] = f32::from(ids[col - 1] == ids[s - 2]);
                         if r == m - 1 {
-                            confirmed[s] = 1.0;
+                            features[5 * plane + s] = 1.0;
                         }
                     }
                 }
             }
         }
-        let features = Tensor::<3>::from_data(TensorData::new(features, [5, m, width]), &dev);
+        let features =
+            Tensor::<3>::from_data(TensorData::new(features, [5 * m + 1, 1, width]), &dev);
+        let confirmed = features.clone().narrow(0, 5 * m, 1);
+        let features = features.narrow(0, 0, 5 * m).reshape([5, m, width]);
         let mask = |i| features.clone().narrow(0, i, 1);
         let legal = mask(0);
-        let confirmed = Tensor::<3>::from_data(TensorData::new(confirmed, [1, 1, width]), &dev);
         let rec = ctrl
             .clone()
             .narrow(1, 1, 2)
@@ -1181,6 +1346,11 @@ pub struct KoraKvCache {
     v3_rho_tab: Option<Tensor<1>>,
     last_precision: Option<AmpPrecision>,
     log_dist: Vec<f32>,
+    half_weights: Option<HalfWeightCache>,
+    decode_bias: Option<DecodeBias>,
+    rope_cos_gpu: Option<Tensor<4>>,
+    rope_sin_gpu: Option<Tensor<4>>,
+    zero_i32: Tensor<1, Int>,
     zero: Tensor<3>,
     one: Tensor<3>,
     route_trace_enabled: bool,
@@ -1222,6 +1392,11 @@ impl KoraKvCache {
             v3_rho_tab: None,
             last_precision: None,
             log_dist: (0..cfg.context).map(|i| (i as f32).ln_1p()).collect(),
+            half_weights: None,
+            decode_bias: None,
+            rope_cos_gpu: None,
+            rope_sin_gpu: None,
+            zero_i32: Tensor::zeros([1], device),
             zero: Tensor::zeros([1, 1, 1], device),
             one: Tensor::ones([1, 1, 1], device),
             route_trace_enabled: false,
@@ -1282,6 +1457,10 @@ impl KoraKvCache {
         self.doc_id = 0;
         self.sem_keys = None;
         self.v3_rho_tab = None;
+        self.half_weights = None;
+        // A new model can change theta without changing the table shape.
+        self.rope_cos_gpu = None;
+        self.rope_sin_gpu = None;
         self.last_precision = None;
         self.route_trace_chunks.clear();
     }
@@ -1412,6 +1591,20 @@ impl KoraKvCache {
         cached
     }
 
+    fn prepare_rope(&mut self, rope: &RopeTable, device: &Device) {
+        let shape = [1, 1, rope.context, rope.half_rope];
+        if self.rope_cos_gpu.as_ref().is_none_or(|t| t.dims() != shape) {
+            self.rope_cos_gpu = Some(Tensor::from_data(
+                TensorData::new(rope.cos_cpu.clone(), shape),
+                device,
+            ));
+            self.rope_sin_gpu = Some(Tensor::from_data(
+                TensorData::new(rope.sin_cpu.clone(), shape),
+                device,
+            ));
+        }
+    }
+
     fn token_layout(
         &self,
         cfg: &KoraConfig,
@@ -1432,18 +1625,49 @@ impl KoraKvCache {
         };
         let valid = mask(tok != cfg.bos_id).reshape([1, 1]);
         let hr = rope.half_rope;
-        let co_slice = &rope.cos_cpu[rel * hr..(rel + 1) * hr];
-        let si_slice = &rope.sin_cpu[rel * hr..(rel + 1) * hr];
-        let mut co_full = Vec::with_capacity(4 * hr);
-        co_full.extend_from_slice(co_slice);
-        co_full.resize(2 * hr, 1.0);
-        co_full.extend_from_slice(co_slice);
-        co_full.resize(4 * hr, 1.0);
-        let mut si_full = Vec::with_capacity(4 * hr);
-        si_full.extend(si_slice.iter().map(|&v| -v));
-        si_full.resize(2 * hr, 0.0);
-        si_full.extend_from_slice(si_slice);
-        si_full.resize(4 * hr, 0.0);
+        let (rope_cos, rope_sin, rope_cos_full, rope_sin_full, rel_i32, doc_i32) =
+            if crate::kernels::is_cube_device(device) {
+                // Cube pRoPE reads only compact tables. Canon and DeltaNet read
+                // rel_cpu for one row, and device Engram hashing needs >= 16 rows.
+                let tiny = self.zero.clone().reshape([1, 1, 1, 1]);
+                (
+                    self.rope_cos_gpu
+                        .as_ref()
+                        .expect("prepared RoPE")
+                        .clone()
+                        .narrow(2, rel, 1),
+                    self.rope_sin_gpu
+                        .as_ref()
+                        .expect("prepared RoPE")
+                        .clone()
+                        .narrow(2, rel, 1),
+                    tiny.clone(),
+                    tiny,
+                    self.zero_i32.clone(),
+                    self.zero_i32.clone(),
+                )
+            } else {
+                let co_slice = &rope.cos_cpu[rel * hr..(rel + 1) * hr];
+                let si_slice = &rope.sin_cpu[rel * hr..(rel + 1) * hr];
+                let mut co_full = Vec::with_capacity(4 * hr);
+                co_full.extend_from_slice(co_slice);
+                co_full.resize(2 * hr, 1.0);
+                co_full.extend_from_slice(co_slice);
+                co_full.resize(4 * hr, 1.0);
+                let mut si_full = Vec::with_capacity(4 * hr);
+                si_full.extend(si_slice.iter().map(|&v| -v));
+                si_full.resize(2 * hr, 0.0);
+                si_full.extend_from_slice(si_slice);
+                si_full.resize(4 * hr, 0.0);
+                (
+                    Tensor::from_data(TensorData::new(co_slice.to_vec(), [1, 1, 1, hr]), device),
+                    Tensor::from_data(TensorData::new(si_slice.to_vec(), [1, 1, 1, hr]), device),
+                    Tensor::from_data(TensorData::new(co_full, [1, 1, 1, 4 * hr]), device),
+                    Tensor::from_data(TensorData::new(si_full, [1, 1, 1, 4 * hr]), device),
+                    Tensor::from_data(TensorData::new(vec![rel as i32], [1]), device),
+                    Tensor::from_data(TensorData::new(vec![self.doc_id], [1]), device),
+                )
+            };
         DocumentLayout {
             batch: 1,
             seq_len: 1,
@@ -1452,20 +1676,14 @@ impl KoraKvCache {
             rel_cpu: vec![rel],
             prev_cpu: vec![prev(1)],
             prev2_cpu: vec![prev(2)],
-            rope_cos: Tensor::from_data(TensorData::new(co_slice.to_vec(), [1, 1, 1, hr]), device),
-            rope_sin: Tensor::from_data(TensorData::new(si_slice.to_vec(), [1, 1, 1, hr]), device),
-            rope_cos_full: Tensor::from_data(TensorData::new(co_full, [1, 1, 1, 4 * hr]), device),
-            rope_sin_full: Tensor::from_data(TensorData::new(si_full, [1, 1, 1, 4 * hr]), device),
+            rope_cos,
+            rope_sin,
+            rope_cos_full,
+            rope_sin_full,
             attn_bias: self.zero.clone().reshape([1, 1, 1, 1]),
             canon_masks: [mask(rel >= 1), mask(rel >= 2), mask(rel >= 3)],
-            rel_i32: Tensor::<1, burn::tensor::Int>::from_data(
-                TensorData::new(vec![rel as i32], [1]),
-                device,
-            ),
-            doc_i32: Tensor::<1, burn::tensor::Int>::from_data(
-                TensorData::new(vec![self.doc_id], [1]),
-                device,
-            ),
+            rel_i32,
+            doc_i32,
             valid_f: valid.clone(),
             valid_e2_f: valid,
         }
@@ -1519,6 +1737,18 @@ impl KoraKvCache {
         // Adaptive prefill advances the same per-token state machine as decode.
         // Pointer projections remain batched, including across context rebuilds.
         let tokenwise = model.ouro_halt.is_some() || cached > 0;
+        if amp == AmpPrecision::F32 || device.is_autodiff() {
+            self.half_weights = None;
+        } else if self
+            .half_weights
+            .as_ref()
+            .is_none_or(|w| w.amp != amp || w.layers.len() != model.layers.len())
+        {
+            self.half_weights = Some(HalfWeightCache::new(model, amp));
+        }
+        if (tokenwise || t == 1) && crate::kernels::is_cube_device(device) {
+            self.prepare_rope(rope, device);
+        }
         if tokenwise && t > cached + 1 {
             if model.pointer.is_some() {
                 pointer_rows.reserve_exact(suffix.len());
@@ -1818,6 +2048,92 @@ mod tests {
         let prompt = [0, 68, 11, 0, 15, 17, 19, 23, 15, 17, 19, 23, 15];
         let steps = [17, 19, 23, 0, 15, 17, 15, 17, 15, 17];
         check_prefixes(cfg, &prompt, &steps);
+    }
+
+    #[test]
+    fn decode_bias_matches_host_mask_across_growth_and_reset() {
+        let dev = Device::flex();
+        let mut masks = DecodeBias::new(97, &dev);
+        for (cap, valid) in [(64, 1), (64, 1), (64, 63), (64, 64), (97, 65), (97, 1)] {
+            let bias = masks.get(cap, valid);
+            if cap == valid {
+                assert!(bias.is_none());
+                continue;
+            }
+            let bias = bias.unwrap();
+            assert_eq!(bias.dims(), [1, 1, 1, cap]);
+            let data = bias.into_data().try_into_vec::<f32>().unwrap();
+            assert!(data[..valid].iter().all(|v| v.to_bits() == 0));
+            assert!(data[valid..].iter().all(|&v| v == -1.0e9));
+        }
+    }
+
+    #[test]
+    fn half_weights_match_uncached_tokenwise_trunk() {
+        let dev = Device::flex();
+        for cfg in [
+            KoraConfig::mini(ArchMode::Dense),
+            KoraConfig::mini(ArchMode::Full)
+                .with_vstack(true)
+                .with_hybrid_deltanet(true)
+                .with_deltanet_kda(true)
+                .with_shared_global_kv(true)
+                .with_loop_passes(2)
+                .with_adaptive_loop(true)
+                .with_bounded_relu2(true),
+        ] {
+            let mut model = fixture(&cfg, &dev);
+            model.adaptive_exit_threshold = 1.0;
+            let loads = KoraLoadStates::new(&cfg, &dev);
+            let rope = RopeTable::new(&cfg);
+            for amp in [AmpPrecision::F16, AmpPrecision::Bf16] {
+                let mut cache = KoraKvCache::new(&cfg, &dev);
+                let mut reference = KoraKvCache::new(&cfg, &dev);
+                cache.prefill(&model, &loads, &cfg, &rope, &[0], amp, &dev);
+                reference.prefill(&model, &loads, &cfg, &rope, &[0], amp, &dev);
+                assert_eq!(cache.half_weights.as_ref().unwrap().amp, amp);
+                reference.half_weights = None;
+                for (pos, id) in [(1, 5), (2, 7)] {
+                    cache.append_window(&cfg, &[id]);
+                    reference.append_window(&cfg, &[id]);
+                    let layout = cache.token_layout(&cfg, &rope, pos, &dev);
+                    let got = cache.advance_no_logits(&model, &loads, &layout, amp, &dev);
+                    let expected = reference.advance_no_logits(&model, &loads, &layout, amp, &dev);
+                    assert_eq!(got.into_data().as_bytes(), expected.into_data().as_bytes());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn half_weights_refresh_on_prefill_and_bypass_autodiff() {
+        let cfg = KoraConfig::mini(ArchMode::Dense);
+        let rope = RopeTable::new(&cfg);
+        for dev in [Device::flex(), Device::flex().autodiff()] {
+            let mut model = fixture(&cfg, &dev);
+            let loads = KoraLoadStates::new(&cfg, &dev);
+            let mut cache = KoraKvCache::new(&cfg, &dev);
+            let amp = AmpPrecision::F16;
+            cache.prefill(&model, &loads, &cfg, &rope, &[1, 2], amp, &dev);
+            if dev.is_autodiff() {
+                assert!(cache.half_weights.is_none());
+                continue;
+            }
+            assert!(cache.half_weights.is_some());
+            model.layers[0].attn.q.weight = Param::from_tensor(Tensor::zeros([cfg.d, cfg.d], &dev));
+            cache.prefill(&model, &loads, &cfg, &rope, &[1, 2], amp, &dev);
+            let q = cache.half_weights.as_ref().unwrap().layers[0]
+                .attn_q
+                .clone();
+            assert_eq!(
+                q.cast(FloatDType::F32).abs().max().into_scalar::<f32>(),
+                0.0
+            );
+            cache.reset();
+            assert!(cache.half_weights.is_none());
+            cache.decode_step(&model, &loads, &cfg, &rope, 1, AmpPrecision::F32, &dev);
+            assert!(cache.half_weights.is_none());
+        }
     }
 
     #[test]
@@ -2629,7 +2945,11 @@ mod tests {
             &mid_layout,
             &[],
             None,
-            AmpPrecision::F32,
+            Projections {
+                amp: AmpPrecision::F32,
+                weights: None,
+            },
+            None,
             None,
         );
         let (ref_att, ref_v) =

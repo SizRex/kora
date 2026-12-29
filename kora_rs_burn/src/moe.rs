@@ -2,7 +2,7 @@
 
 use burn::module::{Initializer, Module, Param};
 use burn::tensor::activation::{relu, softmax};
-use burn::tensor::{Device, FloatDType, IndexingUpdateOp, Int, Tensor};
+use burn::tensor::{Device, FloatDType, IndexingUpdateOp, Int, IntDType, Tensor};
 
 use crate::config::{AmpPrecision, KoraConfig};
 use crate::layers::{AmpLinear, DocumentLayout, gather_rows_2d};
@@ -184,10 +184,32 @@ impl RoutedExperts {
         let down = self.down.val();
 
         const TILE: usize = 256;
-        let use_cube_packed = crate::kernels::is_cube_device(&dev)
+        let is_cube = crate::kernels::is_cube_device(&dev);
+        let use_cube_packed = is_cube
             && (1..=crate::kernels_moe::MAX_MOE_TOP_K).contains(&k)
             && (k..=crate::kernels_moe::MAX_MOE_EXPERTS).contains(&e)
             && m >= 16;
+        // Both packed tiles and single-token gathers arrive in operand precision.
+        // Undo the unbounded F16 prescale only after returning to FP32.
+        let (scale, clamp_max, out_scale) = if self.bounded_relu2 {
+            (1.0f32, 16.0f32, 1.0f32)
+        } else if amp == AmpPrecision::F16 {
+            (0.25f32, 0.0f32, 16.0f32)
+        } else {
+            (1.0f32, 0.0f32, 1.0f32)
+        };
+        let cube_values = |x: Tensor<3>, up: Tensor<3>, down: Tensor<3>| {
+            let h = x.matmul(up);
+            let act = if amp != AmpPrecision::F32 {
+                crate::kernels::relu2_amp_cube(h, scale, clamp_max)
+            } else if self.bounded_relu2 {
+                let u = relu(h).clamp_max(16.0);
+                u.clone() * u
+            } else {
+                relu(h).powf_scalar(2.0)
+            };
+            act.matmul(down)
+        };
         if use_cube_packed {
             let routes = crate::kernels_moe::moe_route_and_pack_topk_cube(
                 logits.clone().detach(),
@@ -206,11 +228,7 @@ impl RoutedExperts {
             } else {
                 (m / width).max(1)
             };
-            let op = if amp != AmpPrecision::F32 {
-                amp.operand()
-            } else {
-                FloatDType::F32
-            };
+            let op = amp.operand();
             // Gather and cast all tiles once into `op` with zero-atomic FP32 backward.
             // Padding slots are zeroed on forward and never read on backward.
             let x_all = crate::kernels_moe_dispatch::moe_gather_cast_cube(
@@ -222,13 +240,6 @@ impl RoutedExperts {
             // The unbounded F16 path squares a quarter-scale activation.
             // Keep the batched down projection and concatenation in operand
             // precision and undo the prescale only in the FP32 combine.
-            let (scale, clamp_max, out_scale) = if self.bounded_relu2 {
-                (1.0f32, 16.0f32, 1.0f32)
-            } else if amp == AmpPrecision::F16 {
-                (0.25f32, 0.0f32, 16.0f32)
-            } else {
-                (1.0f32, 0.0f32, 1.0f32)
-            };
             let mut chunks = Vec::with_capacity(tiles.div_ceil(batch));
             for start in (0..tiles).step_by(batch) {
                 let end = (start + batch).min(tiles);
@@ -247,18 +258,7 @@ impl RoutedExperts {
                     crate::kernels_moe::moe_select_weight_cube(up.clone(), experts.clone(), op);
                 let down_sel =
                     crate::kernels_moe::moe_select_weight_cube(down.clone(), experts, op);
-                let values = if amp != AmpPrecision::F32 {
-                    let h_amp = x.matmul(up_sel);
-                    let act_amp = crate::kernels::relu2_amp_cube(h_amp, scale, clamp_max);
-                    act_amp.matmul(down_sel)
-                } else if self.bounded_relu2 {
-                    let h = x.matmul(up_sel);
-                    let u = relu(h).clamp_max(16.0);
-                    (u.clone() * u).matmul(down_sel)
-                } else {
-                    let h = x.matmul(up_sel);
-                    relu(h).powf_scalar(2.0).matmul(down_sel)
-                };
+                let values = cube_values(x, up_sel, down_sel);
                 chunks.push(values.reshape([len, d]));
             }
             let packed_vals = if chunks.len() == 1 {
@@ -305,23 +305,14 @@ impl RoutedExperts {
             .sum_dim(0)
             .reshape([e]);
 
-        let use_cube_relu2 = crate::kernels::is_cube_device(&dev) && amp != AmpPrecision::F32;
+        let use_cube_relu2 = is_cube && amp != AmpPrecision::F32;
         let bounded_relu2 = self.bounded_relu2;
         let expert_values = |x: Tensor<3>, up: Tensor<3>, down: Tensor<3>| {
             // Cast each selected tile here so repeated owners and dense chunks
             // accumulate into the FP32 master weight during backward.
             if use_cube_relu2 {
                 let op = amp.operand();
-                let (scale, clamp_max, out_scale) = if bounded_relu2 {
-                    (1.0f32, 16.0f32, 1.0f32)
-                } else if amp == AmpPrecision::F16 {
-                    (0.25f32, 0.0f32, 16.0f32)
-                } else {
-                    (1.0f32, 0.0f32, 1.0f32)
-                };
-                let h_amp = x.cast(op).matmul(up.cast(op));
-                let act_amp = crate::kernels::relu2_amp_cube(h_amp, scale, clamp_max);
-                let y = act_amp.matmul(down.cast(op)).cast(FloatDType::F32);
+                let y = cube_values(x.cast(op), up.cast(op), down.cast(op)).cast(FloatDType::F32);
                 if out_scale != 1.0f32 {
                     y * out_scale
                 } else {
@@ -354,7 +345,25 @@ impl RoutedExperts {
             }
         };
 
-        let routed = if e <= 8 || m <= TILE {
+        let routed = if m == 1 && k < e {
+            // Broadcast one input row over the selected experts. Keep IDs on
+            // device and avoid reading or casting any inactive weight matrix.
+            let flat_ids = top_ids.clone().reshape([k]);
+            let (up, down) = if is_cube {
+                let op = amp.operand();
+                let flat_ids = flat_ids.cast(IntDType::I32);
+                let up = crate::kernels_moe::moe_select_weight_cube(up, flat_ids.clone(), op);
+                let down = crate::kernels_moe::moe_select_weight_cube(down, flat_ids, op);
+                (up, down)
+            } else {
+                (up.select(0, flat_ids.clone()), down.select(0, flat_ids))
+            };
+            // Burn elides same-dtype casts for the fused CubeCL gathers.
+            let values = expert_values(rows.unsqueeze_dim::<3>(0), up, down);
+            (values * probs.reshape([k, 1, 1]))
+                .sum_dim(0)
+                .squeeze_dim::<2>(0)
+        } else if e <= 8 || m <= TILE {
             let up = up.select(0, e_ids.reshape([e]));
             let weights = (match_mask * probs.unsqueeze_dim::<3>(2))
                 .sum_dim(1)
@@ -547,6 +556,7 @@ mod tests {
         load: &MoeLoadState,
         targets: &[u32],
         bos: u32,
+        amp: AmpPrecision,
     ) -> (Tensor<3>, Vec<f32>) {
         let [b, t, d] = x.dims();
         let m = b * t;
@@ -572,14 +582,138 @@ mod tests {
         let ids = Tensor::<2, Int>::from_data(TensorData::new(ids, [m, k]), &dev);
         let probs = softmax(logits.gather(1, ids.clone()), 1);
         let mut out = Tensor::<2>::zeros([m, d], &dev);
+        let operand = |x: Tensor<2>| {
+            if amp == AmpPrecision::F32 {
+                x
+            } else {
+                x.cast(amp.operand())
+            }
+        };
+        let fp32 = |x: Tensor<2>| {
+            if amp == AmpPrecision::F32 {
+                x
+            } else {
+                x.cast(FloatDType::F32)
+            }
+        };
+        let rows = operand(rows);
+        let prescale = !moe.bounded_relu2 && amp != AmpPrecision::F32;
         for i in 0..e {
             let gate = (ids.clone().equal_elem(i as i64).float() * probs.clone()).sum_dim(1);
             let up = moe.up.val().slice([i..i + 1, 0..d, 0..w]).reshape([d, w]);
             let down = moe.down.val().slice([i..i + 1, 0..w, 0..d]).reshape([w, d]);
-            let h = relu(rows.clone().matmul(up));
-            out = out + (h.clone() * h).matmul(down) * gate;
+            let h = relu(fp32(rows.clone().matmul(operand(up))));
+            let h = if moe.bounded_relu2 {
+                h.clamp_max(16.0)
+            } else if prescale {
+                h * 0.25
+            } else {
+                h
+            };
+            let y = fp32(operand(h.clone() * h).matmul(operand(down)));
+            let y = if prescale { y * 16.0 } else { y };
+            out = out + y * gate;
         }
         ((out * (k as f32)).reshape([b, t, d]), counts)
+    }
+
+    #[test]
+    fn single_token_matches_dense_outputs_routes_and_gradients() {
+        let dev = Device::flex().autodiff();
+        let mut cfg = KoraConfig::mini(ArchMode::Full);
+        cfg.d = 4;
+        cfg.heads = 1;
+        cfg.expert_width = 3;
+        let layout = DocumentLayout::build(
+            &[1],
+            &[1],
+            1,
+            1,
+            cfg.bos_id,
+            cfg.vocab as u32,
+            &RopeTable::new(&cfg),
+            &dev,
+        );
+        for e in [12, 16] {
+            cfg.experts = e;
+            let mut moe = RoutedExperts::new(&cfg, &dev);
+            // Reverse ID order, unequal gates and both sides of the clamp.
+            let mut bias = vec![0.0f32; e];
+            bias[e - 1] = 2.0;
+            bias[2] = 1.0;
+            let mut load = MoeLoadState::new(e, &dev);
+            load.bias = Tensor::from_data(TensorData::new(bias, [e]), &dev);
+            let mut router = vec![0.0f32; 4 * e];
+            router[2] = 0.25;
+            moe.router.weight = Param::from_tensor(
+                Tensor::from_data(TensorData::new(router, [4, e]), &dev).require_grad(),
+            );
+            let up = [0.25f32, -0.5, 5.0].repeat(4 * e);
+            let mut down = vec![1.0f32 / 128.0; e * 12];
+            down[24..36].fill(1.0 / 64.0);
+            moe.up = Param::from_tensor(
+                Tensor::from_data(TensorData::new(up, [e, 4, 3]), &dev).require_grad(),
+            );
+            moe.down = Param::from_tensor(
+                Tensor::from_data(TensorData::new(down, [e, 3, 4]), &dev).require_grad(),
+            );
+            for k in [1, 2] {
+                moe.top_k = k;
+                for bounded in [false, true] {
+                    moe.bounded_relu2 = bounded;
+                    for amp in [AmpPrecision::F32, AmpPrecision::F16, AmpPrecision::Bf16] {
+                        let x = Tensor::ones([1, 1, 4], &dev).require_grad();
+                        let (out, counts, ids) =
+                            moe.forward_with_routes(x.clone(), &load, &layout, amp);
+                        let grads = out.clone().sum().backward();
+                        let (expected, hist) =
+                            dense_reference(&moe, x.clone(), &load, &[1], cfg.bos_id, amp);
+                        let reference = expected.clone().sum().backward();
+                        assert_eq!(
+                            ids.into_data().try_into_vec_as::<i32>().unwrap(),
+                            &[(e - 1) as i32, 2][..k]
+                        );
+                        assert_eq!(counts.into_data().try_into_vec::<f32>().unwrap(), hist);
+                        let check = |name: &str, diff: Tensor<3>| {
+                            let err = diff.abs().max().into_scalar::<f32>();
+                            assert!(
+                                err < 1e-6,
+                                "E={e} k={k} {amp:?} bounded={bounded} {name}: {err}"
+                            );
+                        };
+                        check("output", out - expected);
+                        check(
+                            "input",
+                            x.grad(&grads).unwrap() - x.grad(&reference).unwrap(),
+                        );
+                        for (name, tensor) in [("up", moe.up.val()), ("down", moe.down.val())] {
+                            let grad = tensor.grad(&grads).unwrap();
+                            check(name, grad.clone() - tensor.grad(&reference).unwrap());
+                            let data = grad.into_data().try_into_vec::<f32>().unwrap();
+                            for (row, &count) in data.as_chunks::<12>().0.iter().zip(&hist) {
+                                assert_eq!(row.iter().any(|&v| v != 0.0), count != 0.0);
+                            }
+                        }
+                        let router = moe.router.weight.val();
+                        let grad = router.grad(&grads).unwrap();
+                        check(
+                            "router",
+                            (grad.clone() - router.grad(&reference).unwrap()).unsqueeze_dim(0),
+                        );
+                        for row in grad
+                            .into_data()
+                            .try_into_vec::<f32>()
+                            .unwrap()
+                            .chunks_exact(e)
+                        {
+                            for (&v, &count) in row.iter().zip(&hist) {
+                                assert_eq!(v != 0.0, k == 2 && count != 0.0);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -616,7 +750,14 @@ mod tests {
             };
             let (out, counts) = moe.forward(x.clone(), &load, &layout, AmpPrecision::F32);
             let grads = backward(&out);
-            let (expected, hist) = dense_reference(&moe, x.clone(), &load, &targets, cfg.bos_id);
+            let (expected, hist) = dense_reference(
+                &moe,
+                x.clone(),
+                &load,
+                &targets,
+                cfg.bos_id,
+                AmpPrecision::F32,
+            );
             let reference = backward(&expected);
             assert_eq!(counts.into_data().try_into_vec::<f32>().unwrap(), hist);
             let check = |name: &str, diff: Tensor<3>| {
@@ -920,8 +1061,14 @@ mod tests {
         };
         let (pout, pcounts) = pmoe.forward(px.clone(), &pload, &playout, AmpPrecision::F32);
         let pgrads = backward(&pout);
-        let (pref_out, pref_counts) =
-            dense_reference(&pmoe, px.clone(), &pload, &ptargets, pcfg.bos_id);
+        let (pref_out, pref_counts) = dense_reference(
+            &pmoe,
+            px.clone(),
+            &pload,
+            &ptargets,
+            pcfg.bos_id,
+            AmpPrecision::F32,
+        );
         let pref_grads = backward(&pref_out);
         assert_eq!(
             pcounts.into_data().try_into_vec::<f32>().unwrap(),
