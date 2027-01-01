@@ -2,7 +2,8 @@
 //! All training launches borrow device storage. Keep the module and every
 //! allocation alive through the last replay. Only the verifier allocates.
 //! Flash uses the input dtype for O and dO, FP32 for all other outputs.
-//! KDA is FP32 throughout. Document IDs are contiguous i32 per batch row.
+//! KDA defaults to FP32. Opt-in CUDA kernels round MMA inputs to TF32.
+//! Document IDs are contiguous i32 per batch row.
 
 use crate::hip::{HipBuffer, HipFunction, HipModule, HipRuntime, HipStream};
 use crate::hiprtc::HiprtcCompiler;
@@ -1050,135 +1051,819 @@ KERNEL void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
 }
 
 #else
-// Eight warps cover 32 adjacent value channels. A warp keeps four
-// columns of the state in registers, split across the 32 key lanes.
-// XOR swizzling permits conflict-free access in either orientation.
-struct alignas(16) CudaScanTile {
-    float w[32][64],pr[32][64],io[32][32],aux[32][32];
+// Eight adjacent values per block fill a memory sector. Warp w owns
+// value w and lane l holds keys l and l+32. The XOR makes both the
+// 4x8 global copy and the 32x1 warp access conflict-free in shared memory.
+DEV int scan_slot(int i,int v) { return i*8+(v^(i>>2)); }
+template<bool Rev> struct alignas(16) CudaScanTile {
+    float panel[Rev?7:2][Rev?1024:2048];
+    float saved[2][256],rhs[256];
+    float go[Rev?4:1][Rev?256:1],dv[Rev?256:1];
 };
-static_assert(sizeof(CudaScanTile)==24*1024,"KDA CUDA shared memory");
+static_assert(sizeof(CudaScanTile<true>)<=36*1024,"KDA CUDA reverse shared memory");
+static_assert(sizeof(CudaScanTile<false>)<=20*1024,"KDA CUDA forward shared memory");
 
-template<bool Rev> DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTile &sm) {
-    int lane=threadIdx.x%32,w=threadIdx.x/32,col=4*w;
-    int f=blockIdx.x*32+lane,count=(s.T+31)/32;
-    float state[4][2]={};
+// Interleave four independent XOR trees without reordering any sum.
+// Both bounds are uniform across the warp, even on a short final panel.
+template<bool Rev> DEV float cuda_dots(const float *panel,int lane,int base,
+                                       int i,int end,float s0,float s1,float rhs) {
+    #pragma unroll 1
+    for(;i+4<=end;i+=4) {
+        float dots[4];
+        #pragma unroll
+        for(int j=0;j<4;++j) {
+            int a=(i+j-base)*64+lane;
+            dots[j]=panel[a]*s0+panel[a+32]*s1;
+        }
+        #pragma unroll
+        for(int delta=16;delta;delta>>=1) {
+            #pragma unroll
+            for(int j=0;j<4;++j) dots[j]+=__shfl_xor(dots[j],delta,32);
+        }
+        #pragma unroll
+        for(int j=0;j<4;++j) if(lane==i+j) rhs+=Rev?dots[j]:-dots[j];
+    }
+    for(;i<end;++i) {
+        int a=(i-base)*64+lane;
+        float dot=wave(panel[a]*s0+panel[a+32]*s1);
+        if(lane==i) rhs+=Rev?dot:-dot;
+    }
+    return rhs;
+}
+
+// Forward stages the entire chunk. Reverse uses two panels so Y, P,
+// K and four Q heads fit alongside the chunk-wide transposes and dO.
+// Heads=0 handles tails and arbitrary head counts, staging up to four.
+template<bool Rev,bool Full,int Heads>
+DEV void cuda_scan(Shape s,Kda x,float *buf,Grad y,CudaScanTile<Rev> &sm) {
+    constexpr int Rows=Rev?16:32;
+    int tid=threadIdx.x,lane=tid%32,w=tid/32,f0=blockIdx.x*8;
+    int t=tid/8,v=tid%8,slot=scan_slot(t,v),own=scan_slot(lane,w);
+    int count=(s.T+31)/32;
+    float s0=0.f,s1=0.f;
     bool next_bos=true;
     for(int step=0;step<count;++step) {
         Chunk c(s,buf,Rev?count-1-step:step);
         ScanBounds span(c,x,Rev,next_bos);
-        float next[4][2]={};
-        #pragma unroll
-        for(int v=0;v<4;++v) {
-            if(span.reset) state[v][0]=state[v][1]=0.f;
-            sm.io[lane][lane^(col+v)]=state[v][0];
-            sm.aux[lane][lane^(col+v)]=state[v][1];
-        }
-        // Each token panel has just one consumer range. At a BOS,
-        // leave rows outside that range unstaged.
-        int dot_begin=Rev?span.suffix:0,dot_end=Rev?c.n:span.prefix;
-        int update_begin=Rev?0:span.suffix,update_end=Rev?span.prefix:c.n;
-        const float *panel=Rev?c.a->p:c.a->r;
-        // Two rows per warp, one contiguous vector per lane.
-        int row_offset=threadIdx.x/16,d=(lane%16)*4;
-        for(int i=dot_begin+row_offset;i<dot_end;i+=16)
-            stage<float4>(sm.w[i]+d,c.a->w+i*64+d);
-        for(int i=update_begin+row_offset;i<update_end;i+=16)
-            stage<float4>(sm.pr[i]+d,panel+i*64+d);
-        __syncthreads();
-        float *saved=Rev?c.a->fs:c.a->sin;
-        #pragma unroll
-        for(int i=w;i<32;i+=8) {
-            saved[i*64+f]=sm.io[i][i^lane];
-            saved[(i+32)*64+f]=sm.aux[i][i^lane];
-            // Only this thread reads and replaces this transposed cell.
-            if(i<c.n) sm.io[i][i^lane]=c.a->u0[i*64+f];
-        }
-        __syncthreads();
-        if(span.carry) {
-            const float *p=Rev?sm.pr[c.n-1]:c.a->p+(c.n-1)*64;
-            float p0=p[lane],p1=p[lane+32];
-            #pragma unroll
-            for(int v=0;v<4;++v) {
-                next[v][0]=p0*state[v][0]; next[v][1]=p1*state[v][1];
-            }
-        }
-        // Keep one token per lane in registers. The same thread reads
-        // and replaces each swizzled cell, including on partial chunks.
-        float rhs[4];
-        #pragma unroll
-        for(int v=0;v<4;++v) rhs[v]=lane<c.n?sm.io[lane][lane^(col+v)]:0.f;
-        #pragma unroll 1
-        for(int i=dot_begin;i<dot_end;++i) {
-            float w0=sm.w[i][lane],w1=sm.w[i][lane+32];
-            #pragma unroll
-            for(int v=0;v<4;++v) {
-                float dot=wave(w0*state[v][0]+w1*state[v][1]);
-                if(lane==i) rhs[v]+=Rev?dot:-dot;
-            }
-        }
-        #pragma unroll 1
-        for(int i=update_begin;i<update_end;++i) {
-            float u[4];
-            #pragma unroll
-            for(int v=0;v<4;++v) u[v]=__shfl(rhs[v],i,32);
-            float term[4][2];
-            if constexpr(Rev) {
-                I64 kv=I64(c.kv(i))*64+lane;
-                float k0=x.k[kv],k1=x.k[kv+32],beta=x.beta[c.kv(i)];
+        int n=Full?32:c.n;
+        if(span.reset) s0=s1=0.f;
+        sm.saved[0][own]=s0; sm.saved[1][own]=s1;
+        if(t<n) sm.rhs[slot]=c.a->u0[t*64+f0+v];
+        if constexpr(Rev) {
+            if(t<span.prefix) {
                 #pragma unroll
-                for(int v=0;v<4;++v) {
-                    term[v][0]=-beta*u[v]*k0; term[v][1]=-beta*u[v]*k1;
-                }
-                // Cooperatively load 32 consecutive (token,head) rows
-                // of dO, including groups wider than a single panel.
-                for(int h=0;h<c.m;++h) {
-                    int r=i*c.m+h;
-                    if(!(r%32)) {
-                        if(r) __syncthreads();
-                        for(int j=w;j<32 && r+j<span.prefix*c.m;j+=8) {
-                            I64 q=I64(c.qh((r+j)/c.m,(r+j)%c.m))*64;
-                            sm.aux[j][j^lane]=y.go[q+f];
-                        }
-                        __syncthreads();
-                    }
-                    I64 q=I64(c.qh(i,h))*64+lane;
-                    float q0=x.q[q],q1=x.q[q+32];
-                    #pragma unroll
-                    for(int v=0;v<4;++v) {
-                        float go=sm.aux[r%32][(r%32)^(col+v)];
-                        term[v][0]+=go*q0; term[v][1]+=go*q1;
-                    }
-                }
+                for(int h=0;h<(Heads?Heads:4);++h)
+                    if(Heads || h<c.m)
+                        sm.go[h][tid]=y.go[I64(c.qh(t,h))*64+f0+v];
             }
+        }
+        // Carry precedes all low-rank updates, including in reverse.
+        int last=(n-1)*64+lane;
+        float next0=span.carry?c.a->p[last]*s0:0.f;
+        float next1=span.carry?c.a->p[last+32]*s1:0.f;
+        float rhs=0.f,beta=0.f;
+        #pragma unroll 1
+        for(int base=0;base<32;base+=Rows) {
             #pragma unroll
-            for(int v=0;v<4;++v) {
-                next[v][0]+=sm.pr[i][lane]*(Rev?term[v][0]:u[v]);
-                next[v][1]+=sm.pr[i][lane+32]*(Rev?term[v][1]:u[v]);
+            for(int part=0;part<Rows/16;++part) {
+                int j=part*1024+tid*4;
+                int i=base+j/64,d=j%64;
+                if(Rev?(i>=span.suffix && i<n):i<span.prefix)
+                    stage<float4>(sm.panel[0]+j,c.a->w+i*64+d);
+                if constexpr(Rev) {
+                    if(i<span.prefix) {
+                        stage<float4>(sm.panel[1]+j,c.a->p+i*64+d);
+                        stage<float4>(sm.panel[2]+j,x.k+I64(c.kv(i))*64+d);
+                        #pragma unroll
+                        for(int h=0;h<(Heads?Heads:4);++h)
+                            if(Heads || h<c.m)
+                                stage<float4>(sm.panel[3+h]+j,x.q+I64(c.qh(i,h))*64+d);
+                    }
+                } else if(i>=span.suffix && i<n) {
+                    stage<float4>(sm.panel[1]+j,c.a->r+i*64+d);
+                }
             }
+            __syncthreads();
+            if(!base) {
+                float *saved=Rev?c.a->fs:c.a->sin;
+                saved[t*64+f0+v]=sm.saved[0][slot];
+                saved[(t+32)*64+f0+v]=sm.saved[1][slot];
+                if(lane<n) {
+                    rhs=sm.rhs[own];
+                    if constexpr(Rev) beta=x.beta[c.kv(lane)];
+                }
+            }
+            int first=Rev && span.suffix>base?span.suffix:base;
+            int end=smaller(base+Rows,Rev?n:span.prefix);
+            rhs=cuda_dots<Rev>(sm.panel[0],lane,base,first,end,s0,s1,rhs);
+            float value=Rev?beta*rhs:rhs;
+            int stop=smaller(base+Rows,Rev?span.prefix:n);
+            #pragma unroll 1
+            for(int start=Rev?base:span.suffix;start<stop;start+=4) {
+                #pragma unroll
+                for(int r=0;r<4;++r) {
+                    int i=start+r;
+                    if(i>=stop) break;
+                    int a=(i-base)*64+lane;
+                    float u=__shfl(value,i,32);
+                    float t0=u,t1=u;
+                    if constexpr(Rev) {
+                        t0=-u*sm.panel[2][a]; t1=-u*sm.panel[2][a+32];
+                        #pragma unroll
+                        for(int h=0;h<(Heads?Heads:4);++h) {
+                            if(!Heads && h>=c.m) continue;
+                            float go=sm.go[h][i*8+w];
+                            t0+=go*sm.panel[3+h][a]; t1+=go*sm.panel[3+h][a+32];
+                        }
+                        if constexpr(!Heads) {
+                            for(int h=4;h<c.m;++h) {
+                                I64 q=I64(c.qh(i,h))*64;
+                                float go=y.go[q+f0+w];
+                                t0+=go*x.q[q+lane]; t1+=go*x.q[q+lane+32];
+                            }
+                        }
+                    }
+                    next0+=sm.panel[1][a]*t0; next1+=sm.panel[1][a+32]*t1;
+                }
+            }
+            if(base+Rows==32) {
+                sm.rhs[own]=rhs;
+                if constexpr(Rev) sm.dv[own]=value;
+            }
+            __syncthreads();
         }
-        #pragma unroll
-        for(int v=0;v<4;++v) sm.io[lane][lane^(col+v)]=rhs[v];
-        __syncthreads();
-        for(int i=w;i<c.n;i+=8) {
-            float z=sm.io[i][i^lane];
-            (Rev?c.a->z:c.a->u)[i*64+f]=z;
-            if constexpr(Rev) y.dv[I64(c.kv(i))*64+f]=x.beta[c.kv(i)]*z;
+        // Each reader is also the next writer of this RHS cell.
+        // The next dV write follows the next panel's load barrier.
+        if(t<n) {
+            float z=sm.rhs[slot];
+            (Rev?c.a->z:c.a->u)[t*64+f0+v]=z;
+            if constexpr(Rev) y.dv[I64(c.kv(t))*64+f0+v]=sm.dv[slot];
         }
-        #pragma unroll
-        for(int v=0;v<4;++v) {
-            state[v][0]=next[v][0]; state[v][1]=next[v][1];
-        }
-        __syncthreads();
+        s0=next0; s1=next1;
     }
 }
 KERNEL __launch_bounds__(256) void kda_forward_scan(Shape s,Kda x,float *buf) {
-    __shared__ CudaScanTile sm;
-    cuda_scan<false>(s,x,buf,Grad{},sm);
+    __shared__ CudaScanTile<false> sm;
+    if(s.T%32==0) cuda_scan<false,true,0>(s,x,buf,Grad{},sm);
+    else cuda_scan<false,false,0>(s,x,buf,Grad{},sm);
 }
 KERNEL __launch_bounds__(256) void kda_reverse_scan(Shape s,Kda x,float *buf,Grad y) {
-    __shared__ CudaScanTile sm;
-    cuda_scan<true>(s,x,buf,y,sm);
+    __shared__ CudaScanTile<true> sm;
+    if(s.T%32==0 && s.H==s.G) cuda_scan<true,true,1>(s,x,buf,y,sm);
+    else if(s.T%32==0 && s.H==2*s.G) cuda_scan<true,true,2>(s,x,buf,y,sm);
+    else if(s.T%32==0 && s.H==3*s.G) cuda_scan<true,true,3>(s,x,buf,y,sm);
+    else if(s.T%32==0 && s.H==4*s.G) cuda_scan<true,true,4>(s,x,buf,y,sm);
+    else cuda_scan<true,false,0>(s,x,buf,y,sm);
 }
+
+// A 2x2 warp grid covers [32 tokens,16 values] for the solve correction
+// and two [32 keys,16 values] slabs for the recurrent state. Alternate
+// two pages so each barrier both publishes one and retires the other.
+struct alignas(16) TcScanTile {
+    float mat[32*64],b[64*16];
+    // XOR within each row preserves aligned float4 copies. A warp reads
+    // either 8 rows x 4 keys or 4 rows x 8 keys (transposed update).
+    DEV static int a_slot(int i,int d,bool transpose) {
+        return i*64+(d^(transpose?(i%4)*8:(i%8)*4));
+    }
+    DEV static int b_slot(int i,int v) { return i*16+(v^((i&2)*4)); }
+};
+static_assert(sizeof(TcScanTile[2])==24*1024,"KDA CUDA TC scan shared memory");
+
+DEV float4 tc_load(const float *p) {
+    if(!(reinterpret_cast<unsigned long long>(p)&15))
+        return *reinterpret_cast<const float4 *>(p);
+    return {p[0],p[1],p[2],p[3]};
+}
+
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+DEV unsigned tc_round(float x) {
+    unsigned r;
+    asm("cvt.rna.tf32.f32 %0, %1;" : "=r"(r) : "f"(x));
+    return r;
+}
+DEV void tc_mma(FragC &c,FragA a,FragB b) {
+    asm volatile("mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
+                 "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};"
+                 : "+f"(c.d[0]), "+f"(c.d[1]), "+f"(c.d[2]), "+f"(c.d[3])
+                 : "r"(a.a0), "r"(a.a1), "r"(a.a2), "r"(a.a3),
+                   "r"(b.b0), "r"(b.b1));
+}
+#endif
+
+template<bool Update> DEV float tc_a(const TcScanTile &sm,int row,int k) {
+    return sm.mat[Update?sm.a_slot(k,row,true):sm.a_slot(row,k,false)];
+}
+
+// Only full live RHS tiles may multiply a potentially nonfinite state.
+// On a straddling warp, predicate each scalar dot instead: even a zero
+// row of W must never multiply another document's NaN. For the transposed
+// update both operands are zeroed along the reduction axis before MMA.
+template<bool Update> DEV void tc_product(const TcScanTile &sm,FragC &acc,
+                                         int row,int v,int lo,int hi) {
+    constexpr int K=Update?32:64;
+    int g=(threadIdx.x%32)/4,t=threadIdx.x%4;
+    if(hi<=row || lo>=row+16) return;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    if(Update || (lo<=row && row+16<=hi)) {
+        #pragma unroll
+        for(int k=0;k<K;k+=8) {
+            FragA a={tc_round(tc_a<Update>(sm,row+g,k+t)),
+                     tc_round(tc_a<Update>(sm,row+g+8,k+t)),
+                     tc_round(tc_a<Update>(sm,row+g,k+t+4)),
+                     tc_round(tc_a<Update>(sm,row+g+8,k+t+4))};
+            FragB b={tc_round(sm.b[sm.b_slot(k+t,v+g)]),
+                     tc_round(sm.b[sm.b_slot(k+t+4,v+g)])};
+            tc_mma(acc,a,b);
+        }
+        return;
+    }
+#endif
+    #pragma unroll
+    for(int j=0;j<4;++j) {
+        int i=row+g+8*(j/2);
+        if(i>=lo && i<hi) {
+            #pragma unroll 4
+            for(int k=0;k<K;++k)
+                acc.d[j]+=tc_a<Update>(sm,i,k)*sm.b[sm.b_slot(k,v+2*t+j%2)];
+        }
+    }
+}
+
+// Adjacent C registers cover two consecutive values. Public pointers may
+// be scalar-aligned, so only use vector instructions for aligned slices.
+DEV float2 tc_pair_load(const float *p) {
+    if(!(reinterpret_cast<unsigned long long>(p)&7))
+        return *reinterpret_cast<const float2 *>(p);
+    return {p[0],p[1]};
+}
+DEV void tc_pair_store(float *p,float2 z) {
+    if(!(reinterpret_cast<unsigned long long>(p)&7))
+        *reinterpret_cast<float2 *>(p)=z;
+    else { p[0]=z.x; p[1]=z.y; }
+}
+
+DEV void tc_stage_query(TcScanTile &dst,int i,int d,float4 p,float4 a) {
+    *reinterpret_cast<float4 *>(dst.mat+dst.a_slot(i,d,true))=
+        float4{p.x*a.x,p.y*a.y,p.z*a.z,p.w*a.w};
+}
+
+// For small grids each warp owns a single 16x8 state fragment. The first
+// two warps compute the RHS and all four cooperate on staging and updates.
+// Keep 16 values per block for larger grids to amortize P/Q/W traffic.
+template<bool Rev,bool Narrow> DEV void tc_scan(Shape s,Kda x,float *buf,Grad y,TcScanTile (&pages)[2]) {
+    TcScanTile &sm=pages[0];
+    int tid=threadIdx.x,warp=tid/32,g=(tid%32)/4,t=tid%4;
+    constexpr int Width=Narrow?8:16,Slabs=Width/8;
+    int row=16*(warp/Slabs),v=8*(warp%Slabs),f0=blockIdx.x*Width;
+    int col=v+2*t,d=(tid%16)*4,count=(s.T+31)/32;
+    FragC state[Slabs]={};
+    bool next_bos=true;
+    for(int step=0;step<count;++step) {
+        Chunk c(s,buf,Rev?count-1-step:step);
+        ScanBounds span(c,x,Rev,next_bos);
+        int lo=Rev?span.suffix:0,hi=Rev?c.n:span.prefix;
+        float *saved=Rev?c.a->fs:c.a->sin;
+        #pragma unroll
+        for(int slab=0;slab<Slabs;++slab) {
+            #pragma unroll
+            for(int r=0;r<2;++r) {
+                int key=row+g+8*r+32*slab;
+                float carry=span.carry?c.a->p[(c.n-1)*64+key]:0.f;
+                float2 z=span.reset?float2{}:float2{state[slab].d[2*r],state[slab].d[2*r+1]};
+                tc_pair_store(saved+key*64+f0+col,z);
+                *reinterpret_cast<float2 *>(sm.b+sm.b_slot(key,col))=z;
+                state[slab].d[2*r]=span.carry?carry*z.x:0.f;
+                state[slab].d[2*r+1]=span.carry?carry*z.y:0.f;
+            }
+        }
+        // Prefetch the first update panel while the state product runs.
+        float4 p[4],panel[4];
+        #pragma unroll
+        for(int r=0;r<4;++r) {
+            int i=tid/16+8*r,off=i*64+d;
+            float4 w=i>=lo && i<hi?tc_load(c.a->w+off):float4{};
+            *reinterpret_cast<float4 *>(sm.mat+sm.a_slot(i,d,false))=w;
+            if constexpr(Rev) {
+                p[r]=i<span.prefix?tc_load(c.a->p+off):float4{};
+                panel[r]=i<span.prefix?tc_load(x.k+I64(c.kv(i))*64+d):float4{};
+            } else panel[r]=i>=span.suffix && i<c.n?tc_load(c.a->r+off):float4{};
+        }
+        FragC rhs={};
+        float beta[2]={};
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            int i=row+g+8*r;
+            if(i<c.n) {
+                if constexpr(Rev) beta[r]=x.beta[c.kv(i)];
+                float2 z=tc_pair_load(c.a->u0+i*64+f0+col);
+                rhs.d[2*r]=z.x; rhs.d[2*r+1]=z.y;
+            }
+        }
+        // Page 0 holds the RHS. The first barrier also retires page 1
+        // from the preceding chunk. Load two query heads ahead on the
+        // common four-head path, and fetch all their dO vectors here.
+        int token=tid/(Width/4),f=(tid%(Width/4))*4;
+        float4 go[4],query[2][4];
+        if constexpr(Rev) if(c.m==4) {
+            #pragma unroll
+            for(int h=0;h<4;++h) {
+                go[h]=token<span.prefix?tc_load(y.go+I64(c.qh(token,h))*64+f0+f):float4{};
+                if(h<2) {
+                    #pragma unroll
+                    for(int r=0;r<4;++r) {
+                        int i=tid/16+8*r;
+                        query[h][r]=i<span.prefix?tc_load(x.q+I64(c.qh(i,h))*64+d):float4{};
+                    }
+                }
+            }
+        }
+        __syncthreads();
+        FragC correction={};
+        tc_product<false>(sm,correction,row,v,lo,hi);
+        #pragma unroll
+        for(int r=0;r<4;++r) {
+            int i=tid/16+8*r;
+            float4 a=panel[r];
+            if constexpr(Rev) {
+                float4 scale=p[r];
+                a={-scale.x*a.x,-scale.y*a.y,-scale.z*a.z,-scale.w*a.w};
+            }
+            *reinterpret_cast<float4 *>(pages[1].mat+sm.a_slot(i,d,true))=a;
+        }
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            int i=row+g+8*r;
+            float2 val={};
+            if(i<c.n) {
+                int j=2*r;
+                float2 z={rhs.d[j]+(Rev?correction.d[j]:-correction.d[j]),
+                          rhs.d[j+1]+(Rev?correction.d[j+1]:-correction.d[j+1])};
+                tc_pair_store((Rev?c.a->z:c.a->u)+i*64+f0+col,z);
+                if constexpr(Rev) {
+                    float2 dv={beta[r]*z.x,beta[r]*z.y};
+                    tc_pair_store(y.dv+I64(c.kv(i))*64+f0+col,dv);
+                    if(i<span.prefix) val=dv;
+                } else if(i>=span.suffix) val=z;
+            }
+            if(i<32) *reinterpret_cast<float2 *>(pages[1].b+sm.b_slot(i,col))=val;
+        }
+        __syncthreads();
+        // Page 1 is ready and page 0 is free, even when BOS kills dS.
+        if(Rev && !span.prefix) continue;
+        #pragma unroll
+        for(int slab=0;slab<Slabs;++slab)
+            tc_product<true>(pages[1],state[slab],row+32*slab,v,0,64);
+        if constexpr(Rev) {
+            if(c.m==4) {
+                #pragma unroll
+                for(int h=0;h<4;++h) {
+                    TcScanTile &dst=pages[h%2];
+                    #pragma unroll
+                    for(int r=0;r<4;++r) {
+                        int i=tid/16+8*r;
+                        float4 a=query[h%2][r];
+                        if(h<2) query[h%2][r]=i<span.prefix?
+                            tc_load(x.q+I64(c.qh(i,h+2))*64+d):float4{};
+                        tc_stage_query(dst,i,d,p[r],a);
+                    }
+                    if(token<32) *reinterpret_cast<float4 *>(dst.b+sm.b_slot(token,f))=go[h];
+                    __syncthreads();
+                    #pragma unroll
+                    for(int slab=0;slab<Slabs;++slab)
+                        tc_product<true>(dst,state[slab],row+32*slab,v,0,64);
+                }
+            } else {
+                for(int h=0;h<c.m;++h) {
+                    TcScanTile &dst=pages[h%2];
+                    #pragma unroll
+                    for(int r=0;r<4;++r) {
+                        int i=tid/16+8*r;
+                        float4 a=i<span.prefix?tc_load(x.q+I64(c.qh(i,h))*64+d):float4{};
+                        tc_stage_query(dst,i,d,p[r],a);
+                    }
+                    if(token<32) *reinterpret_cast<float4 *>(dst.b+sm.b_slot(token,f))=
+                        token<span.prefix?tc_load(y.go+I64(c.qh(token,h))*64+f0+f):float4{};
+                    __syncthreads();
+                    #pragma unroll
+                    for(int slab=0;slab<Slabs;++slab)
+                        tc_product<true>(dst,state[slab],row+32*slab,v,0,64);
+                }
+                // An odd tail still reads page 0, the next RHS destination.
+                if(c.m&1) __syncthreads();
+            }
+        }
+    }
+}
+KERNEL __launch_bounds__(128) void kda_forward_scan_tc(Shape s,Kda x,float *buf) {
+    __shared__ TcScanTile sm[2];
+    if(gridDim.x==8) tc_scan<false,true>(s,x,buf,Grad{},sm);
+    else tc_scan<false,false>(s,x,buf,Grad{},sm);
+}
+KERNEL __launch_bounds__(128) void kda_reverse_scan_tc(Shape s,Kda x,float *buf,Grad y) {
+    __shared__ TcScanTile sm[2];
+    if(gridDim.x==8) tc_scan<true,true>(s,x,buf,y,sm);
+    else tc_scan<true,false>(s,x,buf,y,sm);
+}
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+
+// Each warp forms 16 directional keys for one destination. Walk gates
+// backwards in FP32, stopping at BOS. No prefix quotient, even at alpha=0.
+// The four warp-private panels double as the initial broadcast of K.
+struct alignas(16) TcPairsTile {
+    float alpha[2048],panel[4][1024];
+};
+static_assert(sizeof(TcPairsTile)<=24*1024,"KDA TC pairs shared memory");
+
+KERNEL __launch_bounds__(128) void kda_pairs_tc(Shape s,Kda x,float *buf) {
+    __shared__ TcPairsTile sm;
+    Chunk c(s,buf,blockIdx.x/2);
+    int base=16*(blockIdx.x%2),tid=threadIdx.x,l=tid%32,w=tid/32;
+    if(base>=c.n) return;
+    Segments seg(c,x);
+    int g=l/4,t=l%4;
+    #pragma unroll
+    for(int r=0;r<4;++r) {
+        int i=tid/16+8*r,d=4*(tid%16);
+        if(i>=base && i<c.n)
+            stage<float4>(sm.alpha+i*64+d,x.alpha+I64(c.kv(i))*64+d);
+        if(r<2) {
+            float4 k=base+i<c.n?tc_load(x.k+I64(c.kv(base+i))*64+d):float4{};
+            *reinterpret_cast<float4 *>(sm.panel[0]+i*64+d)=k;
+        }
+    }
+    __syncthreads();
+    float key[16][2];
+    #pragma unroll
+    for(int j=0;j<16;++j) {
+        key[j][0]=sm.panel[0][j*64+l];
+        key[j][1]=sm.panel[0][j*64+l+32];
+    }
+    __syncthreads();
+    if(!base && !w) {
+        float a=1,b=1;
+        for(int i=0;i<c.n;++i) {
+            a=i<seg.prefix(c.n)?a*sm.alpha[i*64+l]:0.f;
+            b=i<seg.prefix(c.n)?b*sm.alpha[i*64+l+32]:0.f;
+            c.a->p[i*64+l]=a; c.a->p[i*64+l+32]=b;
+        }
+    }
+    float *panel=sm.panel[w];
+    for(int i=base+w;i<c.n;i+=4) {
+        int lo=seg.first(i);
+        float a=1,b=1;
+        for(int j=i;j>=base+16 && j>lo;--j) {
+            a*=sm.alpha[j*64+l]; b*=sm.alpha[j*64+l+32];
+        }
+        #pragma unroll
+        for(int j=15;j>=0;--j) {
+            int p=base+j;
+            bool live=p>=lo && p<=i;
+            float ka=live?a*key[j][0]:0.f,kb=live?b*key[j][1]:0.f;
+            int off=TcScanTile::a_slot(j,l,false);
+            panel[off]=ka; panel[off+32]=kb;
+            if(p>lo && p<=i) {
+                a*=sm.alpha[p*64+l]; b*=sm.alpha[p*64+l+32];
+            }
+        }
+        __syncwarp();
+        if(i==c.n-1) {
+            #pragma unroll
+            for(int j=0;j<16;++j) {
+                int p=base+j,off=TcScanTile::a_slot(j,l,false);
+                if(p<c.n) {
+                    c.a->r[p*64+l]=panel[off]; c.a->r[p*64+l+32]=panel[off+32];
+                }
+            }
+        }
+        // One column per query and one for the lower triangle.
+        for(int h=0;h<c.m;h+=7) {
+            const float *rhs=g==7?x.k+I64(c.kv(i))*64:
+                (h+g<c.m?x.q+I64(c.qh(i,h+g))*64:nullptr);
+            FragC sums={};
+            #pragma unroll
+            for(int d=0;d<64;d+=8) {
+                int off=TcScanTile::a_slot(g,d+t,false);
+                FragA lhs={tc_round(panel[off]),tc_round(panel[off+512]),
+                           tc_round(panel[off^4]),tc_round(panel[(off^4)+512])};
+                FragB col={rhs?tc_round(rhs[d+t]):0u,rhs?tc_round(rhs[d+t+4]):0u};
+                tc_mma(sums,lhs,col);
+            }
+            #pragma unroll
+            for(int j=0;j<4;++j) {
+                int p=base+g+8*(j/2),head=2*t+j%2;
+                if(p>i) continue;
+                float z=p>=lo?sums.d[j]:0.f;
+                if(head==7) {
+                    if(!h && p<i) c.L(i,p)=z;
+                } else if(h+head<c.m) c.A(h+head,i,p)=z;
+            }
+        }
+        __syncwarp();
+    }
+}
+
+DEV bool nonfinite(float x) { return (__float_as_uint(x)&0x7fffffffu)>=0x7f800000u; }
+
+struct alignas(16) TcReadTile {
+    union {
+        struct { float sin[4096],u[2048]; } rhs;
+        struct { float qp[2048],a[1024],out[2048]; } head;
+    };
+    DEV static int slot(int i,int v) { return i*64+(v^((i%4)*8)); }
+};
+static_assert(sizeof(TcReadTile)<=24*1024,"KDA TC read shared memory");
+
+// A warp owns all 32 rows of eight values. Keep its Sin and U fragments
+// in registers for every head, so the shared tile can be reused for QP/A.
+KERNEL __launch_bounds__(256) void kda_read_tc(Shape s,Kda x,float *buf) {
+    __shared__ TcReadTile sm;
+    Chunk c(s,buf,blockIdx.x);
+    Segments seg(c,x);
+    int prefix=seg.prefix(c.n),tid=threadIdx.x,w=tid/32,g=(tid%32)/4,t=tid%4;
+    int d=(tid%16)*4;
+    bool bad=false;
+    float4 scale[2];
+    #pragma unroll
+    for(int r=0;r<4;++r) {
+        int i=tid/16+r*16,off=sm.slot(i,d);
+        float4 a=prefix?tc_load(c.a->sin+i*64+d):float4{};
+        *reinterpret_cast<float4 *>(sm.rhs.sin+off)=a;
+        if(r<2) {
+            scale[r]=i<prefix?tc_load(c.a->p+i*64+d):float4{};
+            float4 b=i<c.n?tc_load(c.a->u+i*64+d):float4{};
+            *reinterpret_cast<float4 *>(sm.rhs.u+off)=b;
+            bad|=nonfinite(b.x)||nonfinite(b.y)||nonfinite(b.z)||nonfinite(b.w);
+        }
+    }
+    // A masked zero times NaN still poisons a dot. Keep the same path on
+    // both sides of any internal BOS, even when only one side is poisoned.
+    if(__syncthreads_or(bad || !seg.no_internal_bos())) {
+        for(int i=w;i<c.n;i+=8) {
+            int lo=seg.first(i);
+            for(int h=0;h<c.m;++h) {
+                I64 q=I64(c.qh(i,h))*64;
+                float a=0,b=0;
+                if(i<prefix) {
+                    #pragma unroll 4
+                    for(int k=0;k<64;++k) {
+                        float z=x.q[q+k]*c.a->p[i*64+k];
+                        int off=sm.slot(k,tid%32);
+                        a+=z*sm.rhs.sin[off]; b+=z*sm.rhs.sin[off+32];
+                    }
+                }
+                for(int j=lo;j<=i;++j) {
+                    float z=c.A(h,i,j);
+                    int off=sm.slot(j,tid%32);
+                    a+=z*sm.rhs.u[off]; b+=z*sm.rhs.u[off+32];
+                }
+                x.out[q+tid%32]=a; x.out[q+tid%32+32]=b;
+            }
+        }
+        return;
+    }
+    FragB b[12];
+    #pragma unroll
+    for(int k=0;k<12;++k) {
+        const float *p=k<8?sm.rhs.sin:sm.rhs.u;
+        int off=sm.slot((k%8)*8+t,w*8+g);
+        b[k]={tc_round(p[off]),tc_round(p[off+4*64])};
+    }
+    __syncthreads();
+    for(int h=0;h<c.m;++h) {
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            int i=tid/16+16*r;
+            float4 q=i<prefix?tc_load(x.q+I64(c.qh(i,h))*64+d):float4{};
+            float4 p=scale[r];
+            *reinterpret_cast<float4 *>(sm.head.qp+TcScanTile::a_slot(i,d,false))=
+                float4{q.x*p.x,q.y*p.y,q.z*p.z,q.w*p.w};
+        }
+        #pragma unroll
+        for(int r=0;r<4;++r) {
+            int i=w+8*r,j=tid%32;
+            sm.head.a[i*32+(j^((i%8)*4))]=i<c.n && j<=i?c.A(h,i,j):0.f;
+        }
+        __syncthreads();
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            FragC acc={};
+            #pragma unroll
+            for(int k=0;k<12;++k) {
+                int stride=k<8?64:32;
+                const float *p=k<8?sm.head.qp:sm.head.a;
+                int off=(16*r+g)*stride+(((k%8)*8+t)^(g*4));
+                FragA a={tc_round(p[off]),tc_round(p[off+8*stride]),
+                         tc_round(p[off^4]),tc_round(p[(off^4)+8*stride])};
+                tc_mma(acc,a,b[k]);
+            }
+            #pragma unroll
+            for(int j=0;j<4;++j) {
+                int i=16*r+g+8*(j/2),v=w*8+2*t+j%2;
+                sm.head.out[i*64+(v^(g*4))]=acc.d[j];
+            }
+        }
+        __syncthreads();
+        #pragma unroll
+        for(int r=0;r<2;++r) {
+            int i=tid/16+16*r;
+            if(i<c.n) stage<float4>(x.out+I64(c.qh(i,h))*64+d,
+                                    sm.head.out+TcScanTile::a_slot(i,d,false));
+        }
+        // The next head writes disjoint QP/A storage until its barrier.
+    }
+}
+
+// Two groups of four warps share the same dV and dO. Within a group
+// each warp owns 16 values and 16 keys. Checkpoint every eight tokens,
+// replay four at a time, and recycle the initial panels for reductions.
+template<int N> struct alignas(16) TcReplay {
+    float u[N*64],key[N*32],gate[N*32];
+
+    DEV void load(Chunk c,Kda x,int base,int d0,unsigned resets) {
+        int tid=threadIdx.x;
+        #pragma unroll
+        for(int j=tid;j<N*32;j+=256) {
+            int i=base+j/32;
+            I64 k=i<c.n?I64(c.kv(i))*64+d0+j%32:0;
+            key[j]=i<c.n?x.k[k]:0.f;
+            gate[j]=i<c.n && !((resets>>i)&1u)?x.alpha[k]:0.f;
+        }
+        #pragma unroll
+        for(int j=tid;j<N*16;j+=256) {
+            int i=base+j/16;
+            *reinterpret_cast<float4 *>(u+4*j)=i<c.n?
+                tc_load(c.a->u+i*64+4*(j%16)):float4{};
+        }
+    }
+};
+
+struct alignas(16) TcColumnTile {
+    TcReplay<8> replay;
+    float dv[256],go[4][256],q[4][128];
+    // The first strip's input barrier retires the initial checkpoints'
+    // source panels before any warp writes its partials.
+    union {
+        TcReplay<24> initial;
+        float partial[4][4][6][32];
+    };
+};
+static_assert(sizeof(TcColumnTile)==23*1024,"KDA TC columns shared memory");
+
+struct TcRows { float x[2][4]; };
+template<int N> DEV TcRows tc_advance(TcRows prev,const TcReplay<N> &sm,
+                                     int p,int g,int v,bool reset) {
+    TcRows next;
+    #pragma unroll
+    for(int r=0;r<2;++r) {
+        int k=p*32+g+8*r;
+        #pragma unroll
+        for(int j=0;j<4;++j) {
+            float old=reset?0.f:prev.x[r][j]*sm.gate[k];
+            next.x[r][j]=old+sm.key[k]*sm.u[p*64+v+4*j];
+        }
+    }
+    return next;
+}
+
+KERNEL __launch_bounds__(256,2) void kda_columns_tc(Shape s,Kda x,float *buf,Grad y) {
+    __shared__ TcColumnTile sm;
+    Chunk c(s,buf,blockIdx.x/2);
+    int d0=32*(blockIdx.x%2),tid=threadIdx.x,w=tid/32%4,g=(tid%32)/4,t=tid%4;
+    int key0=16*(tid/128)+g,v=16*w+t;
+    unsigned resets=Segments(c,x).starts;
+    sm.initial.load(c,x,0,d0,resets);
+    TcRows state,ds;
+    #pragma unroll
+    for(int r=0;r<2;++r) {
+        #pragma unroll
+        for(int j=0;j<4;++j) {
+            int k=(d0+key0+8*r)*64+v+4*j;
+            state.x[r][j]=c.a->sin[k]; ds.x[r][j]=c.a->fs[k];
+        }
+    }
+    __syncthreads();
+    TcRows start[4];
+    #pragma unroll
+    for(int p=0;p<24;++p) {
+        if(p%8==0) start[p/8]=state;
+        state=tc_advance(state,sm.initial,p,key0,v,(resets>>p)&1u);
+    }
+    start[3]=state;
+    #pragma unroll 1
+    for(int base=28;base>=0;base-=4) {
+        if(base>=c.n) continue;
+        int offset=base%8;
+        // A short final group may begin directly with its lower half.
+        if(offset || base+4>=c.n) sm.replay.load(c,x,base-offset,d0,resets);
+        int h=tid/64,i=base+(tid%64)/16,d=tid%16;
+        bool live=h<c.m && i<c.n;
+        I64 q=live?I64(c.qh(i,h))*64:0;
+        if(!h && i<c.n)
+            stage<float4>(sm.dv+4*(tid%64),y.dv+I64(c.kv(i))*64+4*d);
+        float4 go=live?tc_load(y.go+q+4*d):float4{};
+        *reinterpret_cast<float4 *>(sm.go[h]+(4*(tid%64)^(h*8)))=go;
+        // XOR each head into a separate bank group for the A fragment.
+        float2 query=live?tc_pair_load(x.q+q+d0+2*d):float2{};
+        *reinterpret_cast<float2 *>(sm.q[h]+(2*(tid%64)^(h*8)))=query;
+        TcRows rows[5];
+        #pragma unroll
+        for(int r=0;r<4;++r) if(base/8==r) rows[0]=start[r];
+        __syncthreads();
+        if(offset) {
+            #pragma unroll
+            for(int j=0;j<4;++j)
+                rows[0]=tc_advance(rows[0],sm.replay,j,key0,v,(resets>>(base-4+j))&1u);
+        }
+        #pragma unroll
+        for(int j=0;j<4;++j)
+            rows[j+1]=tc_advance(rows[j],sm.replay,offset+j,key0,v,(resets>>(base+j))&1u);
+        #pragma unroll
+        for(int j=3;j>=0;--j) {
+            int p=base+j;
+            if(p>=c.n) continue;
+            bool reset=(resets>>p)&1u;
+            int qidx=(j*32+key0)^(t*8);
+            FragA q={tc_round(sm.q[t][qidx]),tc_round(sm.q[t][qidx^8]),0,0};
+            FragC dq={};
+            #pragma unroll
+            for(int tile=0;tile<2;++tile) {
+                int a=2*tile;
+                int col=j*64+16*w+8*tile;
+                FragC grad={{ds.x[0][a],ds.x[0][a+1],ds.x[1][a],ds.x[1][a+1]}};
+                int f=col+g/2+4*(g%2);
+                tc_mma(grad,q,FragB{tc_round(sm.go[t][f^(t*8)]),0});
+                #pragma unroll
+                for(int r=0;r<2;++r) {
+                    ds.x[r][a]=grad.d[2*r]; ds.x[r][a+1]=grad.d[2*r+1];
+                }
+                const TcRows &z=rows[j+1];
+                FragA lhs={tc_round(z.x[0][a]),tc_round(z.x[1][a]),
+                           tc_round(z.x[0][a+1]),tc_round(z.x[1][a+1])};
+                int off=(col+t)^((g%4)*8);
+                FragB rhs={g<4?tc_round(sm.go[g%4][off]):0u,
+                           g<4?tc_round(sm.go[g%4][off+4]):0u};
+                tc_mma(dq,lhs,rhs);
+            }
+            #pragma unroll
+            for(int r=0;r<2;++r) {
+                int key=key0+8*r,k=(offset+j)*32+key;
+                if(t<2) {
+                    int dst=key^(t*8);
+                    sm.partial[w][j][2*t][dst]=dq.d[2*r];
+                    sm.partial[w][j][2*t+1][dst]=dq.d[2*r+1];
+                }
+                // Independent dot chains avoid alternating dependent
+                // add/sub instructions. Never consume a prior doc at BOS.
+                float gate=sm.replay.gate[k],weight=sm.replay.key[k];
+                float du=0,dp=0,da=0;
+                #pragma unroll
+                for(int a=0;a<4;++a) {
+                    int f=v+4*a;
+                    float &grad=ds.x[r][a];
+                    du+=grad*sm.replay.u[(offset+j)*64+f];
+                    if(reset) grad=0.f;
+                    else {
+                        float dv=sm.dv[j*64+f],prev=rows[j].x[r][a];
+                        dp+=dv*prev;
+                        grad-=weight*dv;
+                        da+=grad*prev;
+                        grad*=gate;
+                    }
+                }
+                float dk=du-gate*dp;
+                #pragma unroll
+                for(int mask=2;mask;mask/=2) {
+                    dk+=__shfl_xor(dk,mask,4); da+=__shfl_xor(da,mask,4);
+                }
+                if(!t) {
+                    sm.partial[w][j][4][key]=dk;
+                    sm.partial[w][j][5][key]=da;
+                }
+            }
+        }
+        __syncthreads();
+        // One warp per gradient, eight vector stores per token. The next
+        // strip only writes partials after its input barrier.
+        int field=tid/32,j=(tid%32)/8,col=4*(tid%8),pos=base+j;
+        if(field<6 && pos<c.n && (field>=4 || field<c.m)) {
+            int src=col^((field&2)*4);
+            float4 sum={};
+            #pragma unroll
+            for(int a=0;a<4;++a) {
+                float4 z=*reinterpret_cast<const float4 *>(sm.partial[a][j][field]+src);
+                sum.x+=z.x; sum.y+=z.y; sum.z+=z.z; sum.w+=z.w;
+            }
+            float *out=field<4?y.dq+I64(c.qh(pos,field))*64:
+                (field==4?y.dk:y.da)+I64(c.kv(pos))*64;
+            out+=d0+col;
+            if(!(reinterpret_cast<unsigned long long>(out)&15))
+                *reinterpret_cast<float4 *>(out)=sum;
+            else { out[0]=sum.x; out[1]=sum.y; out[2]=sum.z; out[3]=sum.w; }
+        }
+    }
+}
+#endif
 #endif
 
 struct alignas(16) ReadTile {
@@ -1259,10 +1944,109 @@ struct alignas(16) ColumnTile {
 };
 static_assert(sizeof(ColumnTile)==13824,"KDA column LDS");
 
+#ifdef __CUDACC__
+// Warp w owns key d0+w. The CTA transposes the narrow [token,8]
+// slices on both input and output, so that a sector has a single writer.
+// U, K and alpha survive all eight strips. dO is shared by all eight keys.
+struct alignas(16) CudaColumnTile {
+    float u[2048],key[256],gate[256];
+    float dv[256],go[4][256],q[4][32];
+    float dk[256],da[256],dq[4][256];
+};
+static_assert(sizeof(CudaColumnTile)<=22*1024,"KDA CUDA column shared memory");
+
+template<int Heads> DEV void cuda_columns(Chunk c,Kda x,Grad y,CudaColumnTile &sm) {
+    struct Pair { float a,b; };
+    int tid=threadIdx.x,l=tid%32,w=tid/32,d0=(blockIdx.x%8)*8,d=d0+w;
+    int t=tid/8,v=tid%8;
+    unsigned resets=__ballot(c.bos(x,l));
+    I64 kv=I64(c.kv(t))*64+d0+v;
+    sm.key[tid]=x.k[kv];
+    sm.gate[tid]=(resets>>t)&1u?0.f:x.alpha[kv];
+    stage<float4>(sm.u+tid*4,c.a->u+tid*4);
+    stage<float4>(sm.u+1024+tid*4,c.a->u+1024+tid*4);
+    float a=c.a->sin[d*64+l],b=c.a->sin[d*64+l+32];
+    float fa=c.a->fs[d*64+l],fb=c.a->fs[d*64+l+32];
+    __syncthreads();
+    Pair start[8];
+    #pragma unroll
+    for(int i=0;i<28;++i) {
+        if(i%4==0) start[i/4]={a,b};
+        if((resets>>i)&1u) a=b=0.f;
+        float gate=sm.gate[i*8+w],key=sm.key[i*8+w];
+        a=a*gate+key*sm.u[i*64+l];
+        b=b*gate+key*sm.u[i*64+l+32];
+    }
+    start[7]={a,b};
+    #pragma unroll 1
+    for(int base=28;base>=0;base-=4) {
+        int r=tid%64,i=base+r/16,h=tid/64;
+        if(!h) stage<float4>(sm.dv+r*4,y.dv+I64(c.kv(i))*64+(r%16)*4);
+        if(h<Heads) stage<float4>(sm.go[h]+r*4,y.go+I64(c.qh(i,h))*64+(r%16)*4);
+        if(tid<Heads*32)
+            sm.q[tid/32][tid%32]=x.q[I64(c.qh(base+t%4,tid/32))*64+d0+v];
+        Pair rows[5];
+        #pragma unroll
+        for(int j=0;j<8;++j) if(base==4*j) rows[0]=start[j];
+        #pragma unroll
+        for(int j=0;j<4;++j) {
+            int p=base+j;
+            bool reset=(resets>>p)&1u;
+            float gate=sm.gate[p*8+w],key=sm.key[p*8+w];
+            rows[j+1].a=(reset?0.f:rows[j].a)*gate+key*sm.u[p*64+l];
+            rows[j+1].b=(reset?0.f:rows[j].b)*gate+key*sm.u[p*64+l+32];
+        }
+        __syncthreads();
+        #pragma unroll
+        for(int j=3;j>=0;--j) {
+            int p=base+j,off=p*8+w;
+            #pragma unroll
+            for(int head=0;head<Heads;++head) {
+                float gl=sm.go[head][j*64+l],gh=sm.go[head][j*64+l+32];
+                float query=sm.q[head][j*8+w];
+                fa+=query*gl; fb+=query*gh;
+                float dq=kda_sum(rows[j+1].a*gl+rows[j+1].b*gh);
+                if(!l) sm.dq[head][off]=dq;
+            }
+            float dk=fa*sm.u[p*64+l]+fb*sm.u[p*64+l+32],da=0.f;
+            if((resets>>p)&1u) {
+                fa=fb=0.f;
+            } else {
+                float gate=sm.gate[off],key=sm.key[off];
+                float va=sm.dv[j*64+l],vb=sm.dv[j*64+l+32];
+                float pa=rows[j].a,pb=rows[j].b;
+                dk-=gate*(va*pa+vb*pb);
+                fa-=key*va; fb-=key*vb;
+                da=kda_sum(fa*pa+fb*pb);
+                fa*=gate; fb*=gate;
+            }
+            dk=kda_sum(dk);
+            if(!l) { sm.dk[off]=dk; sm.da[off]=da; }
+        }
+        __syncthreads();
+    }
+    y.dk[kv]=sm.dk[tid]; y.da[kv]=sm.da[tid];
+    #pragma unroll
+    for(int h=0;h<Heads;++h) y.dq[I64(c.qh(t,h))*64+d0+v]=sm.dq[h][tid];
+}
+#endif
+
 KERNEL __launch_bounds__(256) void kda_columns(Shape s,Kda x,float *buf,Grad y) {
     struct Pair { float a,b; };
+#ifdef __CUDACC__
+    __shared__ union { CudaColumnTile full; ColumnTile tail; } tiles;
+    Chunk c(s,buf,blockIdx.x/8);
+    if(c.n==32) {
+        if(c.m==4) return cuda_columns<4>(c,x,y,tiles.full);
+        if(c.m==3) return cuda_columns<3>(c,x,y,tiles.full);
+        if(c.m==2) return cuda_columns<2>(c,x,y,tiles.full);
+        if(c.m==1) return cuda_columns<1>(c,x,y,tiles.full);
+    }
+    ColumnTile &sm=tiles.tail;
+#else
     __shared__ ColumnTile sm;
     Chunk c(s,buf,blockIdx.x/8);
+#endif
     int tid=threadIdx.x,l=tid%32,w=tid/32,d0=(blockIdx.x%8)*8,d=d0+w;
     #pragma unroll
     for(int i=tid*4;i<2048;i+=256*4)
@@ -1462,21 +2246,47 @@ pub struct KdaForwardCache {
     buf: *mut f32,
 }
 
+struct KdaPlan {
+    pairs: HipFunction,
+    read: HipFunction,
+    cols: HipFunction,
+    fwd: HipFunction,
+    rev: HipFunction,
+    blocks: u32,
+    threads: u32,
+    tensor_cores: bool,
+}
+
+impl KdaPlan {
+    fn tc_column_grid(s: AttnShape) -> [u32; 3] {
+        s.grid(s.chunks() * 2, false)
+    }
+
+    fn scan_grid(&self, s: AttnShape) -> [u32; 3] {
+        let narrow = self.tensor_cores && s.b * s.g <= 32;
+        s.grid(if narrow { 8 } else { self.blocks }, false)
+    }
+
+    fn pair_grid(&self, s: AttnShape) -> ([u32; 3], u32) {
+        let (blocks, threads) = if self.tensor_cores {
+            (2, 128)
+        } else {
+            (4, 256)
+        };
+        (s.grid(s.chunks() * blocks, false), threads)
+    }
+}
+
 pub struct AttnKernels {
     fwd: [HipFunction; 2],
     prep: HipFunction,
     dq: [HipFunction; 2],
     dkv: [HipFunction; 2],
-    pairs: HipFunction,
     solve: HipFunction,
-    scan: HipFunction,
-    scan_blocks: u32,
-    scan_threads: u32,
-    read: HipFunction,
+    scans: KdaPlan,
+    tc: Option<KdaPlan>,
     du: HipFunction,
-    rev: HipFunction,
     beta: HipFunction,
-    cols: HipFunction,
     _module: HipModule,
 }
 
@@ -1518,16 +2328,33 @@ impl AttnKernels {
                 get("flash_gqa_bshd_bwd_dkdv_f32")?,
                 get("flash_gqa_bshd_bwd_dkdv")?,
             ],
-            pairs: get("kda_pairs")?,
             solve: get("kda_solve")?,
-            scan: get("kda_forward_scan")?,
-            scan_blocks: if cuda { 2 } else { 16 },
-            scan_threads: if cuda { 256 } else { 128 },
-            read: get("kda_read")?,
+            scans: KdaPlan {
+                tensor_cores: false,
+                cols: get("kda_columns")?,
+                read: get("kda_read")?,
+                pairs: get("kda_pairs")?,
+                fwd: get("kda_forward_scan")?,
+                rev: get("kda_reverse_scan")?,
+                blocks: if cuda { 8 } else { 16 },
+                threads: if cuda { 256 } else { 128 },
+            },
+            tc: if cuda {
+                Some(KdaPlan {
+                    tensor_cores: true,
+                    cols: get("kda_columns_tc")?,
+                    read: get("kda_read_tc")?,
+                    pairs: get("kda_pairs_tc")?,
+                    fwd: get("kda_forward_scan_tc")?,
+                    rev: get("kda_reverse_scan_tc")?,
+                    blocks: 4,
+                    threads: 128,
+                })
+            } else {
+                None
+            },
             du: get("kda_du_solve")?,
-            rev: get("kda_reverse_scan")?,
             beta: get("kda_beta")?,
-            cols: get("kda_columns")?,
             _module: module,
         })
     }
@@ -1620,6 +2447,38 @@ impl AttnKernels {
         workspace: *mut c_void,
         bytes: usize,
     ) -> Result<KdaForwardCache, String> {
+        unsafe { self.kda_fwd_with(stream, s, x, workspace, bytes, &self.scans) }
+    }
+
+    /// Use TF32 matrix products on SM80+ with FP32 state and accumulation.
+    /// HIP delegates to [`Self::kda_fwd`].
+    /// # Safety
+    /// The requirements of [`Self::kda_fwd`] apply.
+    pub unsafe fn kda_fwd_tc(
+        &self,
+        stream: &HipStream,
+        s: AttnShape,
+        x: KdaInputs,
+        workspace: *mut c_void,
+        bytes: usize,
+    ) -> Result<KdaForwardCache, String> {
+        unsafe {
+            match &self.tc {
+                Some(scans) => self.kda_fwd_with(stream, s, x, workspace, bytes, scans),
+                None => self.kda_fwd(stream, s, x, workspace, bytes),
+            }
+        }
+    }
+
+    unsafe fn kda_fwd_with(
+        &self,
+        stream: &HipStream,
+        s: AttnShape,
+        x: KdaInputs,
+        workspace: *mut c_void,
+        bytes: usize,
+        scans: &KdaPlan,
+    ) -> Result<KdaForwardCache, String> {
         let needed = kda_workspace_bytes(s.b as usize, s.t as usize, s.h as usize, s.g as usize);
         let buf = workspace.cast::<f32>();
         if bytes < needed || buf.is_null() || !buf.is_aligned() {
@@ -1629,18 +2488,19 @@ impl AttnKernels {
         }
         let n = s.chunks();
         unsafe {
-            launch!(self.pairs, s.grid(n * 4, false), 256, stream, s, x, buf)?;
+            let (grid, threads) = scans.pair_grid(s);
+            launch!(scans.pairs, grid, threads, stream, s, x, buf)?;
             launch!(self.solve, s.grid(n, false), 64, stream, s, x, buf)?;
             launch!(
-                self.scan,
-                s.grid(self.scan_blocks, false),
-                self.scan_threads,
+                scans.fwd,
+                scans.scan_grid(s),
+                scans.threads,
                 stream,
                 s,
                 x,
                 buf
             )?;
-            launch!(self.read, s.grid(n, false), 256, stream, s, x, buf)?;
+            launch!(scans.read, s.grid(n, false), 256, stream, s, x, buf)?;
         }
         Ok(KdaForwardCache { shape: s, x, buf })
     }
@@ -1654,14 +2514,42 @@ impl AttnKernels {
         cache: &mut KdaForwardCache,
         y: KdaGrads,
     ) -> Result<(), String> {
+        unsafe { self.kda_bwd_with(stream, cache, y, &self.scans) }
+    }
+
+    /// Use TF32 matrix products on SM80+ with FP32 state and accumulation.
+    /// HIP delegates to [`Self::kda_bwd`].
+    /// # Safety
+    /// The requirements of [`Self::kda_bwd`] apply.
+    pub unsafe fn kda_bwd_tc(
+        &self,
+        stream: &HipStream,
+        cache: &mut KdaForwardCache,
+        y: KdaGrads,
+    ) -> Result<(), String> {
+        unsafe {
+            match &self.tc {
+                Some(scans) => self.kda_bwd_with(stream, cache, y, scans),
+                None => self.kda_bwd(stream, cache, y),
+            }
+        }
+    }
+
+    unsafe fn kda_bwd_with(
+        &self,
+        stream: &HipStream,
+        cache: &mut KdaForwardCache,
+        y: KdaGrads,
+        scans: &KdaPlan,
+    ) -> Result<(), String> {
         let (s, x, buf) = (cache.shape, cache.x, cache.buf);
         let n = s.chunks();
         unsafe {
             launch!(self.du, s.grid(n, false), 64, stream, s, x, buf, y)?;
             launch!(
-                self.rev,
-                s.grid(self.scan_blocks, false),
-                self.scan_threads,
+                scans.rev,
+                scans.scan_grid(s),
+                scans.threads,
                 stream,
                 s,
                 x,
@@ -1669,7 +2557,29 @@ impl AttnKernels {
                 y
             )?;
             launch!(self.beta, s.grid(n, false), 256, stream, s, x, buf, y)?;
-            launch!(self.cols, s.grid(n * 8, false), 256, stream, s, x, buf, y)
+            if scans.tensor_cores && s.h / s.g <= 4 {
+                launch!(
+                    scans.cols,
+                    KdaPlan::tc_column_grid(s),
+                    256,
+                    stream,
+                    s,
+                    x,
+                    buf,
+                    y
+                )
+            } else {
+                launch!(
+                    self.scans.cols,
+                    s.grid(n * 8, false),
+                    256,
+                    stream,
+                    s,
+                    x,
+                    buf,
+                    y
+                )
+            }
         }
     }
 }
@@ -1915,7 +2825,7 @@ fn check_rows(
     Ok(())
 }
 
-fn poison_cases() -> impl Iterator<Item = (Case, usize)> {
+fn poison_shapes() -> impl Iterator<Item = (usize, usize)> {
     // Aligned and partial scans, including a document spanning chunks
     // before and after the cut. The final case has multiple internal BOS.
     [
@@ -1929,19 +2839,62 @@ fn poison_cases() -> impl Iterator<Item = (Case, usize)> {
         (73, 41),
     ]
     .into_iter()
-    .map(|(t, cut)| {
-        let mut x = Case::new(1, t, 2, 1);
-        let edges: &[usize] = if cut == 41 {
-            &[7, 19, 41, 46, 65]
-        } else {
-            std::slice::from_ref(&cut)
-        };
-        for (i, id) in x.doc.iter_mut().enumerate() {
-            *id = edges.partition_point(|&edge| edge <= i) as i32;
-        }
+}
+
+fn packed_case(t: usize, cut: usize, heads: usize) -> Case {
+    let mut x = Case::new(1, t, heads, 1);
+    let edges: &[usize] = if cut == 41 {
+        &[7, 19, 41, 46, 65]
+    } else {
+        std::slice::from_ref(&cut)
+    };
+    for (i, id) in x.doc.iter_mut().enumerate() {
+        *id = edges.partition_point(|&edge| edge <= i) as i32;
+    }
+    x
+}
+
+fn poison_cases() -> impl Iterator<Item = (Case, usize)> {
+    poison_shapes().map(|(t, cut)| {
+        let mut x = packed_case(t, cut, 2);
         x.round_inputs();
         (x, cut)
     })
+}
+
+// Run the same full-width parity and nonfinite cases in software and on CUDA.
+fn verify_tc(run: impl Fn(&Case) -> Result<ResultSet, String>) -> Result<f32, String> {
+    let mut worst = 0f32;
+    for m in [1, 2, 3, 4, 6] {
+        for t in [17, 32, 64, 97, 128] {
+            let mut x = Case::new(1, t, m, 1);
+            // Exercise carry through full chunks and the one-token tail.
+            x.doc.fill(0);
+            worst = worst.max(run(&x)?.compare(&kda_reference(&x), 2.5e-3)?);
+            // Long runs of tiny and zero gates force products to underflow.
+            for (i, a) in x.alpha.iter_mut().enumerate() {
+                if i % 64 < 32 {
+                    *a = if i % 64 < 16 { 0. } else { 1e-4 };
+                }
+            }
+            worst = worst.max(run(&x)?.compare(&kda_reference(&x), 2.5e-3)?);
+        }
+        for (t, cut) in
+            poison_shapes().chain([(17, 15), (32, 16), (64, 31), (97, 32), (128, 63), (128, 64)])
+        {
+            let mut packed = packed_case(t, cut, m);
+            worst = worst.max(run(&packed)?.compare(&kda_reference(&packed), 2.5e-3)?);
+            check_poison(&packed, cut, &run)?;
+            for (i, a) in packed.alpha.iter_mut().enumerate() {
+                if i % 64 < 8 {
+                    *a = if i % 64 < 4 { 0. } else { 1e-4 };
+                }
+            }
+            worst = worst.max(run(&packed)?.compare(&kda_reference(&packed), 2.5e-3)?);
+            check_poison(&packed, cut, &run)?;
+        }
+    }
+    Ok(worst)
 }
 
 fn check_poison(
@@ -1951,12 +2904,7 @@ fn check_poison(
 ) -> Result<(), String> {
     let clean = run(x)?;
     for prefix in [true, false] {
-        for poison in [
-            f32::NAN,
-            f32::INFINITY,
-            #[cfg(test)]
-            f32::NEG_INFINITY,
-        ] {
+        for poison in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
             let mut z = x.clone();
             for (data, width) in [
                 (&mut z.q, x.h * 64),
@@ -2278,12 +3226,12 @@ impl Verifier<'_> {
     }
 
     fn kda(&self, c: &Case) -> Result<(ResultSet, f32), String> {
-        let got = self.run_kda(c)?;
+        let got = self.run_kda(c, false)?;
         let max = got.compare(&kda_reference(c), 1e-6)?;
         Ok((got, max))
     }
 
-    fn run_kda(&self, c: &Case) -> Result<ResultSet, String> {
+    fn run_kda(&self, c: &Case, tc: bool) -> Result<ResultSet, String> {
         let s = AttnShape::new(c.b, c.t, c.h, c.g)?;
         let hip = self.hip;
         let q = upload(hip, &c.q)?;
@@ -2320,14 +3268,15 @@ impl Verifier<'_> {
         };
         // SAFETY: the arena substitute and all tensors are distinct live buffers.
         unsafe {
-            let mut cache = self.kernels.kda_fwd(
-                self.stream,
-                s,
-                x,
-                storage.as_mut_void_ptr(),
-                storage.nbytes(),
-            )?;
-            self.kernels.kda_bwd(self.stream, &mut cache, y)?;
+            let buf = storage.as_mut_void_ptr();
+            let bytes = storage.nbytes();
+            if tc {
+                let mut cache = self.kernels.kda_fwd_tc(self.stream, s, x, buf, bytes)?;
+                self.kernels.kda_bwd_tc(self.stream, &mut cache, y)?;
+            } else {
+                let mut cache = self.kernels.kda_fwd(self.stream, s, x, buf, bytes)?;
+                self.kernels.kda_bwd(self.stream, &mut cache, y)?;
+            }
         }
         self.stream.synchronize()?;
         let got = ResultSet {
@@ -2423,16 +3372,49 @@ pub fn verify_attn_kernels_gpu(
     for (x, cut) in poison_cases() {
         check_poison(&x, cut, f32_run).map_err(|e| format!("flash_f32: {e}"))?;
         check_poison(&x, cut, bf16_run).map_err(|e| format!("flash_bf16: {e}"))?;
-        check_poison(&x, cut, |z| test.run_kda(z)).map_err(|e| format!("kda: {e}"))?;
+        check_poison(&x, cut, |z| test.run_kda(z, false)).map_err(|e| format!("kda: {e}"))?;
     }
     check_causal_poison(f32_run)?;
     check_causal_poison(bf16_run)?;
+    let tc = if test.kernels.tc.is_some() {
+        let mut max = verify_tc(|x| test.run_kda(x, true)).map_err(|e| format!("kda_tc: {e}"))?;
+        // Also check batch/group strides and recurrent IDs in the device code.
+        let mut x = Case::new(2, 97, 8, 2);
+        for id in &mut x.doc {
+            *id %= 2;
+        }
+        max = max.max(
+            test.run_kda(&x, true)?
+                .compare(&kda_reference(&x), 2.5e-3)?,
+        );
+        // B*G > 32 selects the 16-value scan grid.
+        let mut wide = Case::new(17, 65, 8, 2);
+        wide.doc.fill(0);
+        max = max.max(
+            test.run_kda(&wide, true)?
+                .compare(&kda_reference(&wide), 2.5e-3)?,
+        );
+        // The odd last head reads page zero just before the next RHS.
+        // Exercise that handoff on the wide grid and skip a BOS update.
+        let mut odd = Case::new(17, 101, 6, 2);
+        for row in odd.doc.chunks_exact_mut(odd.t) {
+            row[..32].fill(0);
+            row[32..].fill(1);
+        }
+        max = max.max(
+            test.run_kda(&odd, true)?
+                .compare(&kda_reference(&odd), 2.5e-3)?,
+        );
+        format!(", KDA TF32 {max:.3e}")
+    } else {
+        String::new()
+    };
     Ok(format!(
-        "FlashGQA FP32 {fp:.3e}, BF16 {bf:.3e}, KDA FP32 {kd:.3e}, Shared KV passed, cross-BOS leak 0.00e0"
+        "FlashGQA FP32 {fp:.3e}, BF16 {bf:.3e}, KDA FP32 {kd:.3e}{tc}, Shared KV passed, cross-BOS leak 0.00e0"
     ))
 }
 
-/// Time every individual FlashGQA (BF16) and Kimi KDA sub-kernel at Kora-150M 4K (B=2, T=4096, H=8, G=2).
+/// Time every individual FlashGQA (BF16) and Kimi KDA sub-kernel at Kora-150M 4K (B=16 CUDA, B=2 HIP, H=8, G=2).
 pub fn profile_attn_150m(
     hip: &Arc<HipRuntime>,
     hiprtc: &HiprtcCompiler,
@@ -2440,7 +3422,11 @@ pub fn profile_attn_150m(
     arch: &str,
 ) -> Result<String, String> {
     let k = AttnKernels::compile(hip, hiprtc, arch)?;
-    let (b, t, h, g) = (2usize, 4096usize, 8usize, 2usize);
+    let (b, t, h, g) = if hip.backend() == crate::dynlib::GpuBackend::Cuda {
+        (16usize, 4096usize, 8usize, 2usize)
+    } else {
+        (2usize, 4096usize, 8usize, 2usize)
+    };
     let s = AttnShape::new(b, t, h, g)?;
     let m = b * t;
     let nq = m * h * 64;
@@ -2587,16 +3573,24 @@ pub fn profile_attn_150m(
     let buf_p = ws.as_mut_ptr().cast::<f32>();
     let n = s.chunks();
     let t_kpairs = time_it(stream, &e0, &e1, || unsafe {
-        launch!(k.pairs, s.grid(n * 4, false), 256, stream, s, kx, buf_p)
+        launch!(
+            k.scans.pairs,
+            s.grid(n * 4, false),
+            256,
+            stream,
+            s,
+            kx,
+            buf_p
+        )
     })?;
     let t_ksolve = time_it(stream, &e0, &e1, || unsafe {
         launch!(k.solve, s.grid(n, false), 64, stream, s, kx, buf_p)
     })?;
     let t_kfscan = time_it(stream, &e0, &e1, || unsafe {
         launch!(
-            k.scan,
-            s.grid(k.scan_blocks, false),
-            k.scan_threads,
+            k.scans.fwd,
+            s.grid(k.scans.blocks, false),
+            k.scans.threads,
             stream,
             s,
             kx,
@@ -2604,16 +3598,16 @@ pub fn profile_attn_150m(
         )
     })?;
     let t_kread = time_it(stream, &e0, &e1, || unsafe {
-        launch!(k.read, s.grid(n, false), 256, stream, s, kx, buf_p)
+        launch!(k.scans.read, s.grid(n, false), 256, stream, s, kx, buf_p)
     })?;
     let t_kdu = time_it(stream, &e0, &e1, || unsafe {
         launch!(k.du, s.grid(n, false), 64, stream, s, kx, buf_p, ky)
     })?;
     let t_krscan = time_it(stream, &e0, &e1, || unsafe {
         launch!(
-            k.rev,
-            s.grid(k.scan_blocks, false),
-            k.scan_threads,
+            k.scans.rev,
+            s.grid(k.scans.blocks, false),
+            k.scans.threads,
             stream,
             s,
             kx,
@@ -2625,11 +3619,77 @@ pub fn profile_attn_150m(
         launch!(k.beta, s.grid(n, false), 256, stream, s, kx, buf_p, ky)
     })?;
     let t_kcols = time_it(stream, &e0, &e1, || unsafe {
-        launch!(k.cols, s.grid(n * 8, false), 256, stream, s, kx, buf_p, ky)
+        launch!(
+            k.scans.cols,
+            s.grid(n * 8, false),
+            256,
+            stream,
+            s,
+            kx,
+            buf_p,
+            ky
+        )
     })?;
+    let tc_lines = if let Some(tc) = &k.tc {
+        let (grid, threads) = tc.pair_grid(s);
+        let t_p = time_it(stream, &e0, &e1, || unsafe {
+            launch!(tc.pairs, grid, threads, stream, s, kx, buf_p)
+        })?;
+        // The adjoint solve overwrites W and U0. Rebuild the forward cache.
+        unsafe {
+            launch!(k.solve, s.grid(n, false), 64, stream, s, kx, buf_p)?;
+        }
+        let t_f = time_it(stream, &e0, &e1, || unsafe {
+            launch!(tc.fwd, tc.scan_grid(s), tc.threads, stream, s, kx, buf_p)
+        })?;
+        let t_read = time_it(stream, &e0, &e1, || unsafe {
+            launch!(tc.read, s.grid(n, false), 256, stream, s, kx, buf_p)
+        })?;
+        unsafe {
+            launch!(k.du, s.grid(n, false), 64, stream, s, kx, buf_p, ky)?;
+        }
+        let t_r = time_it(stream, &e0, &e1, || unsafe {
+            launch!(
+                tc.rev,
+                tc.scan_grid(s),
+                tc.threads,
+                stream,
+                s,
+                kx,
+                buf_p,
+                ky
+            )
+        })?;
+        let t_cols = time_it(stream, &e0, &e1, || unsafe {
+            launch!(
+                tc.cols,
+                KdaPlan::tc_column_grid(s),
+                256,
+                stream,
+                s,
+                kx,
+                buf_p,
+                ky
+            )
+        })?;
+        format!(
+            "\n           pairs_tc = {t_p:6.3} ms (x13 = {:6.2} ms)\n\
+               fwd_tc   = {t_f:6.3} ms (x13 = {:6.2} ms)\n\
+               read_tc  = {t_read:6.3} ms (x13 = {:6.2} ms)\n\
+               rev_tc   = {t_r:6.3} ms (x13 = {:6.2} ms)\n\
+               columns_tc = {t_cols:6.3} ms (x13 = {:6.2} ms)",
+            t_p * 13.0,
+            t_f * 13.0,
+            t_read * 13.0,
+            t_r * 13.0,
+            t_cols * 13.0,
+        )
+    } else {
+        String::new()
+    };
 
     Ok(format!(
-        "=== Attn Sub-Kernel Profile (B=2, T=4096, H=8, G=2, 1K docs) ===\n\
+        "=== Attn Sub-Kernel Profile (B={b}, T={t}, H={h}, G={g}, 1K docs) ===\n\
          FlashGQA (per call, x5/mb):\n\
            fwd_bf16 = {t_ffwd:6.3} ms (x5 = {:6.2} ms)\n\
            bwd_prep = {t_fprep:6.3} ms (x5 = {:6.2} ms)\n\
@@ -2643,7 +3703,7 @@ pub fn profile_attn_150m(
            du_solve = {t_kdu:6.3} ms (x13 = {:6.2} ms)\n\
            rev_scan = {t_krscan:6.3} ms (x13 = {:6.2} ms)\n\
            beta     = {t_kbeta:6.3} ms (x13 = {:6.2} ms)\n\
-           columns  = {t_kcols:6.3} ms (x13 = {:6.2} ms)",
+           columns  = {t_kcols:6.3} ms (x13 = {:6.2} ms){tc_lines}",
         t_ffwd * 5.0,
         t_fprep * 5.0,
         t_fdq * 5.0,
@@ -3259,13 +4319,544 @@ mod tests {
         }
     }
 
-    // One active value column. Materialize the WY intermediates and
-    // replay the per-key recurrence to recover dQ, dK and dAlpha.
+    // PTX m16n8k8: model the actual registers of each lane. The MACs
+    // use FP32 sums, not a model of hardware-internal reduction rounding.
+    fn tf32(x: f32) -> f32 {
+        if x.is_finite() {
+            f32::from_bits((x.to_bits() + 0x1000) & !0x1fff)
+        } else {
+            x
+        }
+    }
+
+    type TcFrag = [[f32; 8]; 16];
+
+    // One warp's TF32 operands and C fragment, in PTX register order.
+    fn tc_mma_tile(
+        acc: &mut TcFrag,
+        a: impl Fn(usize, usize) -> f32,
+        b: impl Fn(usize, usize) -> f32,
+    ) {
+        let mut ar = [[0.; 4]; 32];
+        let mut br = [[0.; 2]; 32];
+        for lane in 0..32 {
+            let (g, t) = (lane / 4, lane % 4);
+            ar[lane] = [
+                tf32(a(g, t)),
+                tf32(a(g + 8, t)),
+                tf32(a(g, t + 4)),
+                tf32(a(g + 8, t + 4)),
+            ];
+            br[lane] = [tf32(b(t, g)), tf32(b(t + 4, g))];
+        }
+        for lane in 0..32 {
+            for j in 0..4 {
+                let i = lane / 4 + 8 * (j / 2);
+                let v = 2 * (lane % 4) + j % 2;
+                for k in 0..8 {
+                    acc[i][v] +=
+                        ar[4 * (i % 8) + k % 4][i / 8 + 2 * (k / 4)] * br[4 * v + k % 4][k / 4];
+                }
+            }
+        }
+    }
+
+    // Reconstruct the two 16-source panels independently, including the
+    // suffix product above the first panel and the unused columns of B.
+    #[allow(clippy::too_many_arguments)]
+    fn tc_pairs(
+        x: &Case,
+        start: usize,
+        lo: &[usize],
+        prefix_end: usize,
+        prefix: &mut [[f32; 64]],
+        exit: &mut [[f32; 64]],
+        lower: &mut [Vec<f32>],
+        read: &mut [Vec<f32>],
+    ) {
+        let n = prefix.len();
+        let mut p = [1.; 64];
+        for (i, slot) in prefix.iter_mut().enumerate().take(prefix_end) {
+            for (d, acc) in p.iter_mut().enumerate() {
+                *acc *= x.alpha[(start + i) * 64 + d];
+            }
+            *slot = p;
+        }
+        for base in (0..n).step_by(16) {
+            for i in base..n {
+                let mut gate = [1.; 64];
+                let mut panel = [[0.; 64]; 16];
+                for j in (base.max(lo[i])..=i).rev() {
+                    for d in 0..64 {
+                        let k = (start + j) * 64 + d;
+                        if j < base + 16 {
+                            panel[j - base][d] = gate[d] * x.k[k];
+                            if i + 1 == n {
+                                exit[j][d] = panel[j - base][d];
+                            }
+                        }
+                        if j > lo[i] {
+                            gate[d] *= x.alpha[k];
+                        }
+                    }
+                }
+                for head in (0..x.h).step_by(7) {
+                    let mut acc = TcFrag::default();
+                    for d in (0..64).step_by(8) {
+                        tc_mma_tile(
+                            &mut acc,
+                            |r, k| panel[r][d + k],
+                            |k, h| {
+                                if h == 7 {
+                                    x.k[(start + i) * 64 + d + k]
+                                } else if head + h < x.h {
+                                    x.q[((start + i) * x.h + head + h) * 64 + d + k]
+                                } else {
+                                    0.
+                                }
+                            },
+                        );
+                    }
+                    for j in base.max(lo[i])..=i.min(base + 15) {
+                        if j < i && head == 0 {
+                            lower[i][j] = acc[j - base][7];
+                        }
+                        for h in head..(head + 7).min(x.h) {
+                            read[i * x.h + h][j] = acc[j - base][h - head];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn tc_read<const V: usize>(
+        x: &Case,
+        start: usize,
+        prefix_end: usize,
+        prefix: &[[f32; 64]],
+        state: &[[f32; V]],
+        read: &[Vec<f32>],
+        u: &[[f32; V]],
+        out: &mut [f32],
+    ) {
+        let n = u.len();
+        for h in 0..x.h {
+            let q = |i| ((start + i) * x.h + h) * 64;
+            for row in (0..n).step_by(16) {
+                for col in (0..64).step_by(8) {
+                    let mut acc = TcFrag::default();
+                    for d in (0..64).step_by(8) {
+                        tc_mma_tile(
+                            &mut acc,
+                            |r, k| {
+                                let i = row + r;
+                                if i < prefix_end {
+                                    x.q[q(i) + d + k] * prefix[i][d + k]
+                                } else {
+                                    0.
+                                }
+                            },
+                            |k, v| {
+                                if prefix_end > 0 {
+                                    state[d + k][col + v]
+                                } else {
+                                    0.
+                                }
+                            },
+                        );
+                    }
+                    for j in (0..32).step_by(8) {
+                        tc_mma_tile(
+                            &mut acc,
+                            |r, k| {
+                                let i = row + r;
+                                if i < n && j + k <= i {
+                                    read[i * x.h + h][j + k]
+                                } else {
+                                    0.
+                                }
+                            },
+                            |k, v| if j + k < n { u[j + k][col + v] } else { 0. },
+                        );
+                    }
+                    for i in row..n.min(row + 16) {
+                        out[q(i) + col..q(i) + col + 8].copy_from_slice(&acc[i - row]);
+                    }
+                }
+            }
+        }
+    }
+
+    // Follow each warp's 16 values, including the C-to-A column permutation,
+    // four-lane reductions and final CTA reduction. S and dS stay FP32.
+    fn tc_columns<const V: usize>(
+        x: &Case,
+        start: usize,
+        incoming: &[[f32; V]],
+        adjoint: &[[f32; V]],
+        u: &[[f32; V]],
+        result: &mut ResultSet,
+    ) {
+        for block in [0, 32] {
+            for warp in 0..8 {
+                let d = block + 16 * (warp / 4);
+                let v = 16 * (warp % 4);
+                let mut state = [[0.; 16]; 16];
+                let mut ds = [[0.; 16]; 16];
+                for (r, (row0, ds_row)) in state.iter_mut().zip(&mut ds).enumerate() {
+                    row0.copy_from_slice(&incoming[d + r][v..v + 16]);
+                    ds_row.copy_from_slice(&adjoint[d + r][v..v + 16]);
+                }
+                let advance = |state: &mut [[f32; 16]; 16], i: usize| {
+                    let t = start + i;
+                    for (r, row) in state.iter_mut().enumerate() {
+                        let k = t * 64 + d + r;
+                        for (cell, &val) in row.iter_mut().zip(&u[i][v..]) {
+                            let old = if x.reset(t) { 0. } else { *cell * x.alpha[k] };
+                            *cell = old + x.k[k] * val;
+                        }
+                    }
+                };
+                let mut checkpoints = [state; 4];
+                for i in 0..u.len().min(24) {
+                    advance(&mut state, i);
+                    if i % 8 == 7 {
+                        checkpoints[i / 8 + 1] = state;
+                    }
+                }
+                for base in (0..u.len()).step_by(4).rev() {
+                    let mut rows = [checkpoints[base / 8]; 5];
+                    for i in (base & !7)..base {
+                        advance(&mut rows[0], i);
+                    }
+                    let n = 4.min(u.len() - base);
+                    for j in 0..n {
+                        rows[j + 1] = rows[j];
+                        advance(&mut rows[j + 1], base + j);
+                    }
+                    for local in (0..n).rev() {
+                        let i = base + local;
+                        let t = start + i;
+                        let q = |h| (t * x.h + h) * 64;
+                        let mut dq = TcFrag::default();
+                        for a in [0, 8] {
+                            let perm = |g: usize| a + g / 2 + 4 * (g % 2);
+                            let mut grad = TcFrag::default();
+                            for r in 0..16 {
+                                for g in 0..8 {
+                                    grad[r][g] = ds[r][perm(g)];
+                                }
+                            }
+                            tc_mma_tile(
+                                &mut grad,
+                                |r, h| if h < x.h { x.q[q(h) + d + r] } else { 0. },
+                                |h, g| {
+                                    if h < x.h {
+                                        x.go[q(h) + v + perm(g)]
+                                    } else {
+                                        0.
+                                    }
+                                },
+                            );
+                            for r in 0..16 {
+                                for g in 0..8 {
+                                    ds[r][perm(g)] = grad[r][g];
+                                }
+                            }
+                            tc_mma_tile(
+                                &mut dq,
+                                |r, k| rows[local + 1][r][a + k],
+                                |k, h| if h < x.h { x.go[q(h) + v + a + k] } else { 0. },
+                            );
+                        }
+                        for (r, dq_row) in dq.iter().enumerate() {
+                            for (h, &val) in dq_row.iter().enumerate().take(x.h) {
+                                result.dq[q(h) + d + r] += val;
+                            }
+                            let k = t * 64 + d + r;
+                            let mut dk = [0.; 4];
+                            let mut dp = [0.; 4];
+                            let mut da = [0.; 4];
+                            for f in 0..16 {
+                                let grad = &mut ds[r][f];
+                                dk[f % 4] += *grad * u[i][v + f];
+                                if x.reset(t) {
+                                    *grad = 0.;
+                                } else {
+                                    let dv = result.dv[t * 64 + v + f];
+                                    dp[f % 4] += dv * rows[local][r][f];
+                                    *grad -= x.k[k] * dv;
+                                    da[f % 4] += *grad * rows[local][r][f];
+                                    *grad *= x.alpha[k];
+                                }
+                            }
+                            let quad = |a: [f32; 4]| (a[0] + a[2]) + (a[1] + a[3]);
+                            let gate = if x.reset(t) { 0. } else { x.alpha[k] };
+                            for (a, b) in dk.iter_mut().zip(dp) {
+                                *a -= gate * b;
+                            }
+                            result.dk[k] += quad(dk);
+                            result.da[k] += quad(da);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn tc_product<const V: usize, const SCAN: usize>(
+        acc: &mut [[f32; V]],
+        a: impl Fn(usize, usize) -> f32,
+        b: impl Fn(usize, usize) -> f32,
+        live: std::ops::Range<usize>,
+    ) {
+        let update = acc.len() == 64;
+        let width = if update { 32 } else { 64 };
+        assert_eq!(V, 64);
+        let slabs = SCAN / 8;
+        for block in 0..64 / SCAN {
+            for warp in 0..4 {
+                let col = block * SCAN + (warp % slabs) * 8;
+                for slab in 0..if update { slabs } else { 1 } {
+                    let row = slab * 32 + (warp / slabs) * 16;
+                    if row >= live.end || row + 16 <= live.start {
+                        continue;
+                    }
+                    if row < live.start || row + 16 > live.end {
+                        // A partial RHS warp takes the predicated FP32 path.
+                        let start = row.max(live.start);
+                        let end = (row + 16).min(live.end);
+                        for (i, acc_row) in acc.iter_mut().enumerate().take(end).skip(start) {
+                            for (v, cell) in acc_row.iter_mut().enumerate().skip(col).take(8) {
+                                for k in 0..width {
+                                    *cell += a(i, k) * b(k, v);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let mut tile = TcFrag::default();
+                    for i in 0..16 {
+                        tile[i].copy_from_slice(&acc[row + i][col..col + 8]);
+                    }
+                    for base in (0..width).step_by(8) {
+                        tc_mma_tile(
+                            &mut tile,
+                            |r, k| a(row + r, base + k),
+                            |k, v| b(base + k, col + v),
+                        );
+                    }
+                    for i in 0..16 {
+                        acc[row + i][col..col + 8].copy_from_slice(&tile[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cuda_tc_scan_shared_layout() {
+        let b_slot = |i: usize, v: usize| i * 16 + (v ^ ((i & 2) * 4));
+        for slabs in [1, 2] {
+            for update in [false, true] {
+                let a_slot = |i: usize, d: usize| {
+                    i * 64 + (d ^ if update { (i % 4) * 8 } else { (i % 8) * 4 })
+                };
+                let mut a = [usize::MAX; 2048];
+                let mut b = [usize::MAX; 1024];
+                for tid in 0..128 {
+                    for r in 0..4 {
+                        let i = tid / 16 + 8 * r;
+                        let d = tid % 16 * 4;
+                        for j in 0..4 {
+                            a[a_slot(i, d) + j] = i * 64 + d + j;
+                        }
+                    }
+                    let row = 16 * (tid / (32 * slabs)) + (tid % 32) / 4;
+                    let col = 8 * ((tid / 32) % slabs) + 2 * (tid % 4);
+                    for slab in 0..if update { 1 } else { slabs } {
+                        for j in 0..4 {
+                            let i = row + 32 * slab + 8 * (j / 2);
+                            let v = col + j % 2;
+                            if !update || i < 32 {
+                                assert_eq!(b[b_slot(i, v)], usize::MAX);
+                                b[b_slot(i, v)] = i * 16 + v;
+                            }
+                        }
+                    }
+                }
+                if update {
+                    // The ping-pong pages receive dV as pairs and dO as
+                    // vectors of four. Both must present the same B tile.
+                    let mut go = [usize::MAX; 1024];
+                    for tid in 0..128 {
+                        let i = tid / (2 * slabs);
+                        let v = 4 * (tid % (2 * slabs));
+                        if i < 32 {
+                            for j in 0..4 {
+                                go[b_slot(i, v) + j] = i * 16 + v + j;
+                            }
+                        }
+                    }
+                    assert_eq!(go, b);
+                }
+                // Each single-register fragment load spans all 32 banks.
+                for row in (0..if update { 64 } else { 32 }).step_by(8) {
+                    for k in (0..if update { 32 } else { 64 }).step_by(4) {
+                        for v in (0..slabs * 8).step_by(8) {
+                            let (mut banks_a, mut banks_b) = (0u32, 0u32);
+                            for lane in 0..32 {
+                                let (g, t) = (lane / 4, lane % 4);
+                                let (i, d) = if update {
+                                    (k + t, row + g)
+                                } else {
+                                    (row + g, k + t)
+                                };
+                                let (a_idx, b_idx) = (a_slot(i, d), b_slot(k + t, v + g));
+                                assert_eq!(a[a_idx], i * 64 + d);
+                                assert_eq!(b[b_idx], (k + t) * 16 + v + g);
+                                banks_a |= 1 << (a_idx % 32);
+                                banks_b |= 1 << (b_idx % 32);
+                            }
+                            assert_eq!((banks_a, banks_b), (u32::MAX, u32::MAX));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cuda_tc_panel_addresses() {
+        // Verify vector writes and the scalar accesses that consume them.
+        for stride in [32, 64] {
+            let mut slot = [usize::MAX; 2048];
+            for i in 0..32 {
+                for d in (0..stride).step_by(4) {
+                    let off = i * stride + (d ^ ((i % 8) * 4));
+                    for j in 0..4 {
+                        slot[off + j] = i * stride + d + j;
+                    }
+                }
+            }
+            for i in 0..32 {
+                for d in (0..stride).step_by(8) {
+                    for t in 0..4 {
+                        let off = i * stride + ((d + t) ^ ((i % 8) * 4));
+                        assert_eq!(slot[off], i * stride + d + t);
+                        assert_eq!(slot[off ^ 4], i * stride + d + t + 4);
+                    }
+                }
+            }
+        }
+        let mut go = [[usize::MAX; 256]; 4];
+        for h in 0..4 {
+            for idx in 0..64 {
+                for a in 0..4 {
+                    go[h][((4 * idx) ^ (h * 8)) + a] = 4 * idx + a;
+                }
+            }
+        }
+        for col in (0..256).step_by(8) {
+            for lane in 0..32 {
+                let (g, t) = (lane / 4, lane % 4);
+                let f = col + g / 2 + 4 * (g % 2);
+                assert_eq!(go[t][f ^ (t * 8)], f);
+                if g < 4 {
+                    let off = (col + t) ^ (g * 8);
+                    assert_eq!(go[g][off], col + t);
+                    assert_eq!(go[g][off + 4], col + t + 4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cuda_tc_column_strips() {
+        for b in [16, 48] {
+            let s = AttnShape::new(b, 4096, 8, 2).unwrap();
+            assert_eq!(KdaPlan::tc_column_grid(s), [256, 2, b as u32]);
+        }
+        for n in 1..=32 {
+            let mut loaded = None;
+            let mut seen = [false; 32];
+            for base in (0..n).step_by(4).rev() {
+                let offset = base % 8;
+                if offset != 0 || base + 4 >= n {
+                    loaded = Some(base - offset);
+                }
+                assert_eq!(loaded, Some(base / 8 * 8));
+                for j in 0..4.min(n - base) {
+                    let i = loaded.unwrap() + offset + j;
+                    assert!(!seen[i]);
+                    seen[i] = true;
+                }
+            }
+            assert!(seen[..n].iter().all(|&x| x));
+        }
+
+        let mut queries = [[usize::MAX; 128]; 4];
+        let mut partial = [[[usize::MAX; 32]; 6]; 4];
+        for tid in 0..256 {
+            let (h, idx) = (tid / 64, 2 * (tid % 64));
+            let dst = idx ^ (h * 8);
+            queries[h][dst..dst + 2].copy_from_slice(&[idx, idx + 1]);
+        }
+        for warp in 0..8 {
+            for row in [0, 8] {
+                let mut banks = 0u32;
+                for lane in 0..32 {
+                    let t = lane % 4;
+                    let key = 16 * (warp / 4) + lane / 4 + row;
+                    for j in 0..4 {
+                        let src = (j * 32 + key) ^ (t * 8);
+                        assert_eq!(queries[t][src], j * 32 + key);
+                        banks |= 1 << (src % 32);
+                    }
+                    let fields: &[usize] = match t {
+                        0 => &[0, 1, 4, 5],
+                        1 => &[2, 3],
+                        _ => &[],
+                    };
+                    for &h in fields {
+                        let cell = &mut partial[warp % 4][h][key ^ (t * 8)];
+                        assert_eq!(*cell, usize::MAX);
+                        *cell = key;
+                    }
+                }
+                assert_eq!(banks, u32::MAX);
+            }
+        }
+        for warp in &partial {
+            for (field, row) in warp.iter().enumerate() {
+                for col in (0..32).step_by(4) {
+                    let src = col ^ ((field & 2) * 4);
+                    assert_eq!(&row[src..src + 4], &[col, col + 1, col + 2, col + 3]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cuda_tc_full_parity_and_isolation() {
+        let narrow = verify_tc(|x| Ok(wy_columns::<64, 8>(x))).unwrap();
+        let max = verify_tc(|x| Ok(wy_columns::<64, 16>(x))).unwrap();
+        assert_eq!(narrow, max);
+        eprintln!("KDA m16n8k8 TF32 max_abs={max:e} cross-BOS=0.00e0");
+    }
+
+    // One active value column for the exact WY tests, all 64 for TF32.
     fn wy(x: &Case) -> ResultSet {
+        wy_columns::<1, 16>(x)
+    }
+
+    fn wy_columns<const V: usize, const SCAN: usize>(x: &Case) -> ResultSet {
         assert_eq!((x.b, x.g), (1, 1));
         let mut result = ResultSet::zeros(x, true);
-        let mut state = [0f32; 64];
-        let mut adjoint = [0f32; 64];
+        let mut state = vec![[0f32; V]; 64];
+        let mut adjoint = vec![[0f32; V]; 64];
         let mut cache = Vec::new();
         for start in (0..x.t).step_by(32) {
             let n = 32.min(x.t - start);
@@ -3281,52 +4872,70 @@ mod tests {
             }
             let suffix = lo[n - 1];
             if prefix_end == 0 {
-                state.fill(0.);
+                state.fill([0.; V]);
             }
             let mut prefix = vec![[0.; 64]; n];
             let mut exit = vec![[0.; 64]; n];
             let mut lower = vec![vec![0.; n]; n];
             let mut read = vec![vec![0.; n]; n * x.h];
             let mut w = vec![[0.; 64]; n];
-            let mut u = vec![0.; n];
-            for j in 0..n {
-                let mut source = [0.; 64];
-                source.copy_from_slice(&x.k[(start + j) * 64..(start + j + 1) * 64]);
-                for i in j..n {
-                    let t = start + i;
-                    if j < lo[i] {
-                        break;
-                    }
-                    for d in 0..64 {
-                        let gate = x.alpha[t * 64 + d];
-                        if j == 0 && i < prefix_end {
-                            prefix[i][d] = gate * if i == 0 { 1. } else { prefix[i - 1][d] };
+            let mut u = vec![[0.; V]; n];
+            if V == 64 {
+                tc_pairs(
+                    x,
+                    start,
+                    &lo,
+                    prefix_end,
+                    &mut prefix,
+                    &mut exit,
+                    &mut lower,
+                    &mut read,
+                );
+            } else {
+                for j in 0..n {
+                    let mut source = [0.; 64];
+                    source.copy_from_slice(&x.k[(start + j) * 64..(start + j + 1) * 64]);
+                    for i in j..n {
+                        let t = start + i;
+                        if j < lo[i] {
+                            break;
                         }
-                        if i != j {
-                            source[d] *= gate;
+                        for d in 0..64 {
+                            let gate = x.alpha[t * 64 + d];
+                            if j == 0 && i < prefix_end {
+                                prefix[i][d] = gate * if i == 0 { 1. } else { prefix[i - 1][d] };
+                            }
+                            if i != j {
+                                source[d] *= gate;
+                            }
+                        }
+                        if i > j {
+                            lower[i][j] = dot(&source, &x.k[t * 64..]);
+                        }
+                        for h in 0..x.h {
+                            read[i * x.h + h][j] = dot(&source, &x.q[(t * x.h + h) * 64..]);
                         }
                     }
-                    if i > j {
-                        lower[i][j] = dot(&source, &x.k[t * 64..]);
+                    if j >= suffix {
+                        exit[j] = source;
                     }
-                    for h in 0..x.h {
-                        read[i * x.h + h][j] = dot(&source, &x.q[(t * x.h + h) * 64..]);
-                    }
-                }
-                if j >= suffix {
-                    exit[j] = source;
                 }
             }
             for i in 0..n {
                 let t = start + i;
-                u[i] = x.beta[t] * x.v[t * 64];
+                for (v, cell) in u[i].iter_mut().enumerate() {
+                    *cell = x.beta[t] * x.v[t * 64 + v];
+                }
                 if i < prefix_end {
                     for d in 0..64 {
                         w[i][d] = x.beta[t] * prefix[i][d] * x.k[t * 64 + d];
                     }
                 }
                 for j in lo[i]..i {
-                    u[i] -= x.beta[t] * lower[i][j] * u[j];
+                    let (u_head, u_tail) = u.split_at_mut(i);
+                    for (dst, &src) in u_tail[0].iter_mut().zip(&u_head[j]) {
+                        *dst -= x.beta[t] * lower[i][j] * src;
+                    }
                     let (w_head, w_tail) = w.split_at_mut(i);
                     for (dst, src) in w_tail[0].iter_mut().zip(&w_head[j]) {
                         if i < prefix_end {
@@ -3335,33 +4944,90 @@ mod tests {
                     }
                 }
             }
+            let mut correction = vec![[0.; V]; 32];
+            if V == 64 {
+                tc_product::<V, SCAN>(
+                    &mut correction,
+                    |i, d| w[i][d],
+                    |d, v| state[d][v],
+                    0..prefix_end,
+                );
+            }
             for i in 0..n {
-                if i < prefix_end {
-                    u[i] -= dot(&w[i], &state);
-                }
-                for h in 0..x.h {
-                    let q = ((start + i) * x.h + h) * 64;
-                    let mut out = 0.;
+                for v in 0..V {
                     if i < prefix_end {
-                        for d in 0..64 {
-                            out += state[d] * prefix[i][d] * x.q[q + d];
+                        if V == 1 {
+                            for d in 0..64 {
+                                correction[i][v] += w[i][d] * state[d][v];
+                            }
+                        }
+                        u[i][v] -= correction[i][v];
+                    }
+                }
+            }
+            if V == 64 && suffix == 0 && u.iter().flatten().all(|v| v.is_finite()) {
+                tc_read(
+                    x,
+                    start,
+                    prefix_end,
+                    &prefix,
+                    &state,
+                    &read,
+                    &u,
+                    &mut result.out,
+                );
+            } else {
+                for i in 0..n {
+                    for v in 0..V {
+                        for h in 0..x.h {
+                            let q = ((start + i) * x.h + h) * 64;
+                            let mut out = 0.;
+                            if i < prefix_end {
+                                for d in 0..64 {
+                                    out += (x.q[q + d] * prefix[i][d]) * state[d][v];
+                                }
+                            }
+                            for j in lo[i]..=i {
+                                out += read[i * x.h + h][j] * u[j][v];
+                            }
+                            result.out[q + v] = out;
                         }
                     }
-                    for j in lo[i]..=i {
-                        out += read[i * x.h + h][j] * u[j];
-                    }
-                    result.out[q] = out;
                 }
             }
             let incoming = state;
-            for d in 0..64 {
-                state[d] = if prefix_end == n {
-                    state[d] * prefix[n - 1][d]
-                } else {
-                    0.
-                };
-                for i in suffix..n {
-                    state[d] += exit[i][d] * u[i];
+            state = vec![[0.; V]; 64];
+            if prefix_end == n {
+                for d in 0..64 {
+                    for v in 0..V {
+                        state[d][v] = incoming[d][v] * prefix[n - 1][d];
+                    }
+                }
+            }
+            if V == 64 {
+                tc_product::<V, SCAN>(
+                    &mut state,
+                    |d, i| {
+                        if (suffix..n).contains(&i) {
+                            exit[i][d]
+                        } else {
+                            0.
+                        }
+                    },
+                    |i, v| {
+                        if (suffix..n).contains(&i) {
+                            u[i][v]
+                        } else {
+                            0.
+                        }
+                    },
+                    0..64,
+                );
+            } else {
+                for d in 0..64 {
+                    for i in suffix..n {
+                        state[d][0] += exit[i][d] * u[i][0];
+                    }
                 }
             }
             cache.push((
@@ -3373,94 +5039,158 @@ mod tests {
         {
             let reset = start + n == x.t || x.reset(start + n);
             if reset {
-                adjoint.fill(0.);
+                adjoint.fill([0.; V]);
             }
-            let mut z = vec![0.; n];
+            let mut z = vec![[0.; V]; n];
             for i in (0..n).rev() {
                 for h in 0..x.h {
                     for j in i..n {
                         if i < lo[j] {
                             break;
                         }
-                        z[i] += read[j * x.h + h][i] * x.go[((start + j) * x.h + h) * 64];
+                        for (v, cell) in z[i].iter_mut().enumerate() {
+                            *cell += read[j * x.h + h][i] * x.go[((start + j) * x.h + h) * 64 + v];
+                        }
                     }
                 }
                 for j in (i + 1..n).rev() {
                     if i < lo[j] {
                         continue;
                     }
-                    z[i] -= x.beta[start + j] * lower[j][i] * z[j];
+                    let (z_head, z_tail) = z.split_at_mut(j);
+                    for (dst, &src) in z_head[i].iter_mut().zip(&z_tail[0]) {
+                        *dst -= x.beta[start + j] * lower[j][i] * src;
+                    }
                     let (y_head, y_tail) = y.split_at_mut(j);
                     for (dst, src) in y_head[i].iter_mut().zip(&y_tail[0]) {
                         *dst -= x.beta[start + j] * lower[j][i] * *src;
                     }
                 }
             }
-            let mut next = [0.; 64];
+            let mut next = vec![[0.; V]; 64];
             if !reset && prefix_end == n {
                 for d in 0..64 {
-                    next[d] = prefix[n - 1][d] * adjoint[d];
+                    for v in 0..V {
+                        next[d][v] = prefix[n - 1][d] * adjoint[d][v];
+                    }
                 }
+            }
+            let mut correction = vec![[0.; V]; 32];
+            if !reset && V == 64 {
+                tc_product::<V, SCAN>(
+                    &mut correction,
+                    |i, d| y[i][d],
+                    |d, v| adjoint[d][v],
+                    suffix..n,
+                );
             }
             for i in 0..n {
                 let t = start + i;
-                if !reset && i >= suffix {
-                    z[i] += dot(&y[i], &adjoint);
-                }
-                let dv = x.beta[t] * z[i];
-                result.dv[t * 64] = dv;
-                let mut err = x.v[t * 64];
-                if i < prefix_end {
-                    for d in 0..64 {
-                        err -= prefix[i][d] * x.k[t * 64 + d] * incoming[d];
+                for v in 0..V {
+                    if !reset && i >= suffix {
+                        if V == 1 {
+                            for d in 0..64 {
+                                correction[i][v] += y[i][d] * adjoint[d][v];
+                            }
+                        }
+                        z[i][v] += correction[i][v];
                     }
-                }
-                for j in lo[i]..i {
-                    err -= lower[i][j] * u[j];
-                }
-                result.db[t] = err * z[i];
-                if i >= prefix_end {
-                    continue;
-                }
-                for d in 0..64 {
-                    let mut ds = -dv * x.k[t * 64 + d];
-                    for h in 0..x.h {
-                        let q = (t * x.h + h) * 64;
-                        ds += x.q[q + d] * x.go[q];
+                    let dv = x.beta[t] * z[i][v];
+                    result.dv[t * 64 + v] = dv;
+                    let mut err = x.v[t * 64 + v];
+                    if i < prefix_end {
+                        for d in 0..64 {
+                            err -= prefix[i][d] * x.k[t * 64 + d] * incoming[d][v];
+                        }
                     }
-                    next[d] += prefix[i][d] * ds;
+                    for j in lo[i]..i {
+                        err -= lower[i][j] * u[j][v];
+                    }
+                    result.db[t] += err * z[i][v];
+                    if V == 1 && i < prefix_end {
+                        for d in 0..64 {
+                            let mut ds = -dv * x.k[t * 64 + d];
+                            for h in 0..x.h {
+                                let q = (t * x.h + h) * 64;
+                                ds += x.q[q + d] * x.go[q + v];
+                            }
+                            next[d][v] += prefix[i][d] * ds;
+                        }
+                    }
                 }
             }
-            for d in 0..64 {
-                let mut rows = [0.; 33];
-                rows[0] = incoming[d];
-                for i in 0..n {
-                    let k = (start + i) * 64 + d;
-                    let old = if x.reset(start + i) {
-                        0.
-                    } else {
-                        rows[i] * x.alpha[k]
-                    };
-                    rows[i + 1] = old + x.k[k] * u[i];
+            if V == 64 {
+                tc_product::<V, SCAN>(
+                    &mut next,
+                    |d, i| {
+                        if i < prefix_end {
+                            -prefix[i][d] * x.k[(start + i) * 64 + d]
+                        } else {
+                            0.
+                        }
+                    },
+                    |i, v| {
+                        if i < prefix_end {
+                            result.dv[(start + i) * 64 + v]
+                        } else {
+                            0.
+                        }
+                    },
+                    0..64,
+                );
+                for h in 0..x.h {
+                    let q = |i| ((start + i) * x.h + h) * 64;
+                    tc_product::<V, SCAN>(
+                        &mut next,
+                        |d, i| {
+                            if i < prefix_end {
+                                prefix[i][d] * x.q[q(i) + d]
+                            } else {
+                                0.
+                            }
+                        },
+                        |i, v| if i < prefix_end { x.go[q(i) + v] } else { 0. },
+                        0..64,
+                    );
                 }
-                let mut ds = adjoint[d];
-                for i in (0..n).rev() {
-                    let t = start + i;
-                    let k = t * 64 + d;
-                    for h in 0..x.h {
-                        let q = (t * x.h + h) * 64;
-                        ds += x.q[q + d] * x.go[q];
-                        result.dq[q + d] = rows[i + 1] * x.go[q];
+            }
+            if V == 64 && x.h <= 4 {
+                tc_columns(x, start, &incoming, &adjoint, &u, &mut result);
+                adjoint = next;
+                continue;
+            }
+            for v in 0..V {
+                for d in 0..64 {
+                    let mut rows = [0.; 33];
+                    rows[0] = incoming[d][v];
+                    for i in 0..n {
+                        let k = (start + i) * 64 + d;
+                        let old = if x.reset(start + i) {
+                            0.
+                        } else {
+                            rows[i] * x.alpha[k]
+                        };
+                        rows[i + 1] = old + x.k[k] * u[i][v];
                     }
-                    let dv = result.dv[t * 64];
-                    result.dk[k] = ds * u[i];
-                    if x.reset(t) {
-                        ds = 0.;
-                    } else {
-                        result.dk[k] -= dv * rows[i] * x.alpha[k];
-                        ds -= dv * x.k[k];
-                        result.da[k] = ds * rows[i];
-                        ds *= x.alpha[k];
+                    let mut ds = adjoint[d][v];
+                    for i in (0..n).rev() {
+                        let t = start + i;
+                        let k = t * 64 + d;
+                        for h in 0..x.h {
+                            let q = (t * x.h + h) * 64;
+                            ds += x.q[q + d] * x.go[q + v];
+                            result.dq[q + d] += rows[i + 1] * x.go[q + v];
+                        }
+                        let dv = result.dv[t * 64 + v];
+                        result.dk[k] += ds * u[i][v];
+                        if x.reset(t) {
+                            ds = 0.;
+                        } else {
+                            result.dk[k] -= dv * rows[i] * x.alpha[k];
+                            ds -= dv * x.k[k];
+                            result.da[k] += ds * rows[i];
+                            ds *= x.alpha[k];
+                        }
                     }
                 }
             }
@@ -3471,19 +5201,27 @@ mod tests {
 
     #[test]
     fn cuda_scan_vector_ranges() {
-        for begin in 0..=32 {
-            for end in begin..=32 {
-                let mut writes = [[0u8; 64]; 32];
-                for tid in 0..256 {
-                    let d = (tid % 16) * 4;
-                    for i in (begin + tid / 16..end).step_by(16) {
-                        for cell in &mut writes[i][d..d + 4] {
-                            *cell += 1;
+        for rows in [16, 32] {
+            for begin in 0..=32 {
+                for end in begin..=32 {
+                    let mut writes = [[0u8; 64]; 32];
+                    for base in (0..32).step_by(rows) {
+                        for tid in 0..256 {
+                            for part in 0..rows / 16 {
+                                let j = part * 1024 + tid * 4;
+                                let i = base + j / 64;
+                                if (begin..end).contains(&i) {
+                                    let d = j % 64;
+                                    for cell in &mut writes[i][d..d + 4] {
+                                        *cell += 1;
+                                    }
+                                }
+                            }
                         }
                     }
-                }
-                for (i, row) in writes.iter().enumerate() {
-                    assert_eq!(*row, [u8::from((begin..end).contains(&i)); 64]);
+                    for (i, row) in writes.iter().enumerate() {
+                        assert_eq!(*row, [u8::from((begin..end).contains(&i)); 64]);
+                    }
                 }
             }
         }
@@ -3491,40 +5229,38 @@ mod tests {
 
     #[test]
     fn cuda_scan_transpose_roundtrip() {
-        // Emulate both CTA halves, the 8x4 value assignment and the
-        // global stores for Sin/Fs, U/Z and dV (including partial rows).
-        for n in [1, 15, 16, 31, 32] {
+        let slot = |i: usize, v: usize| i * 8 + (v ^ (i >> 2));
+        for n in 1..=32 {
             let mut out = [[usize::MAX; 64]; 32];
-            for block in 0..2 {
-                let mut io = [[usize::MAX; 32]; 32];
+            for block in 0..8 {
+                let mut io = [usize::MAX; 256];
                 for warp in 0..8 {
-                    for i in (warp..n).step_by(8) {
-                        for lane in 0..32 {
-                            io[i][i ^ lane] = i * 64 + block * 32 + lane;
+                    let mut banks = 0u32;
+                    for lane in 0..32 {
+                        let tid = warp * 32 + lane;
+                        let (t, v) = (tid / 8, tid % 8);
+                        banks |= 1 << (slot(t, v) % 32);
+                        if t < n {
+                            io[slot(t, v)] = t * 64 + block * 8 + v;
                         }
                     }
+                    assert_eq!(banks, u32::MAX);
                 }
                 for warp in 0..8 {
-                    for v in 0..4 {
-                        let col = warp * 4 + v;
-                        let mut banks = 0u32;
-                        for lane in 0..32 {
-                            banks |= 1 << (lane ^ col);
-                            if lane < n {
-                                let cell = &mut io[lane][lane ^ col];
-                                assert_eq!(*cell, lane * 64 + block * 32 + col);
-                                *cell += 1;
-                            }
+                    let mut banks = 0u32;
+                    for lane in 0..32 {
+                        banks |= 1 << (slot(lane, warp) % 32);
+                        if lane < n {
+                            let cell = &mut io[slot(lane, warp)];
+                            assert_eq!(*cell, lane * 64 + block * 8 + warp);
+                            *cell += 1;
                         }
-                        assert_eq!(banks, u32::MAX);
                     }
+                    assert_eq!(banks, u32::MAX);
                 }
-                for warp in 0..8 {
-                    for i in (warp..n).step_by(8) {
-                        for lane in 0..32 {
-                            out[i][block * 32 + lane] = io[i][i ^ lane];
-                        }
-                    }
+                for tid in 0..n * 8 {
+                    let (t, v) = (tid / 8, tid % 8);
+                    out[t][block * 8 + v] = io[slot(t, v)];
                 }
             }
             for (i, &value) in out.iter().flatten().enumerate() {

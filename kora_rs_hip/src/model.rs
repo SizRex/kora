@@ -49,6 +49,27 @@ fn row_blocks(n: usize, bf: bool) -> usize {
     n.div_ceil(if bf { 2048 } else { 1024 })
 }
 
+fn warp_rows(d: usize) -> bool {
+    d <= 1024 && d.is_multiple_of(4)
+}
+
+fn head_blocks(rows: usize, width: usize) -> usize {
+    rows.div_ceil(if width == 64 { 32 } else { 8 })
+}
+
+fn head_partials(rows: usize, width: usize) -> usize {
+    head_blocks(rows, width).min(if width == 64 { 2048 } else { 512 })
+}
+
+fn reduction_splits(rows: usize, cols: usize) -> usize {
+    let tiles = cols.div_ceil(32);
+    if rows >= 512 && tiles <= 128 {
+        256usize.div_ceil(tiles).min(rows / 64).min(256)
+    } else {
+        1
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct ModelRuntimeConfig {
     pub batch: usize,
@@ -582,6 +603,8 @@ struct Device {
 type Command = Rc<dyn Fn(&Device, &HipStream) -> ResultOf>;
 #[derive(Clone)]
 struct Op {
+    #[cfg(test)]
+    launch: Option<(u32, u32)>,
     tag: &'static str,
     run: Command,
     train: bool,
@@ -660,16 +683,25 @@ fn check_signature(name: &str, args: &[Box<dyn Abi>]) {
     );
 }
 macro_rules! launch_threads{
- ($s:expr,$name:expr,$grid:expr,$threads:expr,$($arg:expr),+ $(,)?)=>{{
+ ($s:expr,$name:expr,$grid:expr,$threads:expr,$($arg:expr),+ $(,)?)=>{
+    {
+        let kernel_name = $name;
+        launch_threads!(@tag $s, kernel_name, kernel_name, $grid, $threads, $($arg),+)
+    }
+ };
+ (@tag $s:expr,$tag:expr,$name:expr,$grid:expr,$threads:expr,$($arg:expr),+ $(,)?)=>{{
  let name:&'static str=$name;
  let grid=$grid as u32;
+ let threads: u32=$threads;
  let args=[$(arg($arg)),+];
  #[cfg(test)] check_signature(name,&args);
  $s.names.push(name);
- $s.emit_tagged(name, move|dev,stream|{
+ $s.emit_tagged($tag, move|dev,stream|{
  let mut ptrs=args.each_ref().map(|v|v.as_ref().addr());
- unsafe{dev.funcs[name].launch([grid,1,1],[$threads,1,1],0,stream,&mut ptrs)}
+ unsafe{dev.funcs[name].launch([grid,1,1],[threads,1,1],0,stream,&mut ptrs)}
  });
+ #[cfg(test)]
+ { $s.ops.last_mut().unwrap().launch = Some((grid,threads)); }
  }}
 }
 macro_rules! launch {
@@ -733,6 +765,14 @@ impl GemmShape {
         })
     }
 }
+// Defer only the forward store. Its adjoint stays on the producing
+// branch's tape, including at a boundary between repeated layers.
+struct ResidualWrite {
+    x: P,
+    delta: P,
+    aux: P,
+    packed: bool,
+}
 struct Builder<'a> {
     c: &'a KoraConfig,
     rt: ModelRuntimeConfig,
@@ -747,6 +787,8 @@ struct Builder<'a> {
     banks: Vec<Option<Bank>>,
     names: Vec<&'static str>,
     ops: Vec<Op>,
+    // At most one inter-layer write/read at the start of a checkpoint.
+    forward_override: Option<(usize, Op)>,
     rev: Vec<Op>,
     tapes: [Tape; 2],
     half: usize,
@@ -759,6 +801,8 @@ impl Builder<'_> {
         run: impl Fn(&Device, &HipStream) -> ResultOf + 'static,
     ) {
         self.ops.push(Op {
+            #[cfg(test)]
+            launch: None,
             tag,
             run: Rc::new(run),
             train: true,
@@ -790,6 +834,10 @@ impl Builder<'_> {
         if remat {
             t.b.extend(self.ops.iter().rev().filter(|op| op.remat).cloned());
         }
+        if let Some((index, forward)) = self.forward_override.take() {
+            debug_assert!(remat);
+            self.ops[index] = forward;
+        }
         t.f.append(&mut self.ops);
         self.tmp.used = 0;
     }
@@ -812,15 +860,36 @@ impl Builder<'_> {
         });
     }
     fn reduce(&mut self, x: P, y: P, rows: usize, cols: usize) {
+        self.reduce_into(x, y, rows, cols, 1);
+    }
+    fn reduce_into(&mut self, x: P, y: P, rows: usize, cols: usize, accum: i32) {
+        let tiles = cols.div_ceil(32);
+        let splits = reduction_splits(rows, cols);
+        let (src, count) = if splits > 1 {
+            let mid = self.tmp.f(splits * cols);
+            launch!(
+                self,
+                "reduce_f32_split",
+                tiles * splits,
+                x,
+                mid,
+                rows,
+                cols,
+                splits
+            );
+            (mid, splits)
+        } else {
+            (x, rows)
+        };
         launch!(
             self,
             "reduce_f32_partials",
-            cols.div_ceil(32),
-            x,
+            tiles,
+            src,
             y,
-            rows,
+            count,
             cols,
-            1
+            accum
         );
     }
     fn cast(&mut self, x: P, n: usize, bf: bool) -> P {
@@ -1236,85 +1305,58 @@ impl Builder<'_> {
         if i > 0 {
             let q = self.weight(&format!("depth.{i}.query"));
             let id = self.weight(&format!("depth.{i}.identity_logit"));
-            let stacked = self.tmp.f(n * k);
             let saved = self.save.f(m * (k + 2));
             input = self.save.f(2 * n);
             launch!(
                 self,
-                "stack_anchors",
-                row_blocks(n * k, false),
-                io.anchors,
-                stacked,
-                n * k,
-                d,
-                total,
-                k,
-                0
-            );
-            launch!(
-                self,
-                "depth_route_fwd",
-                m,
+                if warp_rows(d) {
+                    "depth_route_strided_fwd"
+                } else {
+                    "depth_route_strided_fwd_block"
+                },
+                if warp_rows(d) { m.div_ceil(8) } else { m },
                 x,
-                stacked,
+                io.anchors,
                 q.w,
                 id.w,
                 input,
                 saved,
                 m,
                 d,
-                k
+                k,
+                total
             );
             self.adj(|s| {
-                let stack = s.tmp.f(n * k);
-                let da = s.tmp.f(n * k);
-                let dq = s.tmp.f(n);
-                let di = s.tmp.f(m);
-                let dx = s.tmp.f(2 * n);
-                launch!(
-                    s,
-                    "stack_anchors",
-                    row_blocks(n * k, false),
-                    io.anchors,
-                    stack,
-                    n * k,
-                    d,
-                    total,
-                    k,
-                    0
-                );
-                launch!(
-                    s,
-                    "depth_route_bwd",
-                    m,
+                let parts = if warp_rows(d) { m.min(2048) } else { m };
+                let dq = s.tmp.f(parts * d);
+                let di = s.tmp.f(parts);
+                launch_threads!(
+                    @tag s,
+                    "depth_route_strided_bwd",
+                    if !warp_rows(d) {
+                        "depth_route_strided_bwd_block"
+                    } else if d <= 512 {
+                        "depth_route_strided_bwd_small"
+                    } else {
+                        "depth_route_strided_bwd"
+                    },
+                    if warp_rows(d) { parts.div_ceil(4) } else { m },
+                    if warp_rows(d) { 128 } else { 256 },
                     x,
-                    stack,
+                    io.anchors,
                     q.w,
                     saved,
                     io.ds,
-                    dx,
-                    da,
+                    io.da,
                     dq,
                     di,
                     m,
                     d,
-                    k
-                );
-                launch!(
-                    s,
-                    "stack_anchors",
-                    row_blocks(n * k, false),
-                    io.da,
-                    da,
-                    n * k,
-                    d,
-                    total,
                     k,
-                    1
+                    total
                 );
-                s.copy(dx, io.ds, 2 * n);
-                s.reduce(dq, q.g, m, d);
-                s.reduce(di, id.g, m, 1);
+                s.reduce(dq, q.g, parts, d);
+                s.reduce(di, id.g, parts, 1);
             });
         }
         if let Some(j) = c.static_layers.iter().position(|&l| l == i) {
@@ -1422,16 +1464,7 @@ impl Builder<'_> {
                 s.add(dm, io.dm, m * p);
                 s.reduce(db, b.g, m, 2);
                 s.reduce(dgm, gm.g, m, p);
-                launch!(
-                    s,
-                    "reduce_f32_partials",
-                    (2 * d).div_ceil(32),
-                    dw,
-                    wt,
-                    m,
-                    2 * d,
-                    0
-                );
+                s.reduce_into(dw, wt, m, 2 * d, 0);
                 launch!(s, "transpose_small", blocks(2 * d), wt, w.g, d, 2, 1);
             });
             input = y;
@@ -1500,9 +1533,34 @@ impl Builder<'_> {
         });
         y
     }
+    fn write_residual(&mut self, prev: ResidualWrite, y: P) {
+        launch!(
+            self,
+            "mhc2_write_fwd",
+            self.m.div_ceil(8),
+            prev.x,
+            prev.delta,
+            prev.aux,
+            y,
+            self.m,
+            self.c.d,
+            self.c.mhc_ortho as i32,
+            prev.packed as i32
+        );
+    }
     // The two residual branches use the same gradient work arrays. Each
     // write VJP precedes the branch VJP and the corresponding read VJP.
-    fn branch(&mut self, i: usize, j: usize, x: P, y: P, repeated: bool, dd: P, dc: P, dz: P) {
+    fn branch(
+        &mut self,
+        i: usize,
+        j: usize,
+        x: P,
+        prev: Option<ResidualWrite>,
+        repeated: bool,
+        dd: P,
+        dc: P,
+        dz: P,
+    ) -> ResidualWrite {
         let c = self.c;
         let io = self.io;
         let (m, d, t) = (self.m, c.d, self.rt.seq);
@@ -1513,7 +1571,7 @@ impl Builder<'_> {
         let norm = self.layer(i, if j == 0 { "pre.weight" } else { "post.weight" });
         let trained = if j == 0 { d } else { c.post_width(i) };
         let aux = self.save.f(m * 5);
-        let fused = trained == d && d <= 1024 && d.is_multiple_of(4);
+        let fused = trained == d && warp_rows(d);
         let grouped = self.vector_gain(trained);
         let zc = c.zero_centered_rms as i32;
         // The fused read saves only inv_rms. FoldedNorm keeps the raw read.
@@ -1545,12 +1603,59 @@ impl Builder<'_> {
             4,
             0
         );
-        if fused {
+        // Preserve the block reduction order for non-vector gains, and
+        // leave FoldedNorm's unnormalized input available for its adjoint.
+        let combined = prev.is_some() && grouped;
+        let checkpoint_entry = combined && j == 0 && self.rt.grad_ckpt;
+        if let Some(prev) = prev {
+            if combined {
+                launch!(
+                    self,
+                    "mhc2_write_read_zc_rmsnorm_fwd",
+                    m.div_ceil(8),
+                    prev.x,
+                    prev.delta,
+                    prev.aux,
+                    x,
+                    wt,
+                    norm.w,
+                    pre,
+                    aux,
+                    h,
+                    m,
+                    d,
+                    ortho,
+                    zc,
+                    prev.packed as i32,
+                    0
+                );
+                if checkpoint_entry {
+                    // The preceding FFN's input is mid at the start of the
+                    // reused slab. Its controls and delta follow the previous
+                    // attention's pre. This read only overwrites that attention's
+                    // aux/inv/pre region, between mid and the FFN inputs.
+                    debug_assert_eq!(prev.x, self.save.base);
+                    debug_assert!(aux as usize >= at(prev.x, 2 * n) as usize);
+                    debug_assert!(at(pre, n) as usize <= prev.aux as usize);
+                    debug_assert!(at(pre, n) as usize <= prev.delta as usize);
+                    // On replay the previous layer has not been recomputed.
+                    // Read the persistent residual directly. Install the fused
+                    // op only in the forward tape, after copying replay ops.
+                    let forward = self.ops.pop().unwrap();
+                    self.forward_override = Some((self.ops.len(), forward));
+                }
+            } else {
+                self.write_residual(prev, x);
+            }
+        }
+        if fused && (!combined || checkpoint_entry) {
             // Canon4 and its weight gradient both consume FP32.
-            launch!(
-                self,
+            launch_threads!(
+                @tag self,
                 "mhc2_read_zc_rmsnorm_fwd",
-                m,
+                if grouped { "mhc2_read_zc_rmsnorm_fwd" } else { "mhc2_read_zc_rmsnorm_fwd_block" },
+                if grouped { m.div_ceil(8) } else { m },
+                256,
                 x,
                 wt,
                 norm.w,
@@ -1564,14 +1669,14 @@ impl Builder<'_> {
                 grouped as i32,
                 0
             );
-        } else {
+        } else if !fused {
             launch!(self, "mhc2_read_fwd", m, x, wt, h, aux, m, d, ortho, 0);
             self.norm(h, norm, pre, trained);
         }
         launch!(
             self,
             "canon4_fwd",
-            blocks(n),
+            n.div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
             pre,
             conv.w,
             io.doc,
@@ -1583,13 +1688,13 @@ impl Builder<'_> {
         );
         let input = self.save_input(z, n);
         self.adj(|s| {
-            let parts = m.min(128);
+            let parts = m.min(1024);
             let dp = s.tmp.f(n);
             let dw = s.tmp.f(parts * 4 * d);
             launch!(
                 s,
                 "canon4_bwd",
-                blocks(parts * d),
+                (parts * d).div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
                 pre,
                 dz,
                 conv.w,
@@ -1607,12 +1712,20 @@ impl Builder<'_> {
             let dl = s.tmp.f(4 * m);
             launch!(s, "transpose_small", blocks(8 * d), hc.w, wt, 2 * d, 4, 0);
             if fused {
-                let rows = if grouped { m.div_ceil(4) } else { m };
+                let rows = if grouped { m.min(4096) } else { m };
+                let kernel = match (grouped, d) {
+                    (false, _) => "mhc2_read_zc_rmsnorm_bwd_block",
+                    (_, 512) => "mhc2_read_zc_rmsnorm_bwd",
+                    (_, 768) => "mhc2_read_zc_rmsnorm_bwd_768",
+                    _ => "mhc2_read_zc_rmsnorm_bwd_generic",
+                };
                 let dg = s.tmp.f(rows * d);
-                launch!(
-                    s,
+                launch_threads!(
+                    @tag s,
                     "mhc2_read_zc_rmsnorm_bwd",
-                    rows,
+                    kernel,
+                    if grouped { rows.div_ceil(4) } else { rows },
+                    if grouped { 128 } else { 256 },
                     x,
                     wt,
                     aux,
@@ -1628,7 +1741,7 @@ impl Builder<'_> {
                     ortho,
                     1,
                     zc,
-                    grouped as i32,
+                    if grouped { 2 } else { 0 },
                     0
                 );
                 s.reduce(dg, norm.g, rows, d);
@@ -1652,11 +1765,13 @@ impl Builder<'_> {
                     1
                 );
             }
+            // Each vector produces four consecutive rows of four coefficients.
+            let parts = m.min(1024);
             let dw = s.tmp.f(parts * 8 * d);
             launch!(
                 s,
                 "mhc2_proj_bwd",
-                blocks(parts * 2 * d),
+                (parts * 2 * d).div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
                 x,
                 aux,
                 dl,
@@ -1665,16 +1780,7 @@ impl Builder<'_> {
                 d,
                 parts
             );
-            launch!(
-                s,
-                "reduce_f32_partials",
-                (8 * d).div_ceil(32),
-                dw,
-                wt,
-                parts,
-                8 * d,
-                0
-            );
+            s.reduce_into(dw, wt, parts, 8 * d, 0);
             launch!(s, "transpose_small", blocks(8 * d), wt, hc.g, 2 * d, 4, 1);
         });
         if j == 0 {
@@ -1682,19 +1788,6 @@ impl Builder<'_> {
         } else {
             self.ffn(i, z, input, delta, dd, dz);
         }
-        launch!(
-            self,
-            "mhc2_write_fwd",
-            n.div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
-            x,
-            delta,
-            aux,
-            y,
-            m,
-            d,
-            ortho,
-            packed_delta as i32
-        );
         self.adj(|s| {
             // Each channel consumes both incoming lanes before replacing either.
             launch!(
@@ -1704,7 +1797,7 @@ impl Builder<'_> {
                 } else {
                     "mhc2_write_bwd"
                 },
-                m,
+                m.div_ceil(8),
                 x,
                 delta,
                 aux,
@@ -1719,6 +1812,12 @@ impl Builder<'_> {
                 packed_delta as i32
             );
         });
+        ResidualWrite {
+            x,
+            delta,
+            aux,
+            packed: packed_delta,
+        }
     }
     fn attention(&mut self, i: usize, repeated: bool, z: P, input: P, delta: P, dd: P, dz: P) {
         let c = self.c;
@@ -1745,7 +1844,7 @@ impl Builder<'_> {
         launch!(
             self,
             "head_transform",
-            (m * h).div_ceil(8),
+            head_blocks(m * h, l),
             rawq,
             qn.w,
             io.pos,
@@ -1813,7 +1912,7 @@ impl Builder<'_> {
             launch!(
                 self,
                 "head_transform",
-                (m * g).div_ceil(8),
+                head_blocks(m * g, l),
                 rawkv,
                 kn.w,
                 io.pos,
@@ -1962,8 +2061,14 @@ impl Builder<'_> {
             let buf = self.save.bytes(bytes);
             let handle = cache.clone();
             self.emit_tagged("kda_fwd", move |dev, s| {
-                *handle.borrow_mut() =
-                    Some(unsafe { dev.attn.kda_fwd(s, shape, args, buf, bytes) }?);
+                let rec = unsafe {
+                    if bf {
+                        dev.attn.kda_fwd_tc(s, shape, args, buf, bytes)?
+                    } else {
+                        dev.attn.kda_fwd(s, shape, args, buf, bytes)?
+                    }
+                };
+                *handle.borrow_mut() = Some(rec);
                 Ok(())
             });
         } else {
@@ -1975,7 +2080,7 @@ impl Builder<'_> {
         launch!(
             self,
             "context_gate",
-            (m * h).div_ceil(8),
+            (m * h).div_ceil(if l == 64 { 32 } else { 8 }),
             ctx,
             og,
             gated,
@@ -2004,7 +2109,7 @@ impl Builder<'_> {
             launch!(
                 s,
                 "context_gate",
-                (m * h).div_ceil(8),
+                (m * h).div_ceil(if l == 64 { 32 } else { 8 }),
                 ctx,
                 og,
                 NIL,
@@ -2043,12 +2148,13 @@ impl Builder<'_> {
                 };
                 s.emit_tagged("kda_bwd", move |dev, stream| {
                     let mut saved = cache.borrow_mut();
+                    let rec = saved.as_mut().ok_or("missing KDA forward record")?;
                     unsafe {
-                        dev.attn.kda_bwd(
-                            stream,
-                            saved.as_mut().ok_or("missing KDA forward record")?,
-                            grads,
-                        )
+                        if bf {
+                            dev.attn.kda_bwd_tc(stream, rec, grads)
+                        } else {
+                            dev.attn.kda_bwd(stream, rec, grads)
+                        }
                     }
                 });
                 let dra = s.tmp.f(m * aw);
@@ -2140,11 +2246,13 @@ impl Builder<'_> {
                 });
             }
             let drq = s.tmp.data(n, bf);
-            let dw = s.tmp.f(n);
+            let q_parts = head_partials(m * h, l);
+            let k_parts = head_partials(m * g, l);
+            let dw = s.tmp.f(q_parts.max(k_parts) * l);
             launch!(
                 s,
                 "head_transform",
-                (m * h).div_ceil(8),
+                q_parts,
                 rawq,
                 qn.w,
                 io.pos,
@@ -2161,7 +2269,7 @@ impl Builder<'_> {
                 half as i32,
                 c.theta
             );
-            s.reduce(dw, qn.g, m * h, l);
+            s.reduce(dw, qn.g, q_parts, l);
             let q_dx = if half {
                 s.tmp.data(n, true)
             } else if bf {
@@ -2179,7 +2287,7 @@ impl Builder<'_> {
                 launch!(
                     s,
                     "head_transform",
-                    (m * g).div_ceil(8),
+                    k_parts,
                     rawkv,
                     kn.w,
                     io.pos,
@@ -2196,7 +2304,7 @@ impl Builder<'_> {
                     half as i32,
                     c.theta
                 );
-                s.reduce(dw, kn.g, m * g, l);
+                s.reduce(dw, kn.g, k_parts, l);
                 let mut vgrad = dv;
                 if a > 0 {
                     vgrad = s.tmp.f(nk);
@@ -2525,7 +2633,7 @@ impl Builder<'_> {
         launch!(
             self,
             "combine",
-            blocks(m * d),
+            (m * d).div_ceil(if d.is_multiple_of(4) { 1024 } else { 256 }),
             r.prob,
             saved_u,
             shared,
@@ -2578,8 +2686,12 @@ impl Builder<'_> {
             );
             launch!(
                 s,
-                "combine_grad",
-                m,
+                if warp_rows(d) {
+                    "combine_grad"
+                } else {
+                    "combine_grad_block"
+                },
+                if warp_rows(d) { m.div_ceil(8) } else { m },
                 r.ids,
                 r.inv,
                 r.prob,
@@ -2588,6 +2700,7 @@ impl Builder<'_> {
                 y,
                 du,
                 dl,
+                m,
                 d,
                 e,
                 bf as i32
@@ -2996,16 +3109,7 @@ impl Builder<'_> {
                 ds,
                 m
             );
-            launch!(
-                s,
-                "reduce_f32_partials",
-                size.div_ceil(32),
-                partial,
-                sum,
-                m,
-                size,
-                0
-            );
+            s.reduce_into(partial, sum, m, size, 0);
             launch!(s, "pointer_pack", 1, src, sum, dst, ds);
             s.reduce(ds, dst[15], m, 1);
             s.reduce(dc, cb.g, m, 4);
@@ -3180,6 +3284,7 @@ impl Plan {
             banks: vec![None; c.layers],
             names: vec![],
             ops: vec![],
+            forward_override: None,
             rev: vec![],
             tapes: Default::default(),
             half: 0,
@@ -3215,6 +3320,7 @@ impl Plan {
         let (start, end) = c.loop_layer_range().unwrap_or((0, c.layers / 2));
         let mut first = NIL;
         let mut halt = NIL;
+        let mut pending = None;
         for step in 0..c.effective_layers() {
             let repeated = c.loop_core && step >= end && step < end + (end - start);
             let i = if c.loop_core && step >= end {
@@ -3235,8 +3341,16 @@ impl Plan {
             let input = if repeated { x } else { b.prepare(i, x) };
             let mid = b.save.f(2 * n);
             let y = b.act.f(2 * n);
-            b.branch(i, 0, input, mid, repeated, dd, dc, dz);
-            b.branch(i, 1, mid, y, repeated, dd, dc, dz);
+            let attn = b.branch(i, 0, input, pending.take(), repeated, dd, dc, dz);
+            let ffn = b.branch(i, 1, mid, Some(attn), repeated, dd, dc, dz);
+            // Only interior LoopCore transitions bypass prepare/cue/exits.
+            // The layer output is persistent, so replay can omit this
+            // terminal write and read the checkpoint in the next layer.
+            if repeated && i + 1 < end && b.vector_gain(d) {
+                pending = Some(ffn);
+            } else {
+                b.write_residual(ffn, y);
+            }
             b.flush(rt.grad_ckpt);
             x = y;
             if repeated && i + 1 == end && c.adaptive_loop {
@@ -3414,16 +3528,25 @@ KERNEL void anchor(const float*x,float*a,const float*da,float*dx,int d,int total
     float q=sum(dot)/d;
     COL(c,d){float g=inv*(da[b+c]-q*a[b+c]);dx[ROW*2*d+c]+=.6f*g;dx[ROW*2*d+d+c]+=.4f*g;}
 }
-KERNEL void stack_anchors(float*all,float*stack,int n,int d,int total,int k,int back){
-    int i=IDX*4;if(i>=n)return;
-    if(!(d&3)&&aligned4(all)&&aligned4(stack)){
-        int j=i+i/(k*d)*((total-k)*d);
-        if(back)store4(all+j,load4(all+j)+load4(stack+i));
-        else store4(stack+i,load4(all+j));
-    }else for(int a=i;a<n&&a<i+4;a++){
-        int j=a+a/(k*d)*((total-k)*d);
-        if(back)all[j]+=stack[a];else stack[a]=all[j];
-    }
+// Model widths are full 32- or 64-channel heads. Keep the token stride
+// of the original anchor bank instead of copying each growing prefix.
+KERNEL void depth_route_strided_fwd(const float*x,const float*anchors,const float*q,const float*id,float*y,float*saved,int m,int d,int k,int total){
+    if(IDX/32>=m)return;
+    if(d==512)route_forward<F4,true,4>(x,anchors,q,id,y,saved,512,k,total);
+    else route_forward<F4,true>(x,anchors,q,id,y,saved,d,k,total);
+}
+// Four stripes per warp suffice through D=512, halving query-gradient LDS.
+KERNEL void depth_route_strided_bwd_small(const float*x,const float*anchors,const float*q,const float*saved,float*ds,float*da,float*dq,float*did,int m,int d,int k,int total){
+    route_backward<F4,4>(x,anchors,q,saved,ds,ds,da,dq,did,d,k,total,1,m);
+}
+KERNEL void depth_route_strided_bwd(const float*x,const float*anchors,const float*q,const float*saved,float*ds,float*da,float*dq,float*did,int m,int d,int k,int total){
+    route_backward<F4,8>(x,anchors,q,saved,ds,ds,da,dq,did,d,k,total,1,m);
+}
+KERNEL void depth_route_strided_fwd_block(const float*x,const float*anchors,const float*q,const float*id,float*y,float*saved,int m,int d,int k,int total){
+    route_forward<F4>(x,anchors,q,id,y,saved,d,k,total);
+}
+KERNEL void depth_route_strided_bwd_block(const float*x,const float*anchors,const float*q,const float*saved,float*ds,float*da,float*dq,float*did,int m,int d,int k,int total){
+    route_backward<F4>(x,anchors,q,saved,ds,ds,da,dq,did,d,k,total,1);
 }
 DEV float random01(unsigned a){
     a^=a>>16;a*=0x7feb352du;a^=a>>15;a*=0x846ca68bu;a^=a>>16;
@@ -3516,43 +3639,137 @@ KERNEL void table_scale(const float*x,float*y,int n,int m){
 KERNEL void output_scale(const float*x,float*y,int d){
     float a=0;COL(i,1024)a+=x[i];a=sum(a);if(!TX)y[0]=sqrtf(a/d+1e-6f);
 }
+// A head occupies eight consecutive lanes. XOR never crosses that group.
+DEV float head_sum(F4 x){
+    float s=(x.x+x.y)+(x.z+x.w);
+    #pragma unroll
+    for(int k=4;k;k>>=1)s+=__shfl_xor(s,k,8);
+    return s;
+}
+DEV F4 head_sigmoid(F4 x){return F4{sig(x.x),sig(x.y),sig(x.z),sig(x.w)};}
+DEV F4 silu_grad(F4 dp,F4 p,F4 s,F4 b,float correction,float ir){
+    return (dp-b*correction)*ir*s*(p*(F4{1.f,1.f,1.f,1.f}-s)+1.f);
+}
 // Transform a compact Q or the K half of [M,2*G*L]. Mini uses L=32.
 // Zero padding follows normalization. Only global queries need rescaling.
 // Projection storage follows the model dtype even for FP32 KDA state.
 KERNEL void head_transform(const void*x,const float*w,const int*pos,void*y,const float*dy,void*dx,float*dw,
     int m,int h,int l,int kv,int recurrent,int zc,int bf,float theta){
-    int r=IDX/32,lane=TX%32;if(r>=m*h)return;
-    int a=(r+kv*(r/h)*h)*l,base=r*64;
-    int j=lane%(l/2);bool live=lane<l/2;
-    float u=live?get(x,a+j,MODEL_BF16):0.f,v=live?get(x,a+j+l/2,MODEL_BF16):0.f;
-    float inv=rsqrtf(wave(u*u+v*v)/l+1e-5f);
-    float gu=w[j]+zc,gv=w[j+l/2]+zc;
-    float p=u*inv*gu,q=v*inv*gv;
-    float dp=dy&&live?dy[base+j]:0.f,dq=dy&&live?dy[base+j+l/2]:0.f;
-    if(recurrent){
-        float sp=sig(p),sq=sig(q),b=p*sp,c=q*sq;
-        float len=sqrtf(wave(b*b+c*c)),ir=1.f/fmaxf(1e-6f,len);
-        float dot=wave(dp*b+dq*c);
-        float correction=len>=1e-6f?dot*ir*ir:0.f;
-        dp=(dp-b*correction)*ir*sp*(1.f+p*(1.f-sp));
-        dq=(dq-c*correction)*ir*sq*(1.f+q*(1.f-sq));
-        p=b*ir;q=c*ir;
-    }else{
-        float phi=j<l/4?pos[r/h]*powf(theta,-2.f*j/l):0.f;
-        float scale=(!kv&&l==32)?1.4142135623730951f:1.f;
-        float cs=cosf(phi)*scale,sn=sinf(phi)*scale;
-        float tmp=p*cs-q*sn;q=q*cs+p*sn;p=tmp;
-        tmp=dp*cs+dq*sn;dq=dq*cs-dp*sn;dp=tmp;
+    alignas(16) __shared__ float gain[64],partial[32][64];
+    __shared__ float freq[16];
+    if(TX<l)gain[TX]=w[TX]+zc;
+    if(!recurrent&&TX<l/4)freq[TX]=powf(theta,-2.f*TX/l);
+    __syncthreads();
+    if(l==64){
+        int lane=TX&7,group=TX>>3,j=4*lane;
+        F4 gu=load4(gain+j),gv=load4(gain+j+32),du={},dv={};
+        int first=dy?split_row(ROW,m*h,gridDim.x):ROW*32;
+        int end=dy?split_row(ROW+1,m*h,gridDim.x):min(first+32,m*h);
+        // Keep the entire warp active for shuffles in a short last tile.
+        for(int tile=first+4*(TX>>5);tile<end;tile+=32){
+            int r=tile+(group&3),token=r/h;
+            bool live=r<end;
+            int a=(r+kv*token*h)*64+j,base=r*64+j;
+            F4 u=live?readv<F4>(x,a,MODEL_BF16):F4{};
+            F4 v=live?readv<F4>(x,a+32,MODEL_BF16):F4{};
+            float inv=rsqrtf(head_sum(u*u+v*v)/64+1e-5f);
+            F4 p=u*inv*gu,q=v*inv*gv;
+            F4 dp=dy&&live?load4(dy+base):F4{},dq=dy&&live?load4(dy+base+32):F4{};
+            if(recurrent){
+                F4 sp=head_sigmoid(p),sq=head_sigmoid(q),b=p*sp,c=q*sq;
+                float len=sqrtf(head_sum(b*b+c*c)),ir=1.f/fmaxf(1e-6f,len);
+                if(dy){
+                    float dot=head_sum(dp*b+dq*c);
+                    float correction=len>=1e-6f?dot*ir*ir:0.f;
+                    dp=silu_grad(dp,p,sp,b,correction,ir);
+                    dq=silu_grad(dq,q,sq,c,correction,ir);
+                }else{p=b*ir;q=c*ir;}
+            }else if(j<16&&live){
+                float position=pos[token];
+                #pragma unroll
+                for(int i=0;i<4;i++){
+                    float phi=position*freq[j+i],cs=cosf(phi),sn=sinf(phi);
+                    if(dy){
+                        float tmp=dp[i]*cs+dq[i]*sn;
+                        dq[i]=dq[i]*cs-dp[i]*sn;dp[i]=tmp;
+                    }else{
+                        float tmp=p[i]*cs-q[i]*sn;
+                        q[i]=q[i]*cs+p[i]*sn;p[i]=tmp;
+                    }
+                }
+            }
+            if(dy){
+                float dot=head_sum(dp*gu*u+dq*gv*v)*inv*inv/64;
+                if(live){
+                    du+=dp*u*inv;dv+=dq*v*inv;
+                    writev(dx,a,(dp*gu-u*dot)*inv,MODEL_BF16);
+                    writev(dx,a+32,(dq*gv-v*dot)*inv,MODEL_BF16);
+                }
+            }else if(live){
+                writev(y,base,p,bf);writev(y,base+32,q,bf);
+            }
+        }
+        if(dy){
+            store4(partial[group]+j,du);store4(partial[group]+j+32,dv);
+            __syncthreads();
+            if(TX<64){
+                float g=0;
+                #pragma unroll 4
+                for(int i=0;i<32;i++)g+=partial[i][TX];
+                dw[ROW*64+TX]=g;
+            }
+        }
+        return;
     }
-    if(!dy){
-        int off=base+(live?0:l);
-        put(y,off+j,p,bf);put(y,off+j+l/2,q,bf);
-    }else{
-        float dot=wave(dp*gu*u+dq*gv*v)*inv*inv/l;
-        if(live){
-            dw[r*l+j]=dp*u*inv;dw[r*l+j+l/2]=dq*v*inv;
-            put(dx,a+j,(dp*gu-u*dot)*inv,MODEL_BF16);
-            put(dx,a+j+l/2,(dq*gv-v*dot)*inv,MODEL_BF16);
+    // Mini uses scalar lanes and zero-pads the 32-channel head to 64.
+    int lane=TX&31,warp=TX>>5;
+    int j=lane%(l/2);bool live=lane<l/2;
+    float gu=gain[j],gv=gain[j+l/2],du=0,dv=0;
+    int first=dy?split_row(ROW,m*h,gridDim.x):ROW*8;
+    int end=dy?split_row(ROW+1,m*h,gridDim.x):min(first+8,m*h);
+    for(int r=first+warp;r<end;r+=8){
+        int a=(r+kv*(r/h)*h)*l,base=r*64;
+        float u=live?get(x,a+j,MODEL_BF16):0.f,v=live?get(x,a+j+l/2,MODEL_BF16):0.f;
+        float inv=rsqrtf(wave(u*u+v*v)/l+1e-5f);
+        float p=u*inv*gu,q=v*inv*gv;
+        float dp=dy&&live?dy[base+j]:0.f,dq=dy&&live?dy[base+j+l/2]:0.f;
+        if(recurrent){
+            float sp=sig(p),sq=sig(q),b=p*sp,c=q*sq;
+            float len=sqrtf(wave(b*b+c*c)),ir=1.f/fmaxf(1e-6f,len);
+            if(dy){
+                float dot=wave(dp*b+dq*c);
+                float correction=len>=1e-6f?dot*ir*ir:0.f;
+                dp=(dp-b*correction)*ir*sp*(1.f+p*(1.f-sp));
+                dq=(dq-c*correction)*ir*sq*(1.f+q*(1.f-sq));
+            }else{p=b*ir;q=c*ir;}
+        }else{
+            float phi=j<l/4?pos[r/h]*freq[j]:0.f;
+            float scale=(!kv&&l==32)?1.4142135623730951f:1.f;
+            float cs=cosf(phi)*scale,sn=sinf(phi)*scale;
+            if(dy){float tmp=dp*cs+dq*sn;dq=dq*cs-dp*sn;dp=tmp;}
+            else{float tmp=p*cs-q*sn;q=q*cs+p*sn;p=tmp;}
+        }
+        if(!dy){
+            int off=base+(live?0:l);
+            put(y,off+j,p,bf);put(y,off+j+l/2,q,bf);
+        }else{
+            float dot=wave(dp*gu*u+dq*gv*v)*inv*inv/l;
+            if(live){
+                du+=dp*u*inv;dv+=dq*v*inv;
+                put(dx,a+j,(dp*gu-u*dot)*inv,MODEL_BF16);
+                put(dx,a+j+l/2,(dq*gv-v*dot)*inv,MODEL_BF16);
+            }
+        }
+    }
+    if(dy){
+        // Empty waves contribute zeros on a short final block.
+        if(live){partial[warp][j]=du;partial[warp][j+l/2]=dv;}
+        __syncthreads();
+        if(TX<l){
+            float g=0;
+            #pragma unroll
+            for(int i=0;i<8;i++)g+=partial[i][TX];
+            dw[ROW*l+TX]=g;
         }
     }
 }
@@ -3579,6 +3796,7 @@ KERNEL void forget(float*ra,const float*bias,float*rb,float*a,float*b,const floa
     }
 }
 KERNEL void context_gate(const void*x,const void*gate,void*y,const void*dy,void*dx,void*dg,int rows,int l,int bf){
+    if(l==64){gate64(x,gate,y,dy,dx,dg,rows,bf,MODEL_BF16,MODEL_BF16);return;}
     int r=IDX/32;if(r>=rows)return;
     float a=sig(get(gate,r,MODEL_BF16)),dot=0;
     for(int j=TX%32;j<64;j+=32){
@@ -3629,9 +3847,43 @@ KERNEL void compact(const int*inv,void*x,void*y,int n,int d,int bf,int back){
     indexed_rows<true>(inv,back?y:x,back?x:y,n,-1,d,bf,back);
 }
 KERNEL void combine(const float*p,const void*u,const void*shared,float*y,int n,int d,int bf,int packed){
-    int i=IDX;if(i<n){int r=i/d*2,j=r*d+i%d;y[i]=get(shared,i,packed)+2.f*(p[r]*get(u,j,bf)+p[r+1]*get(u,j+d,bf));}
+    if(!(d&3)&&aligned4(u,bf)&&aligned4(shared,packed)&&aligned4(y)){
+        int i=IDX*4;if(i>=n)return;
+        int r=i/d*2,j=r*d+i%d;
+        F4 z=p[r]*readv<F4>(u,j,bf)+p[r+1]*readv<F4>(u,j+d,bf);
+        store4(y+i,readv<F4>(shared,i,packed)+2.f*z);
+    }else{
+        for(int i=IDX;i<n;i+=gridDim.x*256){
+            int r=i/d*2,j=r*d+i%d;
+            y[i]=get(shared,i,packed)+2.f*(p[r]*get(u,j,bf)+p[r+1]*get(u,j+d,bf));
+        }
+    }
 }
-KERNEL void combine_grad(const int*id,const int*inv,const float*p,const void*u,const float*dy,B*packed,void*du,float*dl,int d,int e,int bf){
+template<class V> DEV void combine_row(const int*id,const int*inv,const float*p,const void*u,const float*dy,B*packed,void*du,float*dl,int d,int e,int bf,int row){
+    int r=row*2,l=TX&31;
+    constexpr int n=sizeof(V)/4;
+    float a=0,b=0;
+    for(int c=l*n;c<d;c+=32*n){
+        V v=readv<V>(dy,row*d+c);
+        if(bf)writev(packed,row*d+c,v,1);
+        V g=v*2.f;
+        a=madd(a,g,readv<V>(u,r*d+c,bf));
+        b=madd(b,g,readv<V>(u,(r+1)*d+c,bf));
+        writev(du,inv[r]*d+c,p[r]*g,bf);
+        writev(du,inv[r+1]*d+c,p[r+1]*g,bf);
+    }
+    a=wave(a);b=wave(b);
+    float dot=p[r]*a+p[r+1]*b;
+    for(int j=l;j<e;j+=32)
+        dl[row*e+j]=j==id[r]?p[r]*(a-dot):j==id[r+1]?p[r+1]*(b-dot):0.f;
+}
+KERNEL void combine_grad(const int*id,const int*inv,const float*p,const void*u,const float*dy,B*packed,void*du,float*dl,int m,int d,int e,int bf){
+    int row=IDX/32;if(row>=m)return;
+    if(!(d&3)&&aligned4(u,bf)&&aligned4(dy)&&(!bf||aligned4(packed,1))&&aligned4(du,bf))
+        combine_row<F4>(id,inv,p,u,dy,packed,du,dl,d,e,bf,row);
+    else combine_row<float>(id,inv,p,u,dy,packed,du,dl,d,e,bf,row);
+}
+KERNEL void combine_grad_block(const int*id,const int*inv,const float*p,const void*u,const float*dy,B*packed,void*du,float*dl,int m,int d,int e,int bf){
     int r=ROW*2;float a=0,b=0;
     COL(c,d){
         // The router needs FP32. The shared FFN GEMMs need BF16.
@@ -4728,7 +4980,7 @@ impl KoraHipModel {
             "Total micro-batch GPU time: {total:.2} ms (seg0={:.1}ms seg1={:.1}ms seg2={:.1}ms seg3={:.1}ms)\n",
             seg_ms[0], seg_ms[1], seg_ms[2], seg_ms[3]
         );
-        for (tag, count, ms) in rows.iter().take(20) {
+        for (tag, count, ms) in rows.iter().take(60) {
             out.push_str(&format!(
                 "  {tag:<24} | calls={count:4} | {:7.2} ms | {:5.1}%\n",
                 ms,
@@ -4941,6 +5193,98 @@ mod tests {
             grad_ckpt,
         }
     }
+    #[test]
+    fn warp_launches_cover_short_rows_and_cap_partials() {
+        assert_eq!(head_blocks(33, 32), 5);
+        assert_eq!(head_partials(65536, 32), 512);
+        let c = &cases()[2];
+        for (batch, seq) in [(1, 33), (1, 1025), (16, 4096)] {
+            let m = batch * seq;
+            let plan =
+                Plan::build_for_backend(c, runtime(batch, seq, false), [NIL; 3], true).unwrap();
+            let check = |tag: &str, grid: usize, threads: u32| {
+                let mut seen = 0;
+                for op in plan.tapes.iter().flat_map(|t| t.f.iter().chain(&t.b)) {
+                    if op.tag == tag {
+                        assert_eq!(op.launch, Some((grid as u32, threads)), "{tag}, m={m}");
+                        seen += 1;
+                    }
+                }
+                assert!(seen > 0, "{tag}");
+            };
+            for tag in [
+                "mhc2_read_zc_rmsnorm_fwd",
+                "mhc2_write_read_zc_rmsnorm_fwd",
+                "mhc2_write_fwd",
+                "mhc2_write_bwd",
+                "mhc2_write_bwd_bf16",
+                "depth_route_strided_fwd",
+                "combine_grad",
+            ] {
+                check(tag, m.div_ceil(8), 256);
+            }
+            check("mhc2_read_zc_rmsnorm_bwd", m.min(4096).div_ceil(4), 128);
+            check("depth_route_strided_bwd", m.min(2048).div_ceil(4), 128);
+            check("mhc2_proj_bwd", m.min(1024), 256);
+            check("canon4_bwd", m.min(1024).div_ceil(2), 256);
+            check("combine", (m * 512).div_ceil(1024), 256);
+            for op in plan.tapes.iter().flat_map(|t| &t.f) {
+                if op.tag == "head_transform" {
+                    assert!(
+                        [c.heads, c.kv]
+                            .into_iter()
+                            .any(|h| { op.launch == Some(((m * h).div_ceil(32) as u32, 256)) })
+                    );
+                }
+            }
+            let mut seen = false;
+            for op in plan.tapes.iter().flat_map(|t| &t.b) {
+                if op.tag == "head_transform" {
+                    let (grid, threads) = op.launch.unwrap();
+                    assert_eq!(threads, 256);
+                    assert!(
+                        [c.heads, c.kv]
+                            .into_iter()
+                            .any(|h| grid as usize == (m * h).div_ceil(32).min(2048))
+                    );
+                    seen = true;
+                }
+            }
+            assert!(seen);
+        }
+    }
+
+    #[test]
+    fn split_reduction_thresholds_and_route_schedule() {
+        for (rows, cols, splits) in [
+            (511, 1, 1),
+            (512, 3, 8),
+            (65_536, 1, 256),
+            (524_288, 64, 128),
+            (16_384, 512, 16),
+            (512, 2048, 4),
+            (65_536, 4064, 3),
+            (1024, 4096, 2),
+            (65_536, 4097, 1),
+        ] {
+            assert_eq!(reduction_splits(rows, cols), splits);
+        }
+        let c = &cases()[2];
+        let plan = Plan::build_for_backend(c, runtime(16, 4096, false), [NIL; 3], true).unwrap();
+        assert!(plan.names.contains(&"reduce_f32_split"));
+        assert!(!plan.names.contains(&"stack_anchors"));
+        assert!(plan.names.contains(&"depth_route_strided_bwd_small"));
+        let wide = Plan::build(&cases()[3], runtime(1, 33, false), [NIL; 3]).unwrap();
+        assert!(wide.names.contains(&"depth_route_strided_bwd"));
+        for tape in &plan.tapes {
+            for pair in tape.b.windows(2) {
+                if pair[0].tag == "reduce_f32_split" {
+                    assert_eq!(pair[1].tag, "reduce_f32_partials");
+                }
+            }
+        }
+    }
+
     #[test]
     fn direct_fp32_plan_omits_conversion_and_keeps_gemms() {
         let c = &cases()[0];
@@ -5225,7 +5569,28 @@ mod tests {
                     let count = |name: &str| tags.iter().filter(|&&k| k == name).count();
                     let branches = 2 * c.effective_layers();
                     let visits = 1 + usize::from(ck);
-                    assert_eq!(count("mhc2_read_zc_rmsnorm_fwd"), branches * visits);
+                    let (lo, hi) = c.loop_layer_range().unwrap();
+                    let cross = hi - lo - 1;
+                    let pairs = c.effective_layers() * visits + cross;
+                    let fused_on = |ops: &[Op]| {
+                        ops.iter()
+                            .filter(|op| op.tag == "mhc2_write_read_zc_rmsnorm_fwd")
+                            .count()
+                    };
+                    assert_eq!(
+                        plan.tapes.iter().map(|t| fused_on(&t.f)).sum::<usize>(),
+                        c.effective_layers() + cross
+                    );
+                    assert_eq!(
+                        plan.tapes.iter().map(|t| fused_on(&t.b)).sum::<usize>(),
+                        c.effective_layers() * usize::from(ck)
+                    );
+                    assert_eq!(count("mhc2_write_read_zc_rmsnorm_fwd"), pairs);
+                    assert_eq!(count("mhc2_read_zc_rmsnorm_fwd") + pairs, branches * visits);
+                    assert_eq!(
+                        count("mhc2_write_fwd") + pairs + cross * usize::from(ck),
+                        branches * visits
+                    );
                     assert_eq!(count("mhc2_read_zc_rmsnorm_bwd"), branches);
                     assert_eq!(count("mhc2_read_fwd") + count("mhc2_read_bwd"), 0);
                     assert_eq!(

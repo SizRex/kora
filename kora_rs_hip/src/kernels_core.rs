@@ -10,6 +10,7 @@
 //! The fused mHC2 read requires D divisible by four and at most 1024.
 //! It saves one more inverse RMS per row and accepts either gain convention.
 //! grouped=1 uses gain_vec order and emits ceil(M/4) gain gradient rows.
+//! grouped=2 preserves this order within each row and emits min(M,4096) rows.
 //! The mHC2 read saves five controls per token. Backpropagate the write,
 //! then the branch, then the read with accum=1, followed by mhc2_proj_bwd.
 //! For KDA run prep per Q/K tensor, then kda_gates separately. Reduce dra
@@ -33,9 +34,16 @@ using B = unsigned short;
 
 DEV float up(B b) { return __uint_as_float(unsigned(b)<<16); }
 DEV B down(float x) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    B r;
+    asm("cvt.rn.bf16.f32 %0, %1;" : "=h"(r) : "f"(x));
+    // Keep the host oracle's canonical NaN, including for signaling inputs.
+    return x!=x?B(0x7fc0):r;
+#else
     unsigned b=__float_as_uint(x);
     if ((b&0x7fffffffu)>0x7f800000u) return 0x7fc0u;
     return B((b+0x7fffu+((b>>16)&1u))>>16);
+#endif
 }
 DEV float get(const void* p,int i,int bf) {
     return bf ? up(((const B*)p)[i]) : ((const float*)p)[i];
@@ -50,15 +58,16 @@ DEV float wave(float x) {
     for(int k=16;k;k>>=1) x+=__shfl_xor(x,k,32);
     return x;
 }
-// All eight waves consume the same eight totals. Protect reuse on the next call.
-DEV float sum(float x) {
+// Shared scratch normally needs a second barrier before reuse. The two
+// read-adjoint sums have distinct slots, separated by the next row's gain.
+template<int Waves=8,int Slot=0> DEV float sum(float x) {
     __shared__ float tmp[8];
     int l=TX&31;
     x=wave(x);
     if(!l) tmp[TX>>5]=x;
     __syncthreads();
-    float v=l<8?tmp[l]:0.f;
-    __syncthreads();
+    float v=l<Waves?tmp[l]:0.f;
+    if constexpr(Slot==0) __syncthreads();
     return wave(v);
 }
 union Pack { uint4 u; B b[8]; float f[4]; };
@@ -77,6 +86,7 @@ DEV F4 operator-(F4 a,F4 b) { return {a.x-b.x,a.y-b.y,a.z-b.z,a.w-b.w}; }
 DEV F4 operator*(F4 a,F4 b) { return {a.x*b.x,a.y*b.y,a.z*b.z,a.w*b.w}; }
 DEV F4 operator*(F4 a,float s) { return {a.x*s,a.y*s,a.z*s,a.w*s}; }
 DEV F4 operator*(float s,F4 a) { return a*s; }
+DEV F4 operator/(F4 a,float s) { return {a.x/s,a.y/s,a.z/s,a.w/s}; }
 DEV F4& operator+=(F4& a,F4 b) { return a=a+b; }
 DEV F4 operator+(F4 a,float s) { return {a.x+s,a.y+s,a.z+s,a.w+s}; }
 DEV bool aligned4(const void* p,int bf=0) {
@@ -100,8 +110,19 @@ DEV F4 unpack4(const B* p) {
     return F4{up(B(a.x)),up(B(a.x>>16)),up(B(a.y)),up(B(a.y>>16))};
 }
 DEV void pack4(B* p,F4 a) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    // PTX places the first input in the upper half of the packed word.
+    unsigned lo,hi;
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(lo) : "f"(a.y), "f"(a.x));
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(hi) : "f"(a.w), "f"(a.z));
+    if(a.x!=a.x) lo=(lo&0xffff0000u)|0x7fc0u;
+    if(a.y!=a.y) lo=(lo&0xffffu)|0x7fc00000u;
+    if(a.z!=a.z) hi=(hi&0xffff0000u)|0x7fc0u;
+    if(a.w!=a.w) hi=(hi&0xffffu)|0x7fc00000u;
+#else
     unsigned lo=down(a[0])|(unsigned(down(a[1]))<<16);
     unsigned hi=down(a[2])|(unsigned(down(a[3]))<<16);
+#endif
     *(uint2*)p=uint2{lo,hi};
 }
 
@@ -184,14 +205,13 @@ DEV float column_sum(const float* x,int rows,int cols,int c,int r,int step) {
     for(;r<rows;r+=step) a+=x[r*cols+c];
     return a;
 }
-KERNEL void reduce_f32_partials(const float* x,float* y,int blocks,int cols,int accum) {
+DEV void reduce_columns(const float* x,float* y,int blocks,int cols,int accum,int tile_id) {
     __shared__ float tile[8][32];
-    int lane=TX&31,wid=TX>>5,c=ROW*32+lane;
+    int lane=TX&31,wid=TX>>5,c=tile_id*32+lane;
     float a=0;
     if(cols>=32) {
         if(c<cols) a=column_sum(x,blocks,cols,c,wid,8);
     } else {
-        if(ROW) return;
         // Pack full rows, including non-power-of-two widths, into the block.
         int step=256/cols, r=TX/cols;
         c=TX-r*cols;
@@ -223,6 +243,42 @@ KERNEL void reduce_f32_partials(const float* x,float* y,int blocks,int cols,int 
         for(int j=0;j<8;j++) total+=tile[j][lane];
         save(y,c,total,accum);
     }
+}
+
+KERNEL void reduce_f32_partials(const float* x,float* y,int blocks,int cols,int accum) {
+    reduce_columns(x,y,blocks,cols,accum,ROW);
+}
+DEV int split_row(int part,int rows,int parts) {
+    return int((long long)part*rows/parts);
+}
+KERNEL void reduce_f32_split(const float* x,float* mid,int blocks,int cols,int splits) {
+    int tiles=1+(cols-1)/32,sp=ROW/tiles,tile=ROW-sp*tiles;
+    int r0=split_row(sp,blocks,splits),r1=split_row(sp+1,blocks,splits);
+    x+=r0*cols; mid+=sp*cols;
+    // Each wave loads four rows of eight vectors. Fold those four groups
+    // before the eight waves exchange their sums in shared memory.
+    if(cols>=32 && !(cols&3) && aligned4(x) && aligned4(mid)) {
+        __shared__ F4 partial[8][8];
+        int lane=TX&31,wid=TX>>5,c=tile*32+(lane&7)*4;
+        F4 a={};
+        if(c<cols) {
+            #pragma unroll 4
+            for(int r=TX>>3;r<r1-r0;r+=32) a+=load4(x+r*cols+c);
+        }
+        #pragma unroll
+        for(int j=0;j<4;j++) {
+            a[j]+=__shfl_xor(a[j],16,32);
+            a[j]+=__shfl_xor(a[j],8,32);
+        }
+        if(lane<8) partial[wid][lane]=a;
+        __syncthreads();
+        if(TX<8 && c<cols) {
+            F4 total={};
+            #pragma unroll
+            for(int j=0;j<8;j++) total+=partial[j][lane];
+            store4(mid+c,total);
+        }
+    } else reduce_columns(x,mid,r1-r0,cols,0,tile);
 }
 
 template<class T> DEV void norm(const T* x,const float* w,B* y,float* inv,int d,float eps,int zc) {
@@ -361,17 +417,17 @@ DEV float madd(float a,F4 x,F4 y) {
 }
 // One block barrier for the whole set of control derivatives. Each call
 // owns its scratch for the rest of the kernel.
-template<int N> DEV void controls(float (&a)[N]) {
+template<int N> DEV void controls(float (&a)[N],int count=N) {
     __shared__ float tmp[N][8];
     int l=TX&31;
     #pragma unroll
-    for(int j=0;j<N;j++) {
+    for(int j=0;j<N;j++) if(j<count) {
         float v=wave(a[j]);
         if(!l) tmp[j][TX>>5]=v;
     }
     __syncthreads();
     #pragma unroll
-    for(int j=0;j<N;j++) a[j]=wave(l<8?tmp[j][l]:0.f);
+    for(int j=0;j<N;j++) if(j<count) a[j]=wave(l<8?tmp[j][l]:0.f);
 }
 // A projection row has four coefficients, even on the scalar path.
 DEV F4 projection(const float* p) {
@@ -397,12 +453,16 @@ template<class V> DEV V adjoint(const float* p,F4 g) {
 // Burn packed mHC2. aux = [mix, read, post0, post1, inv_rms] per token.
 // The write adjoint returns three control derivatives. Feed them to the read
 // adjoint together with the gradient through the branch, then reduce dproj.
-template<class V> DEV float read_controls(const float* x,const float* proj,float* aux,int d,int ortho) {
+template<class V,bool Cache=false> DEV float read_controls(const float* x,const float* proj,float* aux,int d,int ortho,V* first=nullptr,V* second=nullptr) {
     constexpr int n=sizeof(V)/4;
     float sq=0;
     F4 t={};
     for(int c=TX*n;c<2*d;c+=256*n) {
         V v=readv<V>(x,c);
+        if constexpr(Cache) {
+            if(c<d) *first=v;
+            else second[(c-d)/n]=v;
+        }
         sq=madd(sq,v,v);
         t=project(t,v,proj+4*c);
     }
@@ -429,36 +489,53 @@ KERNEL void mhc2_read_fwd(const float* x,const float* proj,void* y,float* aux,in
         read_streams<F4>(x,proj,y,aux,d,ortho,bf);
     else read_streams<float>(x,proj,y,aux,d,ortho,bf);
 }
+// Only lane zero needs u for the adjoint.
+struct Rotation { float p,q,u,a,b; };
+DEV Rotation rotation(const float* aux,int ortho) {
+    Rotation r={};
+    if(!(TX&31)) {
+        r.u=ortho?tanhf(.5f*aux[0]):0.f;
+        float t=1.57079632679f*r.u;
+        r.p=ortho?cosf(t):aux[0];
+        r.q=ortho?sinf(t):1.f-r.p;
+        r.a=aux[2]; r.b=aux[3];
+    }
+    r.p=__shfl(r.p,0,32); r.q=__shfl(r.q,0,32);
+    r.a=__shfl(r.a,0,32); r.b=__shfl(r.b,0,32);
+    return r;
+}
 template<class V> DEV void write_streams(const float* x,const void* delta,const float* aux,float* y,int m,int d,int ortho,int bf) {
     constexpr int n=sizeof(V)/4;
-    if(IDX>=m*d/n) return;
-    int i=IDX*n,r=i/d,b=i+r*d;
-    aux+=r*5;
-    float t=ortho?1.57079632679f*tanhf(.5f*aux[0]):0.f;
-    float p=ortho?cosf(t):aux[0], q=ortho?sinf(t):1.f-p;
-    V z=readv<V>(delta,i,bf),v=readv<V>(x,b),w=readv<V>(x,b+d);
-    writev(y,b,p*v+(ortho?-q:q)*w+aux[2]*z);
-    writev(y,b+d,q*v+p*w+aux[3]*z);
+    int row=IDX/32;
+    if(row>=m) return;
+    Rotation r=rotation(aux+row*5,ortho);
+    for(int c=(TX&31)*n;c<d;c+=32*n) {
+        int i=row*d+c,b=i+row*d;
+        V z=readv<V>(delta,i,bf),v=readv<V>(x,b),w=readv<V>(x,b+d);
+        writev(y,b,r.p*v+(ortho?-r.q:r.q)*w+r.a*z);
+        writev(y,b+d,r.q*v+r.p*w+r.b*z);
+    }
 }
 KERNEL void mhc2_write_fwd(const float* x,const void* delta,const float* aux,float* y,int m,int d,int ortho,int bf) {
     if(!(d&3) && aligned4(x) && aligned4(delta,bf) && aligned4(y))
         write_streams<F4>(x,delta,aux,y,m,d,ortho,bf);
     else write_streams<float>(x,delta,aux,y,m,d,ortho,bf);
 }
-template<class V,class Out> DEV void write_grad(const float* x,const void* delta,const float* aux,const float* dy,float* dx,Out* dd,float* dc,int d,int ortho,int accum,int bf) {
+template<class V,class Out> DEV void write_grad(const float* x,const void* delta,const float* aux,const float* dy,float* dx,Out* dd,float* dc,int m,int d,int ortho,int accum,int bf) {
     constexpr int n=sizeof(V)/4;
-    aux+=ROW*5;
-    float u=ortho?tanhf(.5f*aux[0]):0.f, t=1.57079632679f*u;
-    float p=ortho?cosf(t):aux[0], q=ortho?sinf(t):1.f-p;
+    int row=IDX/32;
+    if(row>=m) return;
+    Rotation r=rotation(aux+row*5,ortho);
+    float p=r.p,q=r.q;
     float s[3]={};
-    for(int c=TX*n;c<d;c+=256*n) {
-        int i=ROW*d+c,b=ROW*2*d+c;
+    for(int c=(TX&31)*n;c<d;c+=32*n) {
+        int i=row*d+c,b=row*2*d+c;
         // The training graph aliases dy and dx. Read both streams first.
         V g=readv<V>(dy,b),h=readv<V>(dy,b+d);
         V v=readv<V>(x,b),w=readv<V>(x,b+d),z=readv<V>(delta,i,bf);
         savev(dx,b,p*g+q*h,accum);
         savev(dx,b+d,(ortho?-q:q)*g+p*h,accum);
-        writev(dd,i,g*aux[2]+h*aux[3],sizeof(Out)==2);
+        writev(dd,i,g*r.a+h*r.b,sizeof(Out)==2);
         if(ortho) {
             V dm=h*(p*v-q*w)-g*(q*v+p*w);
             if constexpr(n==1) s[0]+=dm;
@@ -466,47 +543,56 @@ template<class V,class Out> DEV void write_grad(const float* x,const void* delta
         } else s[0]=madd(s[0],g-h,v-w);
         s[1]=madd(s[1],g,z); s[2]=madd(s[2],h,z);
     }
-    controls(s);
-    if(!TX) {
-        dc[ROW*3]=ortho?s[0]*.7853981634f*(1.f-u*u):s[0];
-        dc[ROW*3+1]=s[1]; dc[ROW*3+2]=s[2];
+    #pragma unroll
+    for(int j=0;j<3;j++) s[j]=wave(s[j]);
+    if(!(TX&31)) {
+        dc[row*3]=ortho?s[0]*.7853981634f*(1.f-r.u*r.u):s[0];
+        dc[row*3+1]=s[1]; dc[row*3+2]=s[2];
     }
 }
 KERNEL void mhc2_write_bwd(const float* x,const void* delta,const float* aux,const float* dy,float* dx,float* dd,float* dc,int m,int d,int ortho,int accum,int bf) {
     if(!(d&3) && aligned4(x) && aligned4(delta,bf) && aligned4(dy) && aligned4(dx) && aligned4(dd))
-        write_grad<F4>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
-    else write_grad<float>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
+        write_grad<F4>(x,delta,aux,dy,dx,dd,dc,m,d,ortho,accum,bf);
+    else write_grad<float>(x,delta,aux,dy,dx,dd,dc,m,d,ortho,accum,bf);
 }
 // The branch GEMM consumes this gradient in BF16. Routed FFNs also need
 // the unrounded gradient for their router and use the FP32 variant above.
 KERNEL void mhc2_write_bwd_bf16(const float* x,const void* delta,const float* aux,const float* dy,float* dx,B* dd,float* dc,int m,int d,int ortho,int accum,int bf) {
     if(!(d&3) && aligned4(x) && aligned4(delta,bf) && aligned4(dy) && aligned4(dx) && aligned4(dd,1))
-        write_grad<F4>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
-    else write_grad<float>(x,delta,aux,dy,dx,dd,dc,d,ortho,accum,bf);
+        write_grad<F4>(x,delta,aux,dy,dx,dd,dc,m,d,ortho,accum,bf);
+    else write_grad<float>(x,delta,aux,dy,dx,dd,dc,m,d,ortho,accum,bf);
 }
-template<bool SingleTile=false,class V> DEV void finish_read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum,int row,V h,V v,V w,float da) {
+template<bool SingleTile=false,int Waves=8,class V> DEV void finish_read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum,int row,V h,V v,V w,float da) {
     constexpr int n=sizeof(V)/4, stride=256*n;
     // The fused path always fits one tile, so it needs no global dy replay.
     const int width=SingleTile?min(d,stride):d;
     float a=aux[1],r=aux[4];
     V p={},q={};
-    F4 g={ortho?dc[0]:dc[0]*aux[0]*(1.f-aux[0]),sum(da)*a*(1.f-a),
+    F4 g={ortho?dc[0]:dc[0]*aux[0]*(1.f-aux[0]),sum<Waves,1>(da)*a*(1.f-a),
           dc[1]*aux[2]*(1.f-.5f*aux[2]),dc[2]*aux[3]*(1.f-.5f*aux[3])};
     if(TX<4) dl[row*4+TX]=g[TX];
     float dot=0;
     for(int c=TX*n;c<width;c+=stride) {
         p=adjoint<V>(proj+4*c,g); q=adjoint<V>(proj+4*(d+c),g);
-        dot=madd(dot,p,!SingleTile && c+stride<d?readv<V>(x,c):v);
-        dot=madd(dot,q,!SingleTile && c+stride<d?readv<V>(x,d+c):w);
+        if(!SingleTile && c+stride<d) {
+            dot=madd(dot,p,readv<V>(x,c));
+            dot=madd(dot,q,readv<V>(x,d+c));
+        } else {
+            dot=madd(dot,p,v);
+            dot=madd(dot,q,w);
+        }
     }
-    float k=sum(dot)*r*r/(2*d);
+    float k=sum<Waves,2>(dot)*r*r/(2*d);
     for(int c=TX*n;c<width;c+=stride) {
         bool replay=!SingleTile && c+stride<d;
-        V z=replay?readv<V>(dy,c):h;
-        V u0=replay?readv<V>(x,c):v, u1=replay?readv<V>(x,d+c):w;
-        V p0=replay?adjoint<V>(proj+4*c,g):p, p1=replay?adjoint<V>(proj+4*(d+c),g):q;
-        savev(dx,c,z*a+r*(p0-k*u0),accum);
-        savev(dx,d+c,z*(1.f-a)+r*(p1-k*u1),accum);
+        if(replay) {
+            V z=readv<V>(dy,c);
+            savev(dx,c,z*a+r*(adjoint<V>(proj+4*c,g)-k*readv<V>(x,c)),accum);
+            savev(dx,d+c,z*(1.f-a)+r*(adjoint<V>(proj+4*(d+c),g)-k*readv<V>(x,d+c)),accum);
+        } else {
+            savev(dx,c,h*a+r*(p-k*v),accum);
+            savev(dx,d+c,h*(1.f-a)+r*(q-k*w),accum);
+        }
     }
 }
 template<class V> DEV void read_grad(const float* x,const float* proj,const float* aux,const float* dy,const float* dc,float* dx,float* dl,int d,int ortho,int accum) {
@@ -556,23 +642,28 @@ template<bool Back> DEV float gain_sum(F4 v,F4 g,const float* w,int d,int zc,int
     }
     return sum(t);
 }
-KERNEL void mhc2_read_zc_rmsnorm_fwd(const float* x,const float* proj,const float* w,void* y,float* aux,float* inv,int m,int d,int ortho,int zc,int grouped,int bf) {
+KERNEL void mhc2_read_zc_rmsnorm_fwd_block(const float* x,const float* proj,const float* w,void* y,float* aux,float* inv,int m,int d,int ortho,int zc,int grouped,int bf) {
     x+=ROW*2*d;
-    float a=read_controls<F4>(x,proj,aux,d,ortho);
+    // Keep the first stream in registers. The barrier in controls() also
+    // publishes the second stream, so mixing needs no global input replay.
+    __shared__ F4 second[256];
+    F4 first={},v={};
+    float a=read_controls<F4,true>(x,proj,aux,d,ortho,&first,second);
     int c=TX*4;
-    F4 v={};
-    if(c<d) v=a*load4(x+c)+(1.f-a)*load4(x+d+c);
+    if(c<d) v=a*first+(1.f-a)*second[TX];
     float r=rsqrtf(gain_sum<false>(v,F4{},w,d,zc,grouped)/d+1e-5f);
     if(!TX) inv[ROW]=r;
     if(c<d) writev(y,ROW*d+c,v*r*(load4(w+c)+float(zc)),bf);
 }
-KERNEL void mhc2_read_zc_rmsnorm_bwd(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+template<int Waves> DEV void fused_read_grad(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
     int c=TX*4,rows=grouped?4:1;
     F4 grad={},weight={};
     if(c<d) weight=load4(w+c)+float(zc);
-    // Keep the four-row gain_vec partial in registers. Each iteration ends
-    // with block reductions before the shared gain tile can be reused.
-    for(int row=ROW*rows;row<m && row<(ROW+1)*rows;row++) {
+    // A block owns one partial. Every lane visits the same rows, including
+    // the short final group. The two finish_read_grad sums fence tile reuse.
+    int first=grouped==2?split_row(ROW,m,gridDim.x):ROW*rows;
+    int end=grouped==2?split_row(ROW+1,m,gridDim.x):min(first+rows,m);
+    for(int row=first;row<end;row++) {
         const float* src=x+row*2*d;
         const float* ctrl=aux+row*5;
         float a=ctrl[1],r=inv[row];
@@ -589,20 +680,277 @@ KERNEL void mhc2_read_zc_rmsnorm_bwd(const float* x,const float* proj,const floa
             else grad=g*r*z;
         }
         float da=madd(0.f,h,v-u);
-        finish_read_grad<true>(src,proj,ctrl,nullptr,dc+row*3,dx+row*2*d,dl,d,ortho,accum,row,h,v,u,da);
+        finish_read_grad<true,Waves>(src,proj,ctrl,nullptr,dc+row*3,dx+row*2*d,dl,d,ortho,accum,row,h,v,u,da);
     }
     if(c<d) store4(dg+ROW*d+c,grad);
 }
-KERNEL void mhc2_proj_bwd(const float* x,const float* aux,const float* dl,float* dw,int m,int d,int blocks) {
-    int c=IDX%(2*d),b=IDX/(2*d);
-    if(b>=blocks) return;
-    Pack g={};
-    for(int i=b;i<m;i+=blocks) {
-        float z=x[i*2*d+c]*aux[i*5+4];
-        Pack v=load16(dl+4*i);
-        for(int j=0;j<4;j++) g.f[j]+=z*v.f[j];
+KERNEL void mhc2_read_zc_rmsnorm_bwd_block(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+    fused_read_grad<8>(x,proj,aux,dy,dc,w,inv,dx,dl,dg,m,d,ortho,accum,zc,grouped,bf);
+}
+
+DEV float finish_controls(float sq,F4 t,float* aux,int d,int ortho) {
+    float r=rsqrtf(wave(sq)/(2*d)+1e-5f);
+    #pragma unroll
+    for(int i=0;i<4;i++) t[i]=wave(t[i]);
+    float a=sig(t.y*r);
+    if(!(TX&31)) {
+        aux[0]=ortho?t.x*r:sig(t.x*r+3.f); aux[1]=a;
+        aux[2]=2.f*sig(t.z*r+.2f); aux[3]=2.f*sig(t.w*r-.2f); aux[4]=r;
     }
-    store16(dw+IDX*4,g);
+    return a;
+}
+// Accumulate each lane's full stripe before the five independent butterflies.
+template<bool Aligned> DEV float row_controls(const float* x,const float* proj,float* aux,int d,int ortho) {
+    int l=TX&31;
+    float sq=0;
+    F4 t={};
+    #pragma unroll 1
+    for(int c=4*l;c<2*d;c+=128) {
+        F4 v=Aligned?load4(x+c):projection(x+c);
+        sq=madd(sq,v,v);
+        if constexpr(Aligned) t=project(t,v,proj+4*c);
+        else {
+            #pragma unroll
+            for(int i=0;i<4;i++) t=project(t,v[i],proj+4*(c+i));
+        }
+    }
+    return finish_controls(sq,t,aux,d,ortho);
+}
+template<bool Aligned> DEV void mix_gain(const float* x,const float* w,void* y,float* inv,int row,int d,float a,int zc,int bf) {
+    int l=TX&31;
+    F4 sq={};
+    #pragma unroll 1
+    for(int c=4*l;c<d;c+=128) {
+        F4 v=Aligned?load4(x+c):projection(x+c);
+        F4 u=Aligned?load4(x+d+c):projection(x+d+c);
+        F4 z=a*v+(1.f-a)*u;
+        sq+=z*z;
+    }
+    float r=rsqrtf(wave((sq.x+sq.y)+(sq.z+sq.w))/d+1e-5f);
+    if(!l) inv[row]=r;
+    #pragma unroll 1
+    for(int c=4*l;c<d;c+=128) {
+        if constexpr(Aligned) {
+            F4 z=a*load4(x+c)+(1.f-a)*load4(x+d+c);
+            writev(y,row*d+c,z*r*(load4(w+c)+float(zc)),bf);
+        } else {
+            F4 z=a*projection(x+c)+(1.f-a)*projection(x+d+c);
+            F4 out=z*r*(projection(w+c)+float(zc));
+            #pragma unroll
+            for(int i=0;i<4;i++) put(y,row*d+c+i,out[i],bf);
+        }
+    }
+}
+KERNEL void mhc2_read_zc_rmsnorm_fwd(const float* x,const float* proj,const float* w,void* y,float* aux,float* inv,int m,int d,int ortho,int zc,int grouped,int bf) {
+    int row=IDX/32;
+    if(row>=m) return;
+    x+=row*2*d;
+    bool aligned=aligned4(x) && aligned4(proj) && aligned4(w) && aligned4(y,bf);
+    float a=aligned?row_controls<true>(x,proj,aux+row*5,d,ortho)
+                   :row_controls<false>(x,proj,aux+row*5,d,ortho);
+    if(aligned) mix_gain<true>(x,w,y,inv,row,d,a,zc,bf);
+    else mix_gain<false>(x,w,y,inv,row,d,a,zc,bf);
+}
+
+// Keep the projection order of row_controls: all of stream zero, then
+// stream one. Interleaving the streams changes rounding at BF16 ties.
+template<int Tiles> DEV void write_read(const float* x,const void* delta,const float* aux,float* y,const float* proj,const float* w,void* z,float* next,float* inv,int row,int d,int ortho,int zc,int bf,int out_bf) {
+    int l=TX&31;
+    Rotation r=rotation(aux+row*5,ortho);
+    float sq=0;
+    constexpr int Unroll=Tiles?Tiles:1;
+    F4 t={},v[Tiles?Tiles:1],u[Tiles?Tiles:1];
+    #pragma unroll Unroll
+    for(int j=0;j<(Tiles?Tiles:(d+127)/128);j++) {
+        int c=4*l+128*j;
+        if(c>=d) break;
+        F4 a=load4(x+c),b=load4(x+d+c),g=readv<F4>(delta,row*d+c,bf);
+        F4 first=r.p*a+(ortho?-r.q:r.q)*b+r.a*g;
+        F4 second=r.q*a+r.p*b+r.b*g;
+        store4(y+c,first); store4(y+d+c,second);
+        if constexpr(Tiles) { v[j]=first; u[j]=second; }
+        __builtin_amdgcn_sched_barrier(0);
+        sq=madd(sq,first,first);
+        t=project(t,first,proj+4*c);
+        __builtin_amdgcn_sched_barrier(0);
+    }
+    // A partial stripe shifts the owner of the second stream. Rotate
+    // accumulators so each lane still consumes only its own stores.
+    int shift=(d/4)&31;
+    if(shift) {
+        sq=__shfl(sq,(l+shift)&31,32);
+        #pragma unroll
+        for(int i=0;i<4;i++) t[i]=__shfl(t[i],(l+shift)&31,32);
+    }
+    #pragma unroll Unroll
+    for(int j=0;j<(Tiles?Tiles:(d+127)/128);j++) {
+        int c=4*l+128*j;
+        if(c>=d) break;
+        F4 second=Tiles?u[j]:load4(y+d+c);
+        sq=madd(sq,second,second);
+        t=project(t,second,proj+4*(d+c));
+        __builtin_amdgcn_sched_barrier(0);
+    }
+    if(shift) {
+        sq=__shfl(sq,(l-shift)&31,32);
+        #pragma unroll
+        for(int i=0;i<4;i++) t[i]=__shfl(t[i],(l-shift)&31,32);
+    }
+    float a=finish_controls(sq,t,next+row*5,d,ortho);
+    if constexpr(Tiles) {
+        F4 ss={};
+        #pragma unroll
+        for(int j=0;j<Tiles;j++) {
+            v[j]=a*v[j]+(1.f-a)*u[j];
+            ss+=v[j]*v[j];
+        }
+        float ir=rsqrtf(wave((ss.x+ss.y)+(ss.z+ss.w))/d+1e-5f);
+        if(!l) inv[row]=ir;
+        #pragma unroll
+        for(int j=0;j<Tiles;j++) {
+            int c=4*l+128*j;
+            writev(z,row*d+c,v[j]*ir*(load4(w+c)+float(zc)),out_bf);
+        }
+    } else mix_gain<true>(y,w,z,inv,row,d,a,zc,out_bf);
+}
+KERNEL void mhc2_write_read_zc_rmsnorm_fwd(const float* x,const void* delta,const float* aux,float* y,const float* proj,const float* w,void* z,float* next,float* inv,int m,int d,int ortho,int zc,int bf,int out_bf) {
+    int row=__builtin_amdgcn_readfirstlane(IDX/32);
+    if(row>=m) return;
+    x+=row*2*d; y+=row*2*d;
+#ifdef __CUDACC__
+    // On gfx1100 the full unroll exceeds the register budget.
+    if(d==512) return write_read<4>(x,delta,aux,y,proj,w,z,next,inv,row,512,ortho,zc,bf,out_bf);
+#endif
+    write_read<0>(x,delta,aux,y,proj,w,z,next,inv,row,d,ortho,zc,bf,out_bf);
+}
+
+// The butterfly already broadcasts the sum. On AMD, tell the compiler
+// that it can use scalar registers for the rest of the row.
+DEV float row_sum(float x) {
+    float s=wave(x);
+#ifdef __CUDACC__
+    return s;
+#else
+    return __uint_as_float(__builtin_amdgcn_readfirstlane(__float_as_uint(s)));
+#endif
+}
+// A wave owns a contiguous row slice. Only gain partials survive a row.
+// Each lane owns its shared slots, so no inter-lane fence is needed.
+template<int N> DEV void read_slice(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int bf) {
+    int part=ROW*4+__builtin_amdgcn_readfirstlane(TX>>5),l=TX&31,parts=min(m,4096);
+    if(part>=parts) return;
+    int end=split_row(part+1,m,parts);
+    __shared__ F4 gains[4][N*32];
+    F4* grad=gains[TX>>5];
+    for(int c=4*l;c<d;c+=128) grad[c/4]=F4{};
+    for(int row=split_row(part,m,parts);row<end;row++) {
+        const float* src=x+row*2*d;
+        const float* ctrl=aux+row*5;
+        const float* ds=dc+row*3;
+        float a=ctrl[1],r=inv[row];
+        // h=r*(wg-q*z). Reduce both coefficients of h.(v-u) and
+        // P^T x alongside the RMS dot, before q and the gate VJP are known.
+        F4 dot={},px={};
+        float gd=0,zd=0,energy=0;
+        #pragma unroll 1
+        for(int c=4*l;c<d;c+=128) {
+            F4 v=load4(src+c),u=load4(src+d+c),z=a*v+(1.f-a)*u;
+            F4 g=readv<F4>(dy,row*d+c,bf),weight=load4(w+c)+float(zc);
+            dot+=z*g*weight;
+            __builtin_amdgcn_sched_barrier(0);
+            F4 wg=weight*g;
+            gd=madd(gd,wg,v-u);
+            energy=madd(energy,wg,wg);
+            zd=madd(zd,z,v-u);
+            __builtin_amdgcn_sched_barrier(0);
+            grad[c/4]+=g*r*z;
+            __builtin_amdgcn_sched_barrier(0);
+            px=project(px,v,proj+4*c);
+            __builtin_amdgcn_sched_barrier(0);
+            px=project(px,u,proj+4*(d+c));
+        }
+        float q=row_sum((dot.x+dot.y)+(dot.z+dot.w))*r*r/d;
+        float da=r*(row_sum(gd)-q*row_sum(zd));
+        // The two terms in da can nearly cancel. Bound their scale using
+        // ||v-u|| <= 2*sqrt(d)/ir and ||q*z|| <= ||wg||. Replay the
+        // original FP32 order for large unscaled gradients.
+        float ir=ctrl[4];
+        bool replay=row_sum(energy)*d*r*r>ir*ir;
+        if(replay) {
+            float sum=0;
+            #pragma unroll 1
+            for(int c=4*l;c<d;c+=128) {
+                F4 v=load4(src+c),u=load4(src+d+c),z=a*v+(1.f-a)*u;
+                F4 g=readv<F4>(dy,row*d+c,bf);
+                F4 h=r*((load4(w+c)+float(zc))*g-q*z);
+                sum=madd(sum,h,v-u);
+            }
+            da=row_sum(sum);
+        }
+        F4 t={ortho?ds[0]:ds[0]*ctrl[0]*(1.f-ctrl[0]),da*a*(1.f-a),
+              ds[1]*ctrl[2]*(1.f-.5f*ctrl[2]),ds[2]*ctrl[3]*(1.f-.5f*ctrl[3])};
+        if(!l) store4(dl+row*4,t);
+        // x.(P t) = (P^T x).t, so dx needs only one more traversal.
+        float dp=0;
+        if(replay || madd(0.f,t,t)*ir*ir>1.f) {
+            #pragma unroll 1
+            for(int c=4*l;c<2*d;c+=128)
+                dp=madd(dp,adjoint<F4>(proj+4*c,t),load4(src+c));
+            dp=row_sum(dp);
+        } else {
+            #pragma unroll
+            for(int i=0;i<4;i++) px[i]=row_sum(px[i]);
+            dp=madd(0.f,px,t);
+        }
+        float k=dp*ir*ir/(2*d);
+        #pragma unroll 1
+        for(int c=4*l;c<d;c+=128) {
+            F4 v=load4(src+c),u=load4(src+d+c),z=a*v+(1.f-a)*u;
+            F4 g=readv<F4>(dy,row*d+c,bf);
+            F4 h=r*((load4(w+c)+float(zc))*g-q*z);
+            // Limit overlapping projection loads on AMD (no hardware fence).
+            __builtin_amdgcn_sched_barrier(0);
+            int i=row*2*d+c;
+            savev(dx,i,h*a+ir*(adjoint<F4>(proj+4*c,t)-k*v),accum);
+            __builtin_amdgcn_sched_barrier(0);
+            savev(dx,i+d,h*(1.f-a)+ir*(adjoint<F4>(proj+4*(d+c),t)-k*u),accum);
+        }
+    }
+    for(int c=4*l;c<d;c+=128) store4(dg+part*d+c,grad[c/4]);
+}
+KERNEL void mhc2_read_zc_rmsnorm_bwd(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+    read_slice<4>(x,proj,aux,dy,dc,w,inv,dx,dl,dg,m,d,ortho,accum,zc,bf);
+}
+KERNEL void mhc2_read_zc_rmsnorm_bwd_768(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+    read_slice<6>(x,proj,aux,dy,dc,w,inv,dx,dl,dg,m,d,ortho,accum,zc,bf);
+}
+KERNEL void mhc2_read_zc_rmsnorm_bwd_generic(const float* x,const float* proj,const float* aux,const void* dy,const float* dc,const float* w,const float* inv,float* dx,float* dl,float* dg,int m,int d,int ortho,int accum,int zc,int grouped,int bf) {
+    read_slice<8>(x,proj,aux,dy,dc,w,inv,dx,dl,dg,m,d,ortho,accum,zc,bf);
+}
+KERNEL void mhc2_proj_bwd(const float* x,const float* aux,const float* dl,float* dw,int m,int d,int blocks) {
+    if(!(d&3) && aligned4(x) && aligned4(dl) && aligned4(dw)) {
+        int c=IDX*4%(2*d),b=IDX*4/(2*d);
+        if(b>=blocks) return;
+        F4 g[4]={};
+        int end=split_row(b+1,m,blocks);
+        #pragma unroll 4
+        for(int i=split_row(b,m,blocks);i<end;i++) {
+            F4 z=load4(x+i*2*d+c)*aux[i*5+4],v=load4(dl+4*i);
+            #pragma unroll
+            for(int j=0;j<4;j++) g[j]+=z[j]*v;
+        }
+        #pragma unroll
+        for(int j=0;j<4;j++) store4(dw+IDX*16+4*j,g[j]);
+    } else {
+        for(int idx=IDX;idx<blocks*2*d;idx+=gridDim.x*256) {
+            int c=idx%(2*d),b=idx/(2*d);
+            F4 g={};
+            int end=split_row(b+1,m,blocks);
+            for(int i=split_row(b,m,blocks);i<end;i++)
+                g+=x[i*2*d+c]*aux[i*5+4]*projection(dl+4*i);
+            for(int j=0;j<4;j++) dw[idx*4+j]=g[j];
+        }
+    }
 }
 
 // Direct convolution. Never allow a lag to cross a batch row, even with repeated IDs.
@@ -624,26 +972,38 @@ KERNEL void canon4_fwd(const void* x,const float* w,const int* doc,void* y,int m
 }
 template<class V> DEV void canon_backward(const void* x,const void* dy,const float* w,const int* doc,float* dx,float* dw,int m,int t,int d,int blocks,int bf) {
     constexpr int n=sizeof(V)/4;
-    // Keep all blocks of the original grid for the small partial-gradient grid.
-    if(TX>=256/n) return;
-    int i=ROW*256+TX*n;
-    if(i>=blocks*d) return;
-    int b=i/d,c=i-b*d;
-    V g[4]={},weights[4];
+    int width=d/n;
+    if(IDX>=blocks*width) return;
+    int b=IDX/width,c=(IDX-b*width)*n;
+    int r0=split_row(b,m,blocks),r1=split_row(b+1,m,blocks);
+    V g[4]={},weights[4],u[4]={};
+    int ids[4]={};
     #pragma unroll
     for(int k=0;k<4;k++) weights[k]=readv<V>(w,k*d+c);
-    for(int r=b;r<m;r+=blocks) {
-        int base=r*d+c,left=t-r%t,id=doc[r];
-        V v=readv<V>(x,base,bf),u=readv<V>(dy,base,bf);
+    // Look ahead across partition boundaries, masking batch and document
+    // transitions at consumption. Never read past the final batch row.
+    #pragma unroll
+    for(int k=0;k<3;k++) if(k<m-r0) {
+        ids[k]=doc[r0+k];
+        u[k]=readv<V>(dy,(r0+k)*d+c,bf);
+    }
+    int left=t-r0%t;
+    for(int r=r0;r<r1;r++) {
+        int base=r*d+c;
+        V v=readv<V>(x,base,bf);
+        if(m-r>3) {
+            ids[3]=doc[r+3];
+            u[3]=readv<V>(dy,base+3*d,bf);
+        }
         V a={};
-        a+=u*weights[0];
-        g[0]+=u*v;
         #pragma unroll
-        for(int k=1;k<4;k++) if(k<left && id==doc[r+k]) {
-            V z=readv<V>(dy,base+k*d,bf);
-            g[k]+=z*v; a+=z*weights[k];
+        for(int k=0;k<4;k++) if(k<left && ids[0]==ids[k]) {
+            g[k]+=u[k]*v; a+=u[k]*weights[k];
         }
         writev(dx,base,a);
+        #pragma unroll
+        for(int k=0;k<3;k++) { u[k]=u[k+1]; ids[k]=ids[k+1]; }
+        if(--left==0) left=t;
     }
     #pragma unroll
     for(int k=0;k<4;k++) writev(dw,(b*4+k)*d+c,g[k]);
@@ -654,17 +1014,25 @@ KERNEL void canon4_bwd(const void* x,const void* dy,const float* w,const int* do
     else canon_backward<float>(x,dy,w,doc,dx,dw,m,t,d,blocks,bf);
 }
 DEV void rope(const void* x,const int* pos,void* y,int m,int h,float theta,int bf,float sign) {
-    int row=IDX>>5,j=TX&31;
+    // Reuse the exact frequencies across 32 heads. Replacing powf with
+    // exp2f(log2f(...)) can perturb the phase at long sequence positions.
+    __shared__ float freq[16];
+    if(TX<16) freq[TX]=powf(theta,-float(TX)/32.f);
+    __syncthreads();
+    int row=IDX>>3,j=(TX&7)*4;
     if(row>=m*h) return;
     int i=row*64+j;
-    float a=get(x,i,bf),b=get(x,i+32,bf);
+    F4 a=readv<F4>(x,i,bf),b=readv<F4>(x,i+32,bf);
     if(j<16) {
-        float phase=sign*pos[row/h]*powf(theta,-float(j)/32.f);
-        float co=cosf(phase),si=sinf(phase);
-        put(y,i,co*a-si*b,bf); put(y,i+32,co*b+si*a,bf);
-    } else {
-        put(y,i,a,bf); put(y,i+32,b,bf);
+        float pos_scale=sign*pos[row/h];
+        #pragma unroll
+        for(int k=0;k<4;k++) {
+            float phase=pos_scale*freq[j+k],co=cosf(phase),si=sinf(phase);
+            float v=co*a[k]-si*b[k];
+            b[k]=co*b[k]+si*a[k]; a[k]=v;
+        }
     }
+    writev(y,i,a,bf); writev(y,i+32,b,bf);
 }
 KERNEL void prope_bshd_fwd(const void* x,const int* pos,void* y,int m,int h,float theta,int bf) {
     rope(x,pos,y,m,h,theta,bf,1.f);
@@ -675,6 +1043,23 @@ KERNEL void prope_bshd_bwd(const void* dy,const int* pos,void* dx,int m,int h,fl
 template<bool Back> DEV void relu2(const B* x,const B* dy,B* out,int n,float cap) {
     int i=IDX*8;
     if(i>=n) return;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    if(i+7<n) {
+        #pragma unroll
+        for(int p=0;p<8;p+=4) {
+            F4 v=unpack4(x+i+p),g={},z;
+            if(Back) g=unpack4(dy+i+p);
+            #pragma unroll
+            for(int j=0;j<4;j++) {
+                float u=fmaxf(v[j],0.f);
+                if(cap>0) u=fminf(u,cap);
+                z[j]=Back?(v[j]>0 && (cap<=0 || v[j]<=cap)?2.f*v[j]*g[j]:0.f):u*u;
+            }
+            pack4(out+i+p,z);
+        }
+        return;
+    }
+#endif
     Pack a={},b={},z;
     if(i+7<n) { a=load16(x+i); if(Back) b=load16(dy+i); }
     #pragma unroll
@@ -690,22 +1075,44 @@ template<bool Back> DEV void relu2(const B* x,const B* dy,B* out,int n,float cap
 KERNEL void relu2_bf16_fwd(const B* x,B* y,int n,float cap) { relu2<false>(x,nullptr,y,n,cap); }
 KERNEL void relu2_bf16_bwd(const B* x,const B* dy,B* dx,int n,float cap) { relu2<true>(x,dy,dx,n,cap); }
 
-// One scalar gate per head (width=64), or one gate per element (width=1).
+// Eight lanes per head, each owning the same four columns in both halves.
+// Fold the halves first, then the original XOR tree (16,8,4,2,1 columns).
+DEV void gate64(const void* x,const void* gate,void* y,const void* dy,void* dx,void* dg,int rows,int bf,int out_bf,int gate_bf) {
+    int r=IDX>>3,i=r*64+(TX&7)*4;
+    bool live=r<rows;
+    float a=live?sig(get(gate,r,gate_bf)):0.f;
+    F4 dot={};
+    #pragma unroll
+    for(int j=0;j<2;j++,i+=32) if(live) {
+        F4 v=readv<F4>(x,i,bf);
+        if(dy) {
+            F4 g=readv<F4>(dy,i,out_bf);
+            writev(dx,i,a*g,bf);
+            dot+=g*v;
+        } else writev(y,i,a*v,out_bf);
+    }
+    if(dy) {
+        // Keep all lanes participating in the final, partially filled wave.
+        #pragma unroll
+        for(int k=4;k;k>>=1) {
+            #pragma unroll
+            for(int j=0;j<4;j++) dot[j]+=__shfl_xor(dot[j],k,32);
+        }
+        float t=(dot.x+dot.z)+(dot.y+dot.w);
+        if(live && !(TX&7)) put(dg,r,t*a*(1.f-a),gate_bf);
+    }
+}
 KERNEL void attn_gate_mul_fwd(const void* x,const float* gate,void* y,int rows,int width,int bf) {
-    int i=IDX;
-    if(i<rows*width) put(y,i,get(x,i,bf)*sig(gate[i/width]),bf);
+    if(width==64) gate64(x,gate,y,nullptr,nullptr,nullptr,rows,bf,bf,0);
+    else if(IDX<rows) put(y,IDX,get(x,IDX,bf)*sig(gate[IDX]),bf);
 }
 KERNEL void attn_gate_mul_bwd(const void* x,const float* gate,const void* dy,void* dx,float* dg,int rows,int width,int bf) {
-    int r=width==1?IDX:IDX/32;
-    if(r>=rows) return;
-    float a=sig(gate[r]),dot=0;
-    for(int c=width==1?0:TX%32;c<width;c+=32) {
-        int i=r*width+c;
-        float g=get(dy,i,bf);
-        put(dx,i,a*g,bf); dot+=g*get(x,i,bf);
+    if(width==64) gate64(x,gate,nullptr,dy,dx,dg,rows,bf,bf,0);
+    else if(IDX<rows) {
+        float a=sig(gate[IDX]),g=get(dy,IDX,bf);
+        put(dx,IDX,a*g,bf);
+        dg[IDX]=g*get(x,IDX,bf)*a*(1.f-a);
     }
-    if(width!=1) dot=wave(dot);
-    if(width==1 || !(TX&31)) dg[r]=dot*a*(1.f-a);
 }
 
 // V4: anchors [K,M,H,64], logits [H,K]. Reduce partials over M.
@@ -715,16 +1122,21 @@ template<bool Back> DEV void mix(const void* v,const void* anchors,const float* 
     int r=IDX/32,l=TX&31;
     if(r>=m*h) return;
     float a=sig(gate[r%h]),p[8],mx=logits[(r%h)*k],z=0,dot=0,g[8]={};
-    for(int j=0;j<k;j++) { p[j]=logits[(r%h)*k+j]; mx=fmaxf(p[j],mx); }
-    for(int j=0;j<k;j++) { p[j]=expf(p[j]-mx); z+=p[j]; }
-    for(int j=0;j<k;j++) p[j]/=z;
+    #pragma unroll
+    for(int j=0;j<8;j++) if(j<k) { p[j]=logits[(r%h)*k+j]; mx=fmaxf(p[j],mx); }
+    #pragma unroll
+    for(int j=0;j<8;j++) if(j<k) { p[j]=expf(p[j]-mx); z+=p[j]; }
+    #pragma unroll
+    for(int j=0;j<8;j++) if(j<k) p[j]/=z;
     for(int i=r*64+l;i<(r+1)*64;i+=32) {
         float x=get(v,i,bf),ref=0;
-        for(int j=0;j<k;j++) ref+=p[j]*get(anchors,j*m*h*64+i,bf);
+        #pragma unroll
+        for(int j=0;j<8;j++) if(j<k) ref+=p[j]*get(anchors,j*m*h*64+i,bf);
         if(Back) {
             float u=get(dy,i,bf);
             dv[i]=u*(1.f-a); dot+=u*(ref-x);
-            for(int j=0;j<k;j++) {
+            #pragma unroll
+            for(int j=0;j<8;j++) if(j<k) {
                 int b=j*m*h*64+i;
                 da[b]=u*a*p[j];
                 g[j]+=u*(get(anchors,b,bf)-ref);
@@ -734,7 +1146,8 @@ template<bool Back> DEV void mix(const void* v,const void* anchors,const float* 
     if(Back) {
         dot=wave(dot);
         if(!l) dg[r]=a*(1.f-a)*dot;
-        for(int j=0;j<k;j++) {
+        #pragma unroll
+        for(int j=0;j<8;j++) if(j<k) {
             float s=wave(g[j]);
             if(!l) dl[r*k+j]=a*p[j]*s;
         }
@@ -757,55 +1170,153 @@ template<bool Fixed=true> DEV float radius(const float* x,int d,float b=.6f) {
     COL(c,d) { float v=Fixed?blend(x,c,d):blend(x,c,d,b); sq+=v*v; }
     return sqrtf(sum(sq)/d+1e-5f);
 }
-// Depth anchors are token-major [M,K,D]. saved = [radius,p_null,p_0,...].
-KERNEL void depth_route_fwd(const float* x,const float* anchors,const float* q,const float* id,float* y,float* saved,int m,int d,int k) {
-    x+=ROW*2*d; y+=ROW*2*d; anchors+=ROW*k*d; saved+=ROW*(k+2);
-    float rho=radius(x,d),p[9];
+// Only the first k of the token's stride anchors participate. The model
+// keeps all anchor slots resident and accumulates their gradients in place.
+template<class V,bool Warp=false,int Tiles=0> DEV void route_forward(const float* x,const float* anchors,const float* q,const float* id,float* y,float* saved,int d,int k,int stride) {
+    constexpr int n=sizeof(V)/4;
+    constexpr int step=Warp?32:256;
+    int row=Warp?IDX/32:ROW,lane=Warp?TX&31:TX;
+    x+=row*2*d; y+=row*2*d; anchors+=row*stride*d; saved+=row*(k+2);
+    float p[9]={};
+    constexpr int count=Tiles?Tiles:1;
+    V mixed[count];
+    #pragma unroll count
+    for(int c=lane*n,t=0;c<d;c+=step*n,t++) {
+        V h=.6f*readv<V>(x,c)+.4f*readv<V>(x,c+d),query=readv<V>(q,c);
+        if constexpr(Tiles) mixed[t]=h;
+        p[0]=madd(p[0],h,h);
+        #pragma unroll
+        for(int j=0;j<8;j++) if(j<k) p[j+1]=madd(p[j+1],readv<V>(anchors,j*d+c),query);
+    }
+    if constexpr(Warp) {
+        #pragma unroll
+        for(int j=0;j<=8;j++) if(j<=k) p[j]=wave(p[j]);
+    } else controls(p,k+1);
+    float rho=sqrtf(p[0]/d+1e-5f);
     p[0]=id[0]+logf(float(k));
     float mx=p[0],z=0;
-    for(int j=0;j<k;j++) {
-        float a=0;
-        COL(c,d) a+=anchors[j*d+c]*q[c];
-        p[j+1]=sum(a); mx=fmaxf(mx,p[j+1]);
+    #pragma unroll
+    for(int j=1;j<=8;j++) if(j<=k) mx=fmaxf(mx,p[j]);
+    #pragma unroll
+    for(int j=0;j<=8;j++) if(j<=k) { p[j]=expf(p[j]-mx); z+=p[j]; }
+    if(!lane) saved[0]=rho;
+    #pragma unroll
+    for(int j=0;j<=8;j++) if(j<=k) {
+        p[j]/=z;
+        if(lane==j) saved[j+1]=p[j];
     }
-    for(int j=0;j<=k;j++) { p[j]=expf(p[j]-mx); z+=p[j]; }
-    for(int j=0;j<=k;j++) p[j]/=z;
-    if(!TX) saved[0]=rho;
-    if(TX<=k) saved[TX+1]=p[TX];
-    COL(c,d) {
-        float ref=0,h=blend(x,c,d);
-        for(int j=0;j<k;j++) ref+=p[j+1]*anchors[j*d+c];
-        float diff=(p[0]*h+rho*ref)-h;
-        y[c]=x[c]+diff; y[d+c]=x[d+c]+diff;
+    #pragma unroll count
+    for(int c=lane*n,t=0;c<d;c+=step*n,t++) {
+        V a=readv<V>(x,c),b=readv<V>(x,c+d),h=Tiles?mixed[t]:.6f*a+.4f*b,ref={};
+        #pragma unroll
+        for(int j=0;j<8;j++) if(j<k) ref+=p[j+1]*readv<V>(anchors,j*d+c);
+        V diff=(p[0]*h+rho*ref)-h;
+        writev(y,c,a+diff); writev(y,c+d,b+diff);
     }
 }
-KERNEL void depth_route_bwd(const float* x,const float* anchors,const float* q,const float* saved,const float* dy,float* dx,float* da,float* dq,float* did,int m,int d,int k) {
-    x+=ROW*2*d; dy+=ROW*2*d; dx+=ROW*2*d; anchors+=ROW*k*d; da+=ROW*k*d;
-    saved+=ROW*(k+2);
-    float rho=saved[0],dp[9]={},dr=0;
-    const float* p=saved+1;
-    COL(c,d) {
-        float g=dy[c]+dy[d+c];
-        dp[0]+=g*blend(x,c,d);
-        for(int j=0;j<k;j++) dp[j+1]+=g*anchors[j*d+c];
-    }
-    dp[0]=sum(dp[0]);
-    float av=p[0]*dp[0];
-    for(int j=1;j<=k;j++) {
-        float v=sum(dp[j]); dr+=v*p[j]; dp[j]=v*rho; av+=p[j]*dp[j];
-    }
-    for(int j=0;j<=k;j++) dp[j]=p[j]*(dp[j]-av);
-    if(!TX) did[ROW]=dp[0];
-    COL(c,d) {
-        float g=dy[c]+dy[d+c],v=0;
-        float dh=g*(p[0]-1.f)+dr*blend(x,c,d)/(d*rho);
-        dx[c]=dy[c]+.6f*dh; dx[c+d]=dy[c+d]+.4f*dh;
-        for(int j=0;j<k;j++) {
-            da[j*d+c]=g*rho*p[j+1]+dp[j+1]*q[c];
-            v+=dp[j+1]*anchors[j*d+c];
+template<class V,int N=0> DEV void route_backward(const float* x,const float* anchors,const float* q,const float* saved,const float* dy,float* dx,float* da,float* dq,float* did,int d,int k,int stride,int accum,int m=0) {
+    constexpr int n=sizeof(V)/4;
+    constexpr bool Warp=N!=0;
+    constexpr int step=Warp?32:256;
+    int part=Warp?ROW*4+__builtin_amdgcn_readfirstlane(TX>>5):ROW,lane=Warp?TX&31:TX;
+    int parts=min(m,2048);
+    if(Warp && part>=parts) return;
+    int first=Warp?split_row(part,m,parts):part;
+    int end=Warp?split_row(part+1,m,parts):part+1;
+    // A wave reuses its own slots, including on the short final stripe.
+    __shared__ V partial[4][N?32*N:1];
+    V* grad=partial[Warp?TX>>5:0];
+    if constexpr(Warp) for(int c=lane*n;c<d;c+=step*n) grad[c/n]=V{};
+    float identity=0;
+    for(int row=first;row<end;row++) {
+        const float* xr=x+row*2*d;
+        const float* dyr=dy+row*2*d;
+        float* dxr=dx+row*2*d;
+        const float* ar=anchors+row*stride*d;
+        float* dar=da+row*stride*d;
+        const float* sr=saved+row*(k+2);
+        float rho=sr[0],dp[9]={},dr=0;
+        const float* p=sr+1;
+        #pragma unroll 1
+        for(int c=lane*n;c<d;c+=step*n) {
+            V g=readv<V>(dyr,c)+readv<V>(dyr,d+c);
+            dp[0]=madd(dp[0],g,.6f*readv<V>(xr,c)+.4f*readv<V>(xr,c+d));
+            #pragma unroll
+            for(int j=0;j<8;j++) if(j<k) {
+                dp[j+1]=madd(dp[j+1],g,readv<V>(ar,j*d+c));
+            }
         }
-        dq[ROW*d+c]=v;
+        if constexpr(Warp) {
+            #pragma unroll
+            for(int j=0;j<=8;j++) if(j<=k) dp[j]=wave(dp[j]);
+        } else controls(dp,k+1);
+        float av=p[0]*dp[0];
+        #pragma unroll
+        for(int j=1;j<=8;j++) if(j<=k) {
+            dr+=dp[j]*p[j]; dp[j]*=rho; av+=p[j]*dp[j];
+        }
+        #pragma unroll
+        for(int j=0;j<=8;j++) if(j<=k) dp[j]=p[j]*(dp[j]-av);
+        float logit=0;
+        if constexpr(Warp) {
+            identity+=dp[0];
+            // Distribute the logit derivatives instead of keeping eight
+            // values live per thread throughout the second pass.
+            #pragma unroll
+            for(int j=0;j<8;j++) if(lane==j) logit=dp[j+1];
+        } else if(!lane) did[part]=dp[0];
+        #pragma unroll 1
+        for(int base=0;base<d;base+=step*n) {
+            int c=base+lane*n;
+            V g={},query={},v={};
+            if(c<d) {
+                // Both streams are consumed before either in-place store.
+                V a=readv<V>(dyr,c),b=readv<V>(dyr,d+c);
+                g=a+b;
+                V h=.6f*readv<V>(xr,c)+.4f*readv<V>(xr,c+d);
+                V dh=g*(p[0]-1.f)+(dr*h)/(d*rho);
+                writev(dxr,c,a+.6f*dh); writev(dxr,c+d,b+.4f*dh);
+                query=readv<V>(q,c);
+            }
+            if constexpr(Warp) {
+                // Even a short stripe must broadcast with a full warp.
+                #pragma unroll 1
+                for(int j=0;j<k;j++) {
+                    float coeff=__shfl(logit,j,32);
+                    if(c<d) {
+                        savev(dar,j*d+c,g*rho*p[j+1]+coeff*query,accum);
+                        v+=coeff*readv<V>(ar,j*d+c);
+                    }
+                }
+                if(c<d) grad[c/n]+=v;
+            } else if(c<d) {
+                #pragma unroll
+                for(int j=0;j<8;j++) if(j<k) {
+                    savev(dar,j*d+c,g*rho*p[j+1]+dp[j+1]*query,accum);
+                    v+=dp[j+1]*readv<V>(ar,j*d+c);
+                }
+                writev(dq,part*d+c,v);
+            }
+        }
     }
+    if constexpr(Warp) {
+        if(!lane) did[part]=identity;
+        #pragma unroll
+        for(int t=0;t<N;t++) {
+            int c=(lane+t*step)*n;
+            if(c<d) writev(dq,part*d+c,grad[c/n]);
+        }
+    }
+}
+KERNEL void depth_route_fwd(const float* x,const float* anchors,const float* q,const float* id,float* y,float* saved,int m,int d,int k) {
+    if(!(d&3) && aligned4(x) && aligned4(anchors) && aligned4(q) && aligned4(y))
+        route_forward<F4>(x,anchors,q,id,y,saved,d,k,k);
+    else route_forward<float>(x,anchors,q,id,y,saved,d,k,k);
+}
+KERNEL void depth_route_bwd(const float* x,const float* anchors,const float* q,const float* saved,const float* dy,float* dx,float* da,float* dq,float* did,int m,int d,int k) {
+    if(!(d&3) && aligned4(x) && aligned4(anchors) && aligned4(q) && aligned4(dy) && aligned4(dx) && aligned4(da) && aligned4(dq))
+        route_backward<F4>(x,anchors,q,saved,dy,dx,da,dq,did,d,k,k,0);
+    else route_backward<float>(x,anchors,q,saved,dy,dx,da,dq,did,d,k,k,0);
 }
 // Raw beta, no sigmoid. The subtraction is disabled for fewer than four anchors.
 DEV float back_value(const float* a,const float* lam,int d,int c,int k) {
@@ -824,11 +1335,15 @@ KERNEL void depth_backout_bwd(const float* x,const float* anchors,const float* b
     COL(c,d) {
         float u=dy[c]+dr*blend(x,c,d,b);
         dx[c]=b*u; dx[d+c]=(1.f-b)*u; gb+=u*(x[c]-x[d+c]);
-        for(int j=0;j<k;j++) {
-            bool active=k>=4 && j>=1 && j<=3;
-            da[j*d+c]=active?-rho*dy[c]*lam[j-1]:0.f;
-            if(active) g[j-1]-=rho*dy[c]*anchors[j*d+c];
+        if(k>=4) {
+            da[c]=0.f;
+            #pragma unroll
+            for(int j=1;j<=3;j++) {
+                da[j*d+c]=-rho*dy[c]*lam[j-1];
+                g[j-1]-=rho*dy[c]*anchors[j*d+c];
+            }
         }
+        for(int j=k>=4?4:0;j<k;j++) da[j*d+c]=0.f;
     }
     gb=sum(gb);
     if(!TX) db[ROW]=gb;
@@ -1088,21 +1603,25 @@ macro_rules! valid {
     (eps, $v:expr) => {
         $v.is_finite() && $v > 0.0
     };
+    (grouped, $v:expr) => {
+        matches!($v, 0..=2)
+    };
     ($flag:ident, $v:expr) => {
         matches!($v, 0 | 1)
     };
 }
 
 // One declaration drives function lookup, checked launch and the ABI audit.
+// Alternate entry points share the same ABI. Later matches take priority.
 // Extent arithmetic uses u128 before narrowing to the signed device index range.
 macro_rules! kernels {
-    ($($vis:vis $name:ident $(<$ty:ident>)? (
+    ($($vis:vis $name:ident $(<$ty:ident $(,$out:ident)?>)? (
         $($arg:ident:$rw:ident $elem:ident [$size:expr]),+;
         $($dim:ident),+; $($scalar:ident:$st:ident),*
-    ) [$guard:expr] => $grid:expr;)+) => {
+    ) [$guard:expr] => $grid:expr $(, $threads:expr)? $(=> $fallback:ident if $use_block:expr)*;)+) => {
         pub struct CoreKernels {
             _module: HipModule,
-            $($name: HipFunction,)+
+            $($name: HipFunction, $($fallback: HipFunction,)*)+
         }
         impl CoreKernels {
             pub fn new(hip:&Arc<HipRuntime>,compiler:&HiprtcCompiler)->ResultOf<Self>{
@@ -1114,11 +1633,11 @@ macro_rules! kernels {
                 let target=format!("--offload-arch={arch}");
                 let code=compiler.compile_cached(Path::new(".hip_cache"),"core.hip",CORE_HIP,&[&target,"-O3","-std=c++17"])?;
                 let module=hip.load_module_data(&code)?;
-                Ok(Self { $($name:module.function(stringify!($name))?,)+ _module:module })
+                Ok(Self { $($name:module.function(stringify!($name))?, $($fallback:module.function(stringify!($fallback))?,)*)+ _module:module })
             }
             $(
             #[allow(clippy::too_many_arguments)]
-            $vis fn $name $(<$ty:CoreFloat>)? (&self,stream:&HipStream,
+            $vis fn $name $(<$ty:CoreFloat $(,$out:CoreFloat)?>)? (&self,stream:&HipStream,
                 $($arg:buffer!($rw $elem),)+ $($dim:i32,)+ $($scalar:$st,)*
             )->ResultOf<()> {
                 if !($($dim>0 && ($dim as u128)<=LIMIT &&)+ $(valid!($scalar,$scalar) &&)* true) {
@@ -1131,24 +1650,33 @@ macro_rules! kernels {
                     if grid>LIMIT || grid==0 { return Err("invalid launch grid".into()); }
                     (grid as u32,$(checked($arg,$size,stringify!($arg))?,)+)
                 };
-                let mut args=[$(argument(&$arg),)+ $(argument(&$dim),)+ $(argument(&$scalar),)* $(argument(&$ty::BF),)?];
+                let kernel = &self.$name;
+                $(let kernel = if $use_block { &self.$fallback } else { kernel };)*
+                let threads = kernels!(@threads $($threads)?);
+                let mut args=[$(argument(&$arg),)+ $(argument(&$dim),)+ $(argument(&$scalar),)* $(argument(&$ty::BF), $(argument(&$out::BF),)?)?];
                 // SAFETY: the module owns the function. Every argument is a pointer to a
                 // live ABI value, copied by HIP at enqueue. Lengths were checked above.
-                unsafe { self.$name.launch([grid,1,1],[256,1,1],0,stream,&mut args) }
+                unsafe { kernel.launch([grid,1,1],[threads,1,1],0,stream,&mut args) }
             }
             )+
         }
 
         #[cfg(test)]
         fn signatures()->Vec<(&'static str,Vec<(&'static str,&'static str,&'static str)>)> {
-            vec![$((stringify!($name),vec![
+            let mut sigs = Vec::new();
+            $(let args = vec![
                 $((stringify!($rw),stringify!($elem),stringify!($arg)),)+
                 $(("","i32",stringify!($dim)),)+
                 $(("",stringify!($st),stringify!($scalar)),)*
-                $(("",stringify!($ty),"bf"),)?
-            ]),)+]
+                $(("",stringify!($ty),"bf"), $(("",stringify!($out),"out_bf"),)?)?
+];
+            $(sigs.push((stringify!($fallback),args.clone()));)*
+            sigs.push((stringify!($name),args));)+
+            sigs
         }
-    }
+    };
+    (@threads) => {256};
+    (@threads $threads:expr) => {$threads};
 }
 
 kernels! {
@@ -1159,6 +1687,8 @@ kernels! {
     pub scale_f32(y:write f32[n]; n; scale:f32) [true] => n.div_ceil(1024);
     pub zero_f32(y:write f32[n]; n;) [true] => n.div_ceil(1024);
     pub zero_bf16(y:write u16[n]; n;) [true] => n.div_ceil(2048);
+    reduce_f32_split(x:read f32[blocks*cols], mid:write f32[splits*cols]; blocks,cols,splits;)
+        [splits<=blocks] => cols.div_ceil(32)*splits;
     pub reduce_f32_partials(x:read f32[blocks*cols], y:write f32[cols]; blocks,cols; accum:i32)
         [true] => cols.div_ceil(32);
 
@@ -1186,39 +1716,47 @@ kernels! {
     pub mhc2_read_fwd<T>(x:read f32[m*2*d], proj:read f32[d*8], y:write T[m*d], aux:write f32[m*5];
         m,d; ortho:i32) [true] => m;
     pub mhc2_write_fwd<T>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5], y:write f32[m*2*d];
-        m,d; ortho:i32) [true] => (m*d).div_ceil(256);
+        m,d; ortho:i32) [true] => m.div_ceil(8);
+    pub mhc2_write_read_zc_rmsnorm_fwd<T,U>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5],
+        y:write f32[m*2*d], proj:read f32[d*8], w:read f32[d], z:write U[m*d], next:write f32[m*5],
+        inv:write f32[m]; m,d; ortho:i32,zc:i32) [d<=1024 && d.is_multiple_of(4)] => m.div_ceil(8);
     pub mhc2_write_bwd<T>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5], dy:read f32[m*2*d],
-        dx:write f32[m*2*d], dd:write f32[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m;
+        dx:write f32[m*2*d], dd:write f32[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m.div_ceil(8);
     pub mhc2_write_bwd_bf16<T>(x:read f32[m*2*d], delta:read T[m*d], aux:read f32[m*5], dy:read f32[m*2*d],
-        dx:write f32[m*2*d], dd:write u16[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m;
+        dx:write f32[m*2*d], dd:write u16[m*d], dc:write f32[m*3]; m,d; ortho:i32,accum:i32) [true] => m.div_ceil(8);
     pub mhc2_read_zc_rmsnorm_fwd<T>(x:read f32[m*2*d], proj:read f32[d*8], w:read f32[d], y:write T[m*d],
         aux:write f32[m*5], inv:write f32[m]; m,d; ortho:i32,zc:i32,grouped:i32)
-        [d<=1024 && d.is_multiple_of(4)] => m;
+        [d<=1024 && d.is_multiple_of(4)] => if grouped==0 {m} else {m.div_ceil(8)}
+        => mhc2_read_zc_rmsnorm_fwd_block if grouped==0;
     pub mhc2_read_zc_rmsnorm_bwd<T>(x:read f32[m*2*d], proj:read f32[d*8], aux:read f32[m*5], dy:read T[m*d],
         dc:read f32[m*3], w:read f32[d], inv:read f32[m], dx:write f32[m*2*d], dl:write f32[m*4],
-        dg:write f32[if grouped==1 { m.div_ceil(4)*d } else { m*d }]; m,d; ortho:i32,accum:i32,zc:i32,grouped:i32)
-        [d<=1024 && d.is_multiple_of(4)] => if grouped==1 { m.div_ceil(4) } else { m };
+        dg:write f32[match grouped { 1=>m.div_ceil(4)*d, 2=>m.min(4096)*d, _=>m*d }]; m,d; ortho:i32,accum:i32,zc:i32,grouped:i32)
+        [d<=1024 && d.is_multiple_of(4)] => match grouped { 1=>m.div_ceil(4), 2=>m.min(4096).div_ceil(4), _=>m },
+        if grouped==2 {128} else {256}
+        => mhc2_read_zc_rmsnorm_bwd_generic if d!=512
+        => mhc2_read_zc_rmsnorm_bwd_768 if d==768
+        => mhc2_read_zc_rmsnorm_bwd_block if grouped!=2;
     pub mhc2_read_bwd(x:read f32[m*2*d], proj:read f32[d*8], aux:read f32[m*5], dy:read f32[m*d],
         dc:read f32[m*3], dx:write f32[m*2*d], dl:write f32[m*4]; m,d; ortho:i32,accum:i32) [true] => m;
     pub mhc2_proj_bwd(x:read f32[m*2*d], aux:read f32[m*5], dl:read f32[m*4], dw:write f32[blocks*8*d];
-        m,d,blocks;) [blocks<=m && m+blocks<=LIMIT] => (blocks*2*d).div_ceil(256);
+        m,d,blocks;) [blocks<=m && m+blocks<=LIMIT] => (blocks*2*d).div_ceil(if d.is_multiple_of(4) {1024} else {256});
 
     pub canon4_fwd<T>(x:read T[m*d], w:read f32[4*d], doc:read i32[m], y:write T[m*d];
-        m,t,d;) [m.is_multiple_of(t)] => (m*d).div_ceil(256);
+        m,t,d;) [m.is_multiple_of(t)] => (m*d).div_ceil(if d.is_multiple_of(4) {1024} else {256});
     pub canon4_bwd<T>(x:read T[m*d], dy:read T[m*d], w:read f32[4*d], doc:read i32[m],
         dx:write f32[m*d], dw:write f32[blocks*4*d]; m,t,d,blocks;)
-        [m.is_multiple_of(t) && blocks<=m && m+blocks<=LIMIT] => (blocks*d).div_ceil(256);
+        [m.is_multiple_of(t) && blocks<=m && m+blocks<=LIMIT] => (blocks*d).div_ceil(if d.is_multiple_of(4) {1024} else {256});
     pub prope_bshd_fwd<T>(x:read T[m*h*64], pos:read i32[m], y:write T[m*h*64];
-        m,h; theta:f32) [true] => (m*h).div_ceil(8);
+        m,h; theta:f32) [true] => (m*h).div_ceil(32);
     pub prope_bshd_bwd<T>(dy:read T[m*h*64], pos:read i32[m], dx:write T[m*h*64];
-        m,h; theta:f32) [true] => (m*h).div_ceil(8);
+        m,h; theta:f32) [true] => (m*h).div_ceil(32);
     pub relu2_bf16_fwd(x:read u16[n], y:write u16[n]; n; cap:f32) [true] => n.div_ceil(2048);
     pub relu2_bf16_bwd(x:read u16[n], dy:read u16[n], dx:write u16[n]; n; cap:f32) [true] => n.div_ceil(2048);
     pub attn_gate_mul_fwd<T>(x:read T[rows*width], gate:read f32[rows], y:write T[rows*width];
-        rows,width;) [width==1 || width==64] => (rows*width).div_ceil(256);
+        rows,width;) [width==1 || width==64] => rows.div_ceil(if width==1 {256} else {32});
     pub attn_gate_mul_bwd<T>(x:read T[rows*width], gate:read f32[rows], dy:read T[rows*width],
         dx:write T[rows*width], dg:write f32[rows]; rows,width;)
-        [width==1 || width==64] => rows.div_ceil(if width==1 {256} else {8});
+        [width==1 || width==64] => rows.div_ceil(if width==1 {256} else {32});
 
     pub v4_anchor_mix_fwd<T>(v:read T[m*h*64], anchors:read T[k*m*h*64], gate:read f32[h], logits:read f32[h*k],
         y:write T[m*h*64]; m,h,k;) [k<=8] => (m*h).div_ceil(8);
@@ -1899,17 +2437,25 @@ impl Audit<'_> {
                     .collect::<Vec<_>>(),
             )?;
             let w = self.upload(&data(d as usize, 3))?;
-            let g = data(n, 4);
-            let dy = self.upload(&g)?;
-            let dy16 = self.upload(&g.iter().copied().map(bf16).collect::<Vec<_>>())?;
-            let dc = self.upload(&data(15, 5))?;
             let buf = |len| self.hip.alloc::<f32>(len);
             let (mut h, mut aux, mut y, mut dh) = (buf(n)?, buf(25)?, buf(n)?, buf(n)?);
             let (mut dg, mut dl, mut dx) = (buf(parts * d as usize)?, buf(20)?, buf(2 * n)?);
             let (mut aux2, mut inv, mut out) = (buf(25)?, buf(5)?, buf(n)?);
             let (mut dg2, mut dl2, mut dx2) = (buf(parts * d as usize)?, buf(20)?, buf(2 * n)?);
             let mut out16 = self.hip.alloc::<u16>(n)?;
-            for (ortho, zc) in [(0, 0), (1, 1)] {
+            // Exercise both the two-pass VJP and large-gradient replay.
+            // Power-of-two scaling preserves the exact BF16 fixtures.
+            for (ortho, zc) in [(0, 0), (1, 1), (0, 1), (1, 0)] {
+                let scale = if ortho == zc { 1. } else { 1. / 4096. };
+                let g: Vec<_> = data(n, 4).into_iter().map(|x| x * scale).collect();
+                let dy = self.upload(&g)?;
+                let dy16 = self.upload(&g.iter().copied().map(bf16).collect::<Vec<_>>())?;
+                let dc = self.upload(
+                    &data(15, 5)
+                        .into_iter()
+                        .map(|x| x * scale)
+                        .collect::<Vec<_>>(),
+                )?;
                 k.mhc2_read_fwd(s, &x, &proj, &mut h, &mut aux, m, d, ortho)?;
                 for back in [false, true] {
                     let grad = if back { dy.as_ptr() } else { std::ptr::null() };
@@ -1978,15 +2524,8 @@ impl Audit<'_> {
                             .zip(self.read(expected)?)
                             .enumerate()
                         {
-                            let tol = if name == "dg" {
-                                1e-6 * (1.0 + b.abs())
-                            } else {
-                                0.0
-                            };
-                            if !a.is_finite()
-                                || (tol == 0.0 && a.to_bits() != b.to_bits())
-                                || (a - b).abs() > tol
-                            {
+                            let tol = 1e-6 * (1.0 + b.abs());
+                            if !a.is_finite() || (a - b).abs() > tol {
                                 return Err(format!(
                                     "fused read {name}[{i}] D={d} packed={packed}: {a} vs {b}"
                                 ));
@@ -1994,10 +2533,145 @@ impl Audit<'_> {
                         }
                     }
                 }
+                if grouped == 1 {
+                    // With five tokens, mode 2 exposes the individual gain
+                    // derivatives. Fold them in the reference groups of four.
+                    let mut per_row = buf(n)?;
+                    k.mhc2_read_zc_rmsnorm_bwd(
+                        s,
+                        &x,
+                        &proj,
+                        &aux2,
+                        &dy,
+                        &dc,
+                        &w,
+                        &inv,
+                        &mut dx2,
+                        &mut dl2,
+                        &mut per_row,
+                        m,
+                        d,
+                        ortho,
+                        0,
+                        zc,
+                        2,
+                    )?;
+                    let close = |got: Vec<f32>, expected: Vec<f32>| {
+                        got.len() == expected.len()
+                            && got.into_iter().zip(expected).all(|(a, b)| {
+                                a.is_finite() && (a - b).abs() <= 1e-6 * (1.0 + b.abs())
+                            })
+                    };
+                    if !close(self.read(&dx2)?, self.read(&dx)?)
+                        || !close(self.read(&dl2)?, self.read(&dl)?)
+                    {
+                        return Err(format!("capped read VJP mismatch D={d}"));
+                    }
+                    let rows = self.read(&per_row)?;
+                    let width = d as usize;
+                    for (i, expected) in self.read(&dg)?.into_iter().enumerate() {
+                        let start = (i / width) * 4 * width + i % width;
+                        let got: f32 = rows[start..].iter().step_by(width).take(4).sum();
+                        if !got.is_finite() || (expected - got).abs() > 1e-6 * (1. + expected.abs())
+                        {
+                            return Err(format!("capped gain gradient mismatch D={d} at {i}"));
+                        }
+                    }
+                }
                 k.mhc2_write_fwd(s, &x, &dy, &aux, &mut dx, m, d, ortho)?;
                 k.mhc2_write_fwd(s, &x, &dy16, &aux, &mut dx2, m, d, ortho)?;
                 if self.read(&dx)? != self.read(&dx2)? {
                     return Err(format!("packed write output mismatch D={d}"));
+                }
+                // Compare all saved outputs against the actual warp split,
+                // including the model's BF16 delta / FP32 Canon4 input.
+                let (mut next, mut next_inv) = (buf(25)?, buf(5)?);
+                k.mhc2_read_zc_rmsnorm_fwd(
+                    s, &dx, &proj, &w, &mut out, &mut aux2, &mut inv, m, d, ortho, zc, 1,
+                )?;
+                for (packed, packed_out) in [(false, false), (true, false), (true, true)] {
+                    if packed_out {
+                        k.mhc2_write_read_zc_rmsnorm_fwd(
+                            s,
+                            &x,
+                            &dy16,
+                            &aux,
+                            &mut dx2,
+                            &proj,
+                            &w,
+                            &mut out16,
+                            &mut next,
+                            &mut next_inv,
+                            m,
+                            d,
+                            ortho,
+                            zc,
+                        )?;
+                        if self.read(&out16)?
+                            != self.read(&out)?.into_iter().map(bf16).collect::<Vec<_>>()
+                        {
+                            return Err(format!("write/read BF16 mismatch D={d} ortho={ortho}"));
+                        }
+                    } else if packed {
+                        k.mhc2_write_read_zc_rmsnorm_fwd(
+                            s,
+                            &x,
+                            &dy16,
+                            &aux,
+                            &mut dx2,
+                            &proj,
+                            &w,
+                            &mut h,
+                            &mut next,
+                            &mut next_inv,
+                            m,
+                            d,
+                            ortho,
+                            zc,
+                        )?;
+                    } else {
+                        k.mhc2_write_read_zc_rmsnorm_fwd(
+                            s,
+                            &x,
+                            &dy,
+                            &aux,
+                            &mut dx2,
+                            &proj,
+                            &w,
+                            &mut h,
+                            &mut next,
+                            &mut next_inv,
+                            m,
+                            d,
+                            ortho,
+                            zc,
+                        )?;
+                    }
+                    for (name, got, expected) in [
+                        ("residual", &dx2, &dx),
+                        ("aux", &next, &aux2),
+                        ("inv", &next_inv, &inv),
+                        ("pre", &h, &out),
+                    ] {
+                        if packed_out && name == "pre" {
+                            continue;
+                        }
+                        for (i, (a, b)) in self
+                            .read(got)?
+                            .into_iter()
+                            .zip(self.read(expected)?)
+                            .enumerate()
+                        {
+                            if !a.is_finite()
+                                || !b.is_finite()
+                                || (a - b).abs() > 1e-6 * (1. + b.abs())
+                            {
+                                return Err(format!(
+                                    "write/read {name}[{i}] D={d} ortho={ortho} packed={packed}: {a} vs {b}"
+                                ));
+                            }
+                        }
+                    }
                 }
                 k.mhc2_write_bwd(
                     s, &x, &dy, &aux, &x, &mut dx, &mut h, &mut dl, m, d, ortho, 0,
@@ -2055,6 +2729,9 @@ impl Audit<'_> {
             f32::from_bits(0x3f80_8000),
             f32::from_bits(0x3f81_8000),
         ]);
+        // Exercise both halves of each packed word and the scalar tail.
+        data[7] = f32::from_bits(0xff80_0001);
+        *data.last_mut().unwrap() = f32::from_bits(0x7f80_0001);
         let n = data.len() as i32;
         let src = self.upload(&data)?;
         let mut b = self.hip.alloc(data.len())?;
@@ -2091,9 +2768,13 @@ impl Audit<'_> {
             let rows = partials.len() / cols;
             k.reduce_f32_partials(s, &input, &mut f, rows as i32, cols as i32, 0)?;
             let got = self.read(&f)?;
+            let mut mid = self.hip.alloc(7 * cols)?;
+            k.reduce_f32_split(s, &input, &mut mid, rows as i32, cols as i32, 7)?;
+            k.reduce_f32_partials(s, &mid, &mut f, 7, cols as i32, 1)?;
+            let twice = self.read(&f)?;
             for (c, &v) in got[..cols].iter().enumerate() {
                 let want: f32 = partials.chunks_exact(cols).map(|row| row[c]).sum();
-                if v != want {
+                if v != want || twice[c] != 2. * want {
                     return Err(format!(
                         "partial reduction mismatch at width {cols}, column {c}"
                     ));
@@ -2221,8 +2902,8 @@ mod tests {
                 .iter()
                 .map(|&(mode, ty, arg)| {
                     let base = match (ty, mode) {
-                        ("T", "") | ("i32", _) => "int",
-                        ("T", _) => "void",
+                        ("T" | "U", "") | ("i32", _) => "int",
+                        ("T" | "U", _) => "void",
                         ("u16", _) => "B",
                         ("f32", _) => "float",
                         _ => panic!("unknown type {ty}"),
@@ -2355,6 +3036,42 @@ mod tests {
             }
             assert_eq!(first, heads, "heads M={m}");
             assert_eq!(next, links, "links M={m}");
+        }
+    }
+
+    #[test]
+    fn striped_read_wave_matches_block_sum() {
+        fn butterfly(mut x: [f32; 32]) -> f32 {
+            for step in [16, 8, 4, 2, 1] {
+                for lane in 0..step {
+                    x[lane] += x[lane + step];
+                }
+            }
+            x[0]
+        }
+        for d in [4usize, 64, 256, 512, 768, 804, 1024] {
+            let x: Vec<_> = sample(2 * d, 3)
+                .into_iter()
+                .map(|v| v as f32 * 0.013)
+                .collect();
+            let mut block = [0f32; 256];
+            for (i, &v) in x.iter().enumerate() {
+                let lane = (i / 4) % 256;
+                block[lane] = v.mul_add(v, block[lane]);
+            }
+            let mut reference = [0f32; 32];
+            for (j, chunk) in block.as_chunks::<32>().0.iter().enumerate() {
+                reference[j] = butterfly(*chunk);
+            }
+            let mut row = [0f32; 32];
+            for (lane, value) in row.iter_mut().enumerate() {
+                for c in (4 * lane..2 * d).step_by(128) {
+                    for &v in &x[c..c + 4] {
+                        *value = v.mul_add(v, *value);
+                    }
+                }
+            }
+            assert!((butterfly(row) - butterfly(reference)).abs() < 1e-6);
         }
     }
 

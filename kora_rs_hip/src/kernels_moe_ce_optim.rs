@@ -1,9 +1,9 @@
 //! Wave32 sparse dispatch, document copy, loss and Optim510M. All arrays are contiguous,
 //! row-major device storage. Build once before capture and keep the module alive through
 //! replay. Bind a warmed host-pointer-mode rocBLAS handle to the same stream first.
-//! Launches use stack argument storage. Sinkhorn calls and graph replays sharing a
-//! kernel instance must be ordered on the same stream or externally synchronized
-//! because they reuse a private 4 MiB device workspace.
+//! Launches use stack argument storage. Calls and graph replays sharing the same
+//! workspace (4 MiB for Sinkhorn, 192 KiB for routing) must run on one stream
+//! or be externally synchronized, including across optimizer views.
 //!
 //! Safety for all unsafe entry points: provide the documented extents, positive dimensions
 //! with products fitting i32, distinct writable regions unless explicitly allowed, and
@@ -106,46 +106,119 @@ K route(const float *x,const float *bias,Routes r,int m,int e){
         prev=id;
     }
 }
-K histogram(Routes r,const float *valid,int m){
-    int h=blockIdx.x; float count=0,all=0;
-    for(int i=tid();i<2*m;i+=256) if(r.ids[i]==h){count+=valid[i/2];all++;}
-    count=sum256(count); all=sum256(all);
-    if(!tid()){r.counts[h]=count;r.owner[h]=int(all);}
+// Expert-major scratch makes scans over consecutive input tiles coalesced.
+struct RouteTiles {int *count; float *valid; int *offset; int parts;};
+struct RouteRange {
+    int start,end;
+    D RouteRange(int n,int parts){
+        int b=blockIdx.x,q=n/parts,rem=n%parts;
+        start=b*q+min(b,rem);
+        end=start+q+(b<rem);
+    }
+};
+K moe_tile_hist(Routes r,const float *valid,int n,int e,RouteTiles a){
+    __shared__ unsigned char id_buf[2][256];
+    __shared__ float weight_buf[2][256],vcnt[64];
+    __shared__ int cnt[64];
+    RouteRange range(n,a.parts);
+    if(tid()<e){cnt[tid()]=0;vcnt[tid()]=0;}
+    for(int s=range.start;s<range.end;s+=256){
+        // Alternating buffers keep the next load disjoint from slower waves'
+        // reads. The load barrier also retires reads of the previous slice.
+        int buf=((s-range.start)/256)&1;
+        unsigned char *ids=id_buf[buf];
+        float *weight=weight_buf[buf];
+        int j=s+tid();
+        ids[tid()]=j<range.end?r.ids[j]:64;
+        weight[tid()]=j<range.end?valid[j/2]:0.f;
+        __syncthreads();
+        // One wave owns each expert for the entire input tile.
+        for(int h=tid()/32;h<e;h+=8){
+            int c=0;float v=0;
+            #pragma unroll
+            for(int k=0;k<8;k++){
+                int l=32*k+lane();
+                bool hit=ids[l]==h;
+                c+=hit;v+=hit?weight[l]:0.f;
+            }
+            float total=wave(float(c)),sum=wave(v);
+            if(!lane()){cnt[h]+=int(total);vcnt[h]+=sum;}
+        }
+    }
+    __syncthreads();
+    if(tid()<e){
+        int at=tid()*a.parts+blockIdx.x;
+        a.count[at]=cnt[tid()];a.valid[at]=vcnt[tid()];
+    }
 }
-K layout(Routes r,int e,int tiles,int width){
+K moe_tile_scan_layout(Routes r,int e,int tiles,int width,RouteTiles a){
     __shared__ int ends[64];
-    if(tid()<e) ends[tid()]=(r.owner[tid()]+width-1)/width;
+    for(int h=tid()/32;h<e;h+=8){
+        int total=0;float v=0;
+        for(int b=lane();b<a.parts;b+=32){
+            int at=h*a.parts+b;
+            total+=a.count[at];v+=a.valid[at];
+        }
+        for(int s=16;s;s>>=1)total+=__shfl_xor(total,s,32);
+        v=wave(v);
+        if(!lane()){ends[h]=(total+width-1)/width;r.counts[h]=v;}
+    }
     __syncthreads();
-    if(!tid()) for(int j=1;j<e;j++) ends[j]+=ends[j-1];
+    if(!tid())for(int h=1;h<e;h++)ends[h]+=ends[h-1];
     __syncthreads();
+    for(int h=tid()/32;h<e;h+=8){
+        int base=h?ends[h-1]*width:0;
+        for(int first=0;first<a.parts;first+=32){
+            int b=first+lane(),at=h*a.parts+b;
+            int c=b<a.parts?a.count[at]:0,prefix=c;
+            #pragma unroll
+            for(int s=1;s<32;s*=2){
+                int left=__shfl_up(prefix,s,32);
+                if(lane()>=s)prefix+=left;
+            }
+            if(b<a.parts)a.offset[at]=base+prefix-c;
+            base+=__shfl(prefix,31,32);
+        }
+    }
+    // The last expert owns every unused reservation, even when it is empty.
     for(int i=tid();i<tiles;i+=256){
         int h=0;
         while(h+1<e && i>=ends[h])h++;
         r.owner[i]=h;
     }
 }
-D int lower(const int* p,int n,int h){
-    int lo=0;
-    while(lo<n){int mid=(lo+n)/2; if(p[mid]<h)lo=mid+1;else n=mid;}
-    return lo;
-}
-// One block owns the entire sorted segment, including any unused trailing tiles.
-K pack(Routes r,int m,int tiles,int width){
-    int h=blockIdx.x, pos=lower(r.owner,tiles,h)*width, end=lower(r.owner,tiles,h+1)*width;
-    if(pos==end)return;
-    __shared__ int bins[8];
-    for(int start=0;start<2*m;start+=256){
-        int j=start+tid(); bool hit=j<2*m && r.ids[j]==h;
-        unsigned bits=(unsigned)__ballot(hit);
-        if(!lane())bins[tid()/32]=__popc(bits);
+K moe_tile_pack(Routes r,int n,int e,RouteTiles a){
+    __shared__ unsigned char id_buf[2][256];
+    __shared__ int pos[64];
+    RouteRange range(n,a.parts);
+    if(tid()<e)pos[tid()]=a.offset[tid()*a.parts+blockIdx.x];
+    for(int s=range.start;s<range.end;s+=256){
+        unsigned char *ids=id_buf[((s-range.start)/256)&1];
+        int j=s+tid();
+        ids[tid()]=j<range.end?r.ids[j]:64;
         __syncthreads();
-        int rank=__popc(bits&((1u<<lane())-1u)),total=0;
-        for(int w=0;w<8;w++){if(w<tid()/32)rank+=bins[w];total+=bins[w];}
-        if(hit){r.inv[j]=pos+rank;r.packed[pos+rank]=j/2;}
-        pos+=total;
-        __syncthreads();
+        for(int h=tid()/32;h<e;h+=8){
+            int cur=__shfl(!lane()?pos[h]:0,0,32);
+            #pragma unroll
+            for(int k=0;k<8;k++){
+                int l=32*k+lane();
+                bool hit=ids[l]==h;
+                unsigned mask=(unsigned)__ballot(hit);
+                if(hit){
+                    int out=cur+__popc(mask&((1u<<lane())-1u));
+                    r.inv[s+l]=out;r.packed[out]=(s+l)/2;
+                }
+                cur+=__popc(mask);
+            }
+            if(!lane())pos[h]=cur;
+        }
     }
-    for(int j=pos+tid();j<end;j+=256)r.packed[j]=m;
+}
+K moe_pad_tail(Routes r,int m,int e,int slots,RouteTiles a){
+    int h=blockIdx.x,last=(h+1)*a.parts-1;
+    int start=a.offset[last]+a.count[last];
+    int end=h+1<e?a.offset[last+1]:slots;
+    for(int j=start+tid();j<end;j+=256)r.packed[j]=m;
 }
 K gather_fwd(Routes r,const BF *x,BF *out,int n,int m,int d){
     int i=idx(); if(i<n){int row=r.packed[i/d];out[i]=row>=0&&row<m ? x[row*d+i%d] : 0;}
@@ -742,12 +815,97 @@ struct Ce {
 D float logit(const Ce& p,int j){
     return (p.in32?((const float*)p.logits)[j]:fp(((const BF*)p.logits)[j]))*p.logit_scale;
 }
+// Called only for nonpositive differences. Both intrinsics map -Inf to zero.
+D float fast_exp(float x){
+#ifdef __CUDACC__
+    return __expf(x);
+#else
+    // Use DualCopyDoc's native exp2. Plain exp2f also emits a denormal fixup.
+    return copy_exp(x);
+#endif
+}
+D unsigned ce_pair(float lo,float hi){
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    unsigned pair;
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(pair) : "f"(hi), "f"(lo));
+    return pair;
+#else
+    return unsigned(bf(lo))|(unsigned(bf(hi))<<16);
+#endif
+}
+template<int N> D void ce_load(const Ce& p,int at,float (&x)[N]){
+    if constexpr(N==8){
+        uint4 u=*(const uint4*)((const BF*)p.logits+at);
+        unsigned word[4]={u.x,u.y,u.z,u.w};
+        #pragma unroll
+        for(int k=0;k<4;k++){
+            x[2*k]=__uint_as_float(word[k]<<16)*p.logit_scale;
+            x[2*k+1]=__uint_as_float(word[k]&0xffff0000u)*p.logit_scale;
+        }
+    }else if constexpr(N==4){
+        float4 v=*(const float4*)((const float*)p.logits+at);
+        x[0]=v.x*p.logit_scale;x[1]=v.y*p.logit_scale;
+        x[2]=v.z*p.logit_scale;x[3]=v.w*p.logit_scale;
+    }else x[0]=logit(p,at);
+}
+template<int N> D void ce_stats(const Ce& p,int start,float& mx,float& den,bool& bad){
+    const float inf=__uint_as_float(0x7f800000u);
+    for(int j=tid()*N;j<p.vocab;j+=256*N){
+        float x[N],bm=-inf;
+        ce_load(p,start+j,x);
+        #pragma unroll
+        for(int k=0;k<N;k++){
+            bad|=isnan(x[k]);
+            bm=fmaxf(bm,x[k]);
+        }
+        if(bm==-inf)continue;
+        if(den==0 || bm>mx){
+            den=den==0?0.f:den*fast_exp(mx-bm);
+            mx=bm;
+        }
+        // A +Inf peak discards all finite mass. Count ties without Inf - Inf.
+        float sum=0;
+        if(mx==inf){
+            #pragma unroll
+            for(int k=0;k<N;k++)sum+=float(x[k]==inf);
+        }else{
+            #pragma unroll
+            for(int k=0;k<N;k++)sum+=fast_exp(x[k]-mx);
+        }
+        den+=sum;
+    }
+}
+template<int N> D void ce_grad(const Ce& p,int i,int start,const float *coeff){
+    const float inf=__uint_as_float(0x7f800000u);
+    float mx=coeff[0],scale=coeff[1],target=coeff[2];
+    int y=mx==-inf?-1:p.y[i];
+    for(int j=tid()*N;j<p.vocab;j+=256*N){
+        float d[N]={};
+        if(mx!=-inf){
+            float x[N];
+            ce_load(p,start+j,x);
+            #pragma unroll
+            for(int k=0;k<N;k++){
+                float prob=mx==inf?float(x[k]==inf):fast_exp(x[k]-mx);
+                d[k]=prob*scale-(j+k==y?target:0.f);
+            }
+        }
+        int at=start+j;
+        if constexpr(N==8){
+            *(uint4*)((BF*)p.dl+at)=uint4{ce_pair(d[0],d[1]),ce_pair(d[2],d[3]),
+                                         ce_pair(d[4],d[5]),ce_pair(d[6],d[7])};
+        }else if constexpr(N==4){
+            *(float4*)((float*)p.dl+at)=float4{d[0],d[1],d[2],d[3]};
+        }else if(p.out32)((float*)p.dl)[at]=d[0];
+        else ((BF*)p.dl)[at]=bf(d[0]);
+    }
+}
 D void merge(float& mx,float& den,float other,float w){
     if(w==0)return;
     if(den==0){mx=other;den=w;return;}
     if(mx==other)den+=w; // Equal +Inf maxima share probability uniformly.
-    else if(mx>other)den+=w*expf(other-mx);
-    else {den=den*expf(mx-other)+w;mx=other;}
+    else if(mx>other)den+=w*fast_exp(other-mx);
+    else {den=den*fast_exp(mx-other)+w;mx=other;}
 }
 D void online_wave(float& mx,float& den){
     for(int s=16;s;s>>=1){
@@ -761,10 +919,13 @@ K copy_ce(Ce p,const float *base_anchor_dev){
     const float inf=__uint_as_float(0x7f800000u);
     float v=p.valid[i],mx=0,den=0;
     bool bad=false;
-    if(v!=0)for(int j=tid();j<p.vocab;j+=256){
-        float x=logit(p,start+j);
-        bad|=isnan(x);
-        if(x>-inf)merge(mx,den,x,1.f);
+    bool aligned=((size_t(p.logits)|size_t(p.dl))&15)==0;
+    bool vec8=aligned && !p.in32 && !p.out32 && p.vocab%8==0;
+    bool vec4=aligned && p.in32 && p.out32 && p.vocab%4==0;
+    if(v!=0){
+        if(vec8)ce_stats<8>(p,start,mx,den,bad);
+        else if(vec4)ce_stats<4>(p,start,mx,den,bad);
+        else ce_stats<1>(p,start,mx,den,bad);
     }
     online_wave(mx,den);
     if(!lane()){maxima[tid()/32]=mx;sums[tid()/32]=den;}
@@ -816,15 +977,9 @@ K copy_ce(Ce p,const float *base_anchor_dev){
         }
     }
     __syncthreads();
-    for(int j=tid();j<p.vocab;j+=256){
-        float d=0.f;
-        if(coeff[0]!=-inf){
-            float x=logit(p,start+j);
-            float prob=coeff[0]==inf?float(x==inf):expf(x-coeff[0]);
-            d=prob*coeff[1]-(j==p.y[i]?coeff[2]:0.f);
-        }
-        if(p.out32)((float*)p.dl)[start+j]=d;else ((BF*)p.dl)[start+j]=bf(d);
-    }
+    if(vec8)ce_grad<8>(p,i,start,coeff);
+    else if(vec4)ce_grad<4>(p,i,start,coeff);
+    else ce_grad<1>(p,i,start,coeff);
 }
 K sum_rows(const float *x,float *out,int n,int add){
     float z=0;for(int j=tid();j<n;j+=256)z+=x[j];
@@ -1396,6 +1551,7 @@ pub struct SinkhornTable {
     pub wd: f32,
 }
 const _: () = {
+    assert!(size_of::<RouteTiles>() == 32);
     assert!(size_of::<MoeRoutes>() == 48 && size_of::<CopyWeights>() == 724);
     assert!(size_of::<CopyDoc>() == 144 && size_of::<CopyGrad>() == 56);
     assert!(size_of::<CopyCe>() == 144 && size_of::<ZClip4>() == 112);
@@ -1411,6 +1567,22 @@ const POLAR: [[f64; 3]; 4] = [
 
 struct SinkPartials(HipBuffer<f32>);
 
+const ROUTE_PARTS: u32 = 256;
+const ROUTE_CAPACITY: usize = ROUTE_PARTS as usize * 64;
+struct RouteWorkspace {
+    count: HipBuffer<i32>,
+    valid: HipBuffer<f32>,
+    offset: HipBuffer<i32>,
+}
+
+#[repr(C)]
+struct RouteTiles {
+    count: *mut i32,
+    valid: *mut f32,
+    offset: *mut i32,
+    parts: i32,
+}
+
 // SAFETY: only passed by value to launches. The owner orders writes before replay
 // and keeps the device scalar alive for the lifetime of the captured graph.
 #[derive(Clone, Copy)]
@@ -1424,12 +1596,16 @@ unsafe impl Sync for UpdateFlag {}
 // through the last graph replay, including when an Arc crosses threads.
 unsafe impl Send for SinkPartials {}
 unsafe impl Sync for SinkPartials {}
+// SAFETY: the same device-only storage and serialization contract applies to routing.
+unsafe impl Send for RouteWorkspace {}
+unsafe impl Sync for RouteWorkspace {}
 
 macro_rules! module {
     ($($name:ident),+ $(,)?)=>{
         pub struct MoeCeOptimKernels{
             $($name:HipFunction,)+
             sink_partials:Arc<SinkPartials>,
+            route_workspace:Arc<RouteWorkspace>,
             update_flag:UpdateFlag,
             _module:Arc<HipModule>,
         }
@@ -1441,12 +1617,17 @@ macro_rules! module {
                 Ok(Self {
                     $($name:m.function(stringify!($name))?,)+
                     sink_partials: Arc::new(SinkPartials(hip.alloc(2 * SINK_PLANE as usize)?)),
+                    route_workspace: Arc::new(RouteWorkspace {
+                        count:hip.alloc(ROUTE_CAPACITY)?,
+                        valid:hip.alloc(ROUTE_CAPACITY)?,
+                        offset:hip.alloc(ROUTE_CAPACITY)?,
+                    }),
                     update_flag:UpdateFlag(std::ptr::null_mut()),
                     _module: Arc::new(m),
                 })
             }
             /// Create an optimizer view before capture. The model's shared instance
-            /// is unchanged. Both views share the same serialized Sinkhorn workspace.
+            /// is unchanged. Both views share the Sinkhorn and routing workspaces.
             /// A non-null device u32 guards all weight and moment writes in this
             /// module, including NorMuon and both softcaps. Clear once per step,
             /// enqueue all checks and checked ZClip, then update. Guard external
@@ -1455,6 +1636,7 @@ macro_rules! module {
                 Self {
                     $($name:self.$name.clone(),)+
                     sink_partials:Arc::clone(&self.sink_partials),
+                    route_workspace:Arc::clone(&self.route_workspace),
                     update_flag:UpdateFlag(flag),
                     _module:Arc::clone(&self._module),
                 }
@@ -1464,9 +1646,10 @@ macro_rules! module {
 }
 module!(
     route,
-    histogram,
-    layout,
-    pack,
+    moe_tile_hist,
+    moe_tile_scan_layout,
+    moe_tile_pack,
+    moe_pad_tail,
     gather_fwd,
     gather_bwd,
     combine_fwd,
@@ -1577,6 +1760,7 @@ macro_rules! run {
 }
 type Launch = Result<(), String>;
 impl MoeCeOptimKernels {
+    /// Serialize routing and replays using this instance or its optimizer views.
     pub unsafe fn moe_route_and_pack(
         &self,
         s: &HipStream,
@@ -1587,12 +1771,25 @@ impl MoeCeOptimKernels {
         valid: *const f32,
         r: MoeRoutes,
     ) -> Launch {
+        if m <= 0 || !(2..=64).contains(&e) || m > i32::MAX / e {
+            return Err("invalid top-2 routing dimensions".into());
+        }
         let (t, w) = moe_tile_geometry(m as usize, e as usize);
-        let (t, w) = (t as i32, w as i32);
+        let slots = i32::try_from(t * w).map_err(|_| "too many padded routing slots")?;
+        let (t, w, n) = (t as i32, w as i32, 2 * m);
+        let parts = (n as u32).div_ceil(1024).clamp(1, ROUTE_PARTS);
+        let workspace = &self.route_workspace;
+        let a = RouteTiles {
+            count: workspace.count.as_ptr().cast_mut(),
+            valid: workspace.valid.as_ptr().cast_mut(),
+            offset: workspace.offset.as_ptr().cast_mut(),
+            parts: parts as i32,
+        };
         run!(self.route, s, (m as u32).div_ceil(8), 256, x, bias, r, m, e)?;
-        run!(self.histogram, s, e, 256, r, valid, m)?;
-        run!(self.layout, s, 1, 256, r, e, t, w)?;
-        run!(self.pack, s, e, 256, r, m, t, w)
+        run!(self.moe_tile_hist, s, parts, 256, r, valid, n, e, a)?;
+        run!(self.moe_tile_scan_layout, s, 1, 256, r, e, t, w, a)?;
+        run!(self.moe_tile_pack, s, parts, 256, r, n, e, a)?;
+        run!(self.moe_pad_tail, s, e, 256, r, m, e, slots, a)
     }
     /// slots = tiles * width.
     pub unsafe fn moe_gather_bf16_fwd(
@@ -3007,9 +3204,9 @@ pub fn verify_moe_ce_optim_gpu(
             .map(|i| ((i * 17 % 43) as f32 - 21.) / 16.)
             .collect::<Vec<_>>()
     };
-    // Cover both scalar tails and aligned 16-byte MoE transfers.
-    for d in [7, 16] {
-        let (m, e) = (137, 12);
+    // Cover scalar tails, aligned transfers and uneven multi-block routes.
+    for (m, d) in [(137, 7), (1025, 16)] {
+        let e = 12;
         let (t, width) = moe_tile_geometry(m, e);
         let slots = t * width;
         let logits = vec![0.; m * e];
@@ -3220,8 +3417,9 @@ pub fn verify_moe_ce_optim_gpu(
             check(&format!("CopyDoc derivative {i}"), &actual, &expected, 5e-5)?;
         }
     }
-    for f32_mode in [0, 1] {
-        let (m, n) = (4, 333);
+    // Exercise both the scalar tail and repeated vector loads per thread.
+    for (f32_mode, n) in [(0, 333), (1, 333), (0, 4096), (1, 4096)] {
+        let m = 4;
         let x = data(m * n);
         let xb = upload(hip, &x.iter().copied().map(bf).collect::<Vec<_>>())?;
         let xf = upload(hip, &x)?;

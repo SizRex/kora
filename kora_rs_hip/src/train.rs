@@ -530,6 +530,12 @@ fn find_resume(a: &TrainArgs, expected: &Fields) -> Result<Option<Resume>, Strin
         return Err("resume horizon or data mode mismatch".into());
     }
     for (&key, value) in expected {
+        if matches!(key, "corpus_v2_path" | "ce_chunk" | "grad_ckpt") {
+            continue;
+        }
+        if matches!(key, "batch" | "accum") {
+            continue;
+        }
         if legacy
             && !matches!(
                 key,
@@ -542,6 +548,23 @@ fn find_resume(a: &TrainArgs, expected: &Fields) -> Result<Option<Resume>, Strin
         if saved.get(key).copied() != Some(value.as_str()) {
             return Err(format!("resume config mismatch: {key}"));
         }
+    }
+    let parse_usize = |map: &BTreeMap<&str, &str>, k: &str| {
+        map.get(k)
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|&n| n > 0)
+    };
+    let expected_eff = expected["batch"]
+        .parse::<usize>()
+        .ok()
+        .zip(expected["accum"].parse::<usize>().ok())
+        .and_then(|(b, ac)| b.checked_mul(ac))
+        .ok_or_else(|| "resume config mismatch: effective_batch".to_string())?;
+    let saved_eff = parse_usize(&saved, "batch")
+        .zip(parse_usize(&saved, "accum"))
+        .and_then(|(b, ac)| b.checked_mul(ac));
+    if saved_eff != Some(expected_eff) {
+        return Err("resume config mismatch: effective_batch".into());
     }
     Ok(Some(r))
 }
@@ -1373,6 +1396,37 @@ mod tests {
         a.resume_if_exists = false;
         a.resume = true;
         assert!(find_resume(&a, &fields).is_err());
+    }
+
+    #[test]
+    fn cross_gpu_resume_allows_equivalent_effective_batch_and_mount_path() {
+        let temp = TestDir::new("crossgpu");
+        let mut b200 = temp.args();
+        b200.batch = 48;
+        b200.seq = 4096;
+        b200.accum = 1;
+        b200.ce_chunk = 4096;
+        b200.grad_ckpt = false;
+        b200.steps = 50_862;
+        b200.corpus_manifest = Some("/vol/data/corpus_v2_32k/corpus_v2_manifest.json".into());
+        fixture(&b200, 100, false).unwrap();
+
+        // Colab G4 (96GB): B=24 x A=2, different mount path, smaller ce_chunk -> MUST PASS
+        let mut g4 = b200.clone();
+        g4.batch = 24;
+        g4.accum = 2;
+        g4.ce_chunk = 2048;
+        g4.grad_ckpt = true;
+        g4.corpus_manifest = Some("/content/corpus_v2_32k/corpus_v2_manifest.json".into());
+        let g4_fields = invariants(&g4, false, 1, 0.0004);
+        assert_eq!(find_resume(&g4, &g4_fields).unwrap().unwrap().step, 100);
+
+        // Wrong effective batch (B=32 x A=1 != 48) -> MUST FAIL
+        let mut bad = g4.clone();
+        bad.batch = 32;
+        bad.accum = 1;
+        let bad_fields = invariants(&bad, false, 1, 0.0004);
+        assert!(find_resume(&bad, &bad_fields).is_err());
     }
 
     #[test]
